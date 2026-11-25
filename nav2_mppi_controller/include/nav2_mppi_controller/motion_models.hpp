@@ -60,12 +60,41 @@ public:
     * @brief Initialize motion model on bringup and set required variables
     * @param control_constraints Constraints on control
     * @param model_dt duration of a time step
+    * @param model_delays Delays for each control axis
     */
-  void initialize(const models::ControlConstraints & control_constraints, float model_dt)
+  void initialize(const models::ControlConstraints & control_constraints, float model_dt, 
+  const models::ModelDelays & model_delays)
   {
     control_constraints_ = control_constraints;
     model_dt_ = model_dt;
+    model_delays_ = model_delays;
+
+    cmd_history_vx_.resize(offsetSteps(model_delays_.vx), 0.0f);
+    cmd_history_vy_.resize(offsetSteps(model_delays_.vy), 0.0f);
+    cmd_history_wz_.resize(offsetSteps(model_delays_.wz), 0.0f);
   }
+  
+  /**
+  * @brief Push the most recently published command to the per-axis history
+  *        ring buffers. Called once per controller cycle from the optimizer.
+  */
+  void pushCommandHistory(float vx, float vy, float wz)
+  {
+    pushOne(cmd_history_vx_, vx);
+    pushOne(cmd_history_vy_, vy);
+    pushOne(cmd_history_wz_, wz);
+  }
+
+  /**
+    * @brief Zero the ring buffers
+    */
+  void clearCommandHistory()
+  {
+    std::fill(cmd_history_vx_.begin(), cmd_history_vx_.end(), 0.0f);
+    std::fill(cmd_history_vy_.begin(), cmd_history_vy_.end(), 0.0f);
+    std::fill(cmd_history_wz_.begin(), cmd_history_wz_.end(), 0.0f);
+  }
+
 
   /**
    * @brief With input velocities, find the vehicle's output velocities
@@ -121,6 +150,14 @@ public:
         }
       }
     }
+
+    const unsigned int offset_vx = std::floor((model_delays_.vx / model_dt_) + 0.5);
+    const unsigned int offset_vy = std::floor((model_delays_.vy / model_dt_) + 0.5);
+    const unsigned int offset_wz = std::floor((model_delays_.wz / model_dt_) + 0.5);
+
+    if (offset_vx > 0u || offset_wz > 0u || (is_holo && offset_vy > 0u)) {
+      applyDelayShift(state, is_holo, offset_vx, offset_vy, offset_wz);
+    }
   }
 
   /**
@@ -136,9 +173,85 @@ public:
   virtual void applyConstraints(models::ControlSequence & /*control_sequence*/) {}
 
 protected:
+
+  /**
+    * @brief Apply the per-axis input-delay shift to velocity rollout.
+    *
+    * For j in [1, offset) — the delay window — fill `dst` with history[j]
+    */
+  void applyDelayShift(
+    models::State & state, bool is_holo,
+    unsigned int offset_vx, unsigned int offset_vy, unsigned int offset_wz) const
+  {
+    auto shift = [](xt::xtensor<float, 2> & velocities, unsigned int offset,
+      const std::vector<float> & history) {
+        const unsigned int rows = static_cast<unsigned int>(velocities.shape(0));
+        const unsigned int cols = static_cast<unsigned int>(velocities.shape(1));
+        if (offset == 0u || cols == 0u) {
+          return;
+        }
+
+        // Shift cols in-place right-to-left by offset
+        for (unsigned int k = (offset < cols) ? cols - offset : 0u; k > 0; --k) {
+          for (unsigned int i = 0; i < rows; ++i) {
+            velocities(i, offset + k - 1) = velocities(i, k);
+          }
+        }
+
+        // Fill delay window cols with the in-flight commands from history.
+        const unsigned int end = std::min(offset, cols);
+        for (unsigned int j = 1; j < end; ++j) {
+          for (unsigned int i = 0; i < rows; ++i) {
+            velocities(i, j) = history[j];
+          }
+        }
+      };
+
+    shift(state.vx, offset_vx, cmd_history_vx_);
+    shift(state.wz, offset_wz, cmd_history_wz_);
+
+    if (is_holo) {
+      shift(state.vy, offset_vy, cmd_history_vy_);
+    }
+
+    // Apply model delays
+    offset_vx = static_cast<unsigned int>(model_delays_.vx);
+    offset_vy = static_cast<unsigned int>(model_delays_.vy);
+    offset_wz = static_cast<unsigned int>(model_delays_.wz);
+  }
+  
+  /**
+    * @brief Convert a delay in seconds to an offset in number of rollout steps, rounding to the nearest step.
+    */
+  std::size_t offsetSteps(float delay) const
+  {
+    if (delay <= 0.0f || model_dt_ <= 0.0f) {
+      return 0u;
+    }
+    return static_cast<std::size_t>(std::floor(delay / model_dt_ + 0.5f));
+  }
+
+  /**
+    * @brief Push a value to the back of a ring buffer and rotate the elements.
+    */
+  static void pushOne(std::vector<float> & buf, float v)
+  {
+    if (buf.empty()) {return;}
+    std::rotate(buf.begin(), buf.begin() + 1, buf.end());
+    buf.back() = v;
+  }
+
   float model_dt_{0.0};
   models::ControlConstraints control_constraints_{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
     0.0f, 0.0f};
+  
+  models::ModelDelays model_delays_{0.0f, 0.0f, 0.0f};
+
+  // Per-axis ring buffer of recently published commands
+  std::vector<float> cmd_history_vx_;
+  std::vector<float> cmd_history_vy_;
+  std::vector<float> cmd_history_wz_;
+
 };
 
 /**

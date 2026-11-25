@@ -36,6 +36,18 @@ struct ControlConstraints
 };
 
 /**
+ * @struct mppi::models::ModelDelays
+ * @brief Input delays for each control axis
+ */
+struct ModelDelays
+{
+  float vx;
+  float vy;
+  float wz;
+};
+ 
+
+/**
  * @struct mppi::models::SamplingStd
  * @brief Noise parameters for sampling trajectories
  */

@@ -82,6 +82,9 @@ void Optimizer::getParams()
   getParam(s.base_constraints.ay_max, "ay_max", 3.0f);
   getParam(s.base_constraints.ay_min, "ay_min", -3.0f);
   getParam(s.base_constraints.az_max, "az_max", 3.5f);
+  getParam(s.model_delays.vx, "model_delay_vx", 0.0f);
+  getParam(s.model_delays.vy, "model_delay_vy", 0.0f);
+  getParam(s.model_delays.wz, "model_delay_wz", 0.0f);
   getParam(s.sampling_std.vx, "vx_std", 0.2f);
   getParam(s.sampling_std.vy, "vy_std", 0.2f);
   getParam(s.sampling_std.wz, "wz_std", 0.4f);
@@ -156,7 +159,8 @@ void Optimizer::reset(bool reset_dynamic_speed_limits)
   generated_trajectories_.reset(settings_.batch_size, settings_.time_steps);
 
   noise_generator_.reset(settings_, isHolonomic());
-  motion_model_->initialize(settings_.constraints, settings_.model_dt);
+  motion_model_->clearCommandHistory();
+  motion_model_->initialize(settings_.constraints, settings_.model_dt, settings_.model_delays);
 
   RCLCPP_INFO(logger_, "Optimizer reset");
 }
@@ -458,9 +462,12 @@ geometry_msgs::msg::TwistStamped Optimizer::getControlFromSequenceAsTwist(
 
   auto vx = control_sequence_.vx(offset);
   auto wz = control_sequence_.wz(offset);
+  auto vy = isHolonomic() ? control_sequence_.vy(offset) : 0.0f;
+
+  // Update the command history for the motion model's latency compensation mechanism
+  motion_model_->pushCommandHistory(vx, vy, wz);
 
   if (isHolonomic()) {
-    auto vy = control_sequence_.vy(offset);
     return utils::toTwistStamped(vx, vy, wz, stamp, costmap_ros_->getBaseFrameID());
   }
 
@@ -481,7 +488,7 @@ void Optimizer::setMotionModel(const std::string & model)
               "Model " + model + " is not valid! Valid options are DiffDrive, Omni, "
               "or Ackermann"));
   }
-  motion_model_->initialize(settings_.constraints, settings_.model_dt);
+  motion_model_->initialize(settings_.constraints, settings_.model_dt, settings_.model_delays);
 }
 
 void Optimizer::setSpeedLimit(double speed_limit, bool percentage)
@@ -509,7 +516,7 @@ void Optimizer::setSpeedLimit(double speed_limit, bool percentage)
       s.constraints.wz = s.base_constraints.wz * ratio;
     }
   }
-  motion_model_->initialize(settings_.constraints, settings_.model_dt);
+  motion_model_->initialize(settings_.constraints, settings_.model_dt, settings_.model_delays);
 }
 
 models::Trajectories & Optimizer::getGeneratedTrajectories()
