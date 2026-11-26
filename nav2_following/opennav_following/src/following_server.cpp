@@ -73,7 +73,7 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   }
 
   // Setup filter
-  filter_ = std::make_unique<opennav_docking::PoseFilter>(params_->filter_coef,
+  filter_ = std::make_unique<nav2_util::PoseFilter>(params_->filter_coef,
     params_->detection_timeout);
 
   // And publish the filtered pose

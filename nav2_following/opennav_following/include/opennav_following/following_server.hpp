@@ -32,8 +32,8 @@
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_util/twist_publisher.hpp"
 #include "nav2_util/odometry_utils.hpp"
+#include "nav2_util/pose_filter.hpp"
 #include "opennav_docking/controller.hpp"
-#include "opennav_docking/pose_filter.hpp"
 #include "opennav_following/parameter_handler.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
@@ -253,7 +253,7 @@ protected:
   geometry_msgs::msg::PoseStamped detected_dynamic_pose_;
 
   // Filtering of detected poses
-  std::unique_ptr<opennav_docking::PoseFilter> filter_;
+  std::unique_ptr<nav2_util::PoseFilter> filter_;
 
   std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
   std::unique_ptr<nav2_util::OdomSmoother> odom_sub_;

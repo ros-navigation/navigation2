@@ -36,7 +36,6 @@ target_link_libraries(${library_name} PUBLIC
   nav2_util::nav2_util_core
   nav2_msgs::nav2_msgs
   opennav_docking::controller
-  opennav_docking::pose_filter
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   tf2_ros::tf2_ros

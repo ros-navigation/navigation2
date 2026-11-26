@@ -29,7 +29,7 @@
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "opennav_docking_core/non_charging_dock.hpp"
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
 
 namespace opennav_docking
 {
@@ -129,7 +129,7 @@ protected:
   double external_detection_translation_y_;
 
   // Filtering of detected poses
-  std::shared_ptr<PoseFilter> filter_;
+  std::shared_ptr<nav2_util::PoseFilter> filter_;
 
   // If not using an external pose reference, this is the distance threshold
   double docking_threshold_;
