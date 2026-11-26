@@ -69,13 +69,13 @@ void Navigator::goToPose(
       if (isPreempted()) {
         auto cancel_future = nav_to_pose_client_->async_cancel_goal(future_goal_handle.get());
         executor_.spin_until_future_complete(cancel_future, 1s);
-        throw opennav_docking_core::FailedToStage("Navigation request to staging pose preempted.");
+        throw nav2_core::FailedToStage("Navigation request to staging pose preempted.");
       }
 
       if (node->now() - start_time > remaining_staging_duration) {
         auto cancel_future = nav_to_pose_client_->async_cancel_goal(future_goal_handle.get());
         executor_.spin_until_future_complete(cancel_future, 1s);
-        throw opennav_docking_core::FailedToStage("Navigation request to staging pose timed out.");
+        throw nav2_core::FailedToStage("Navigation request to staging pose timed out.");
       }
 
       if (executor_.spin_until_future_complete(
@@ -102,7 +102,7 @@ void Navigator::goToPose(
     return;
   }
 
-  throw opennav_docking_core::FailedToStage("Navigation request to staging pose failed.");
+  throw nav2_core::FailedToStage("Navigation request to staging pose failed.");
 }
 
 }  // namespace opennav_docking

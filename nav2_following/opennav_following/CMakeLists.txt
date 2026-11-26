@@ -5,11 +5,11 @@ find_package(ament_cmake REQUIRED)
 find_package(angles REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
+find_package(nav2_core REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(opennav_docking REQUIRED)
-find_package(opennav_docking_core REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
@@ -42,7 +42,7 @@ target_link_libraries(${library_name} PUBLIC
   tf2_ros::tf2_ros
   PRIVATE
   angles::angles
-  opennav_docking_core::opennav_docking_core
+  nav2_core::nav2_core
 )
 target_link_libraries(${library_name} PRIVATE
   rclcpp_components::component
@@ -92,7 +92,6 @@ ament_export_dependencies(
   nav2_ros_common
   nav2_util
   opennav_docking
-  opennav_docking_core
   rclcpp
   rclcpp_lifecycle
   tf2_ros

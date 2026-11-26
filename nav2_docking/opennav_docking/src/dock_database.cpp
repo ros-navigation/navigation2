@@ -119,9 +119,9 @@ Dock * DockDatabase::findDock(const std::string & dock_id)
       dock_instance->plugin = dock_plugin;
       return dock_instance;
     }
-    throw opennav_docking_core::DockNotValid("Dock requested has no valid plugin!");
+    throw nav2_core::DockNotValid("Dock requested has no valid plugin!");
   }
-  throw opennav_docking_core::DockNotInDB("Dock ID requested is not in database!");
+  throw nav2_core::DockNotInDB("Dock ID requested is not in database!");
 }
 
 Dock * DockDatabase::findDockInstance(const std::string & dock_id)

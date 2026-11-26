@@ -131,6 +131,7 @@ target_include_directories(test_pose_filter
 add_library(test_dock SHARED testing_dock.cpp)
 target_link_libraries(test_dock PUBLIC
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   opennav_docking_core::opennav_docking_core
   nav2_ros_common::nav2_ros_common
   pluginlib::pluginlib

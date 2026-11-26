@@ -6,6 +6,7 @@ find_package(angles REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
+find_package(nav2_core REQUIRED)
 find_package(nav2_graceful_controller REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_util REQUIRED)
@@ -63,6 +64,7 @@ target_link_libraries(${library_name} PUBLIC
   angles::angles
   controller
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   nav2_msgs::nav2_msgs
   nav2_util::nav2_util_core
   nav2_ros_common::nav2_ros_common
@@ -122,6 +124,7 @@ target_include_directories(simple_charging_dock
 )
 target_link_libraries(simple_charging_dock PUBLIC
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   opennav_docking_core::opennav_docking_core
   pose_filter
   rclcpp::rclcpp
@@ -149,6 +152,7 @@ target_include_directories(simple_non_charging_dock
 )
 target_link_libraries(simple_non_charging_dock PUBLIC
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   opennav_docking_core::opennav_docking_core
   nav2_ros_common::nav2_ros_common
   pose_filter
@@ -200,6 +204,7 @@ endif()
 
 ament_export_dependencies(
   geometry_msgs
+  nav2_core
   nav2_graceful_controller
   nav2_msgs
   nav2_util
