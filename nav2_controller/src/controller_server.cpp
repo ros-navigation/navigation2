@@ -965,17 +965,13 @@ void ControllerServer::onGoalExit(bool force_stop)
 
 bool ControllerServer::isGoalReached()
 {
-<<<<<<< HEAD
   geometry_msgs::msg::PoseStamped pose;
 
   if (!getRobotPose(pose)) {
     return false;
   }
 
-  geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getRawTwist());
-=======
   geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getTwist());
->>>>>>> eb5de6c (Use smoothed twist instead of raw twist in controller, docking, and following servers (#6845))
 
   return goal_checkers_[current_goal_checker_]->isGoalReached(
     pose.pose, transformed_end_pose_.pose,
