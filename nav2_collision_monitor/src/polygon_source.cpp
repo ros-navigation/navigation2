@@ -81,13 +81,15 @@ bool PolygonSource::getSourceData(
     return false;
   }
 
-  // Remove stale data
-  data_.erase(
-    std::remove_if(
-      data_.begin(), data_.end(),
-      [this, curr_time](const geometry_msgs::msg::PolygonInstanceStamped & polygon_stamped) {
-        return curr_time - rclcpp::Time(polygon_stamped.header.stamp) > source_timeout_;
-      }), data_.end());
+  // Remove stale data. A source_timeout of zero turns off the timeout, as in sourceValid().
+  if (source_timeout_.seconds() != 0.0) {
+    data_.erase(
+      std::remove_if(
+        data_.begin(), data_.end(),
+        [this, curr_time](const geometry_msgs::msg::PolygonInstanceStamped & polygon_stamped) {
+          return curr_time - rclcpp::Time(polygon_stamped.header.stamp) > source_timeout_;
+        }), data_.end());
+  }
 
   // Reusing the same transform for each frame so polygons in that
   // frame are transformed consistently during this processing cycle.

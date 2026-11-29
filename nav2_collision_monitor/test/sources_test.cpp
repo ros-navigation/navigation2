@@ -789,6 +789,41 @@ TEST_F(Tester, testGetOutdatedData)
   ASSERT_EQ(data.size(), 0u);
 }
 
+TEST_F(Tester, testPolygonZeroTimeout)
+{
+  rclcpp::Time curr_time = test_node_->now();
+  const rclcpp::Time data_time = curr_time - 100ms;
+
+  createSources();
+
+  // A source_timeout of zero turns off the data timeout
+  test_node_->set_parameter(
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".source_timeout", 0.0));
+  auto polygon = std::make_shared<PolygonWrapper>(
+    test_node_, POLYGON_NAME, tf_manager_,
+    BASE_FRAME_ID, GLOBAL_FRAME_ID,
+    TRANSFORM_TOLERANCE, rclcpp::Duration(0s), true);
+  polygon->configure();
+
+  setTransforms(data_time);
+  setTransforms(curr_time);
+
+  // Publish a polygon a bit older than the current time
+  test_node_->publishPolygon(data_time);
+
+  const auto start_time = std::chrono::steady_clock::now();
+  while (!polygon->dataReceived() && std::chrono::steady_clock::now() - start_time <= 500ms) {
+    executor_->spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_TRUE(polygon->dataReceived());
+
+  // The polygon is kept
+  std::vector<nav2_collision_monitor::Point> data;
+  polygon->getData(curr_time, data);
+  checkPolygon(data);
+}
+
 TEST_F(Tester, testIncorrectFrameData)
 {
   rclcpp::Time curr_time = test_node_->now();
