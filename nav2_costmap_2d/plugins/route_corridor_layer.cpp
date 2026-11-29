@@ -50,7 +50,7 @@ void RouteCorridorLayer::onInitialize()
                                       "navigate_to_pose/_action/status", "navigate_through_poses/_action/status"});
 
   if (!std::isfinite(max_deviation_) || max_deviation_ <= 0.0) {
-    throw std::invalid_argument("RouteCorridorLayer: width must be positive and finite");
+    throw std::invalid_argument("RouteCorridorLayer: max_deviation must be positive and finite");
   }
   if (recovery_cost < 1 || recovery_cost >= INSCRIBED_INFLATED_OBSTACLE) {
     throw std::invalid_argument("RouteCorridorLayer: recovery_cost must be in [1, 252]");
