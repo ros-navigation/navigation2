@@ -159,15 +159,23 @@ int main(int argc, char ** argv)
   // initialize action server and back_up on new thread
   CancelFollowObjectActionTestFixture::action_server_ =
     std::make_shared<CancelFollowObjectServer>();
-  std::thread server_thread([]() {
-      rclcpp::spin(CancelFollowObjectActionTestFixture::action_server_);
+  auto server = CancelFollowObjectActionTestFixture::action_server_;
+  rclcpp::executors::SingleThreadedExecutor server_executor;
+  server_executor.add_node(server);
+  std::thread server_thread([&server_executor]() {
+      server_executor.spin();
     });
 
   int all_successful = RUN_ALL_TESTS();
 
+  // stop the server before ROS shuts down, so nothing touches it afterwards
+  server_executor.cancel();
+  server_thread.join();
+  server_executor.remove_node(server);
+  server.reset();
+
   // shutdown ROS
   rclcpp::shutdown();
-  server_thread.join();
 
   return all_successful;
 }

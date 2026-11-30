@@ -15,8 +15,10 @@
 #ifndef NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
 #define NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
 
+#include <exception>
 #include <string>
 #include <memory>
+#include <thread>
 
 #include "rclcpp/node.hpp"
 #include "rclcpp/node_options.hpp"
@@ -86,9 +88,23 @@ protected:
   void handle_accepted(
     const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
   {
-    using namespace std::placeholders;  // NOLINT
-    // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-    std::thread{std::bind(&TestActionServer::execute, this, _1), goal_handle}.detach();
+    // this needs to return quickly to avoid blocking the executor, so spin up a new thread.
+    // It holds the server, so a test that drops its own pointer cannot destroy the
+    // server under a goal still executing.
+    auto self = std::static_pointer_cast<TestActionServer>(this->shared_from_this());
+    auto context = this->get_node_base_interface()->get_context();
+    std::thread{[self, goal_handle, context]() {
+        try {
+          self->execute(goal_handle);
+        } catch (const std::exception &) {
+          // A goal still running when the test shuts ROS down cannot report on
+          // the dead context (an RCLError, or a runtime_error as the server no
+          // longer finds the goal); that is teardown, not a failure.
+          if (context->is_valid()) {
+            throw;
+          }
+        }
+      }}.detach();
   }
 
 private:
