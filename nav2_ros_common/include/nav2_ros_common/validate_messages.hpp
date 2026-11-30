@@ -258,7 +258,9 @@ bool validateMsg(const sensor_msgs::msg::Range & msg)
   if (!validateMsg(static_cast<double>(msg.max_range))) {return false;}
   if (!validateMsgInfValid(static_cast<double>(msg.range))) {return false;}
 
-  if (msg.field_of_view <= 0.0 || msg.field_of_view > MAX_RANGE_FIELD_OF_VIEW) {
+  if (msg.field_of_view <= 0.0f ||
+    msg.field_of_view > static_cast<float>(MAX_RANGE_FIELD_OF_VIEW))
+  {
     return false;
   }
 

@@ -527,6 +527,21 @@ TEST(ValidateMessagesTest, RangeCheck)
   invalid_range.field_of_view = static_cast<float>(M_PI + 0.1);
   EXPECT_FALSE(nav2::validateMsg(invalid_range));
 
+  // A 180-degree field of view is valid. field_of_view is a float32 in
+  // sensor_msgs/msg/Range, so the boundary must be checked in float precision:
+  // static_cast<float>(M_PI) is slightly larger than the double M_PI and
+  // previously (float)M_PI > MAX_RANGE_FIELD_OF_VIEW wrongly rejected it.
+  auto pi_fov_range = valid_range;
+  pi_fov_range.field_of_view = static_cast<float>(M_PI);
+  EXPECT_TRUE(nav2::validateMsg(pi_fov_range));
+
+  // The exact next representable float above M_PI exceeds 180 degrees and must
+  // still be rejected.
+  invalid_range = valid_range;
+  invalid_range.field_of_view = std::nextafter(
+    static_cast<float>(M_PI), std::numeric_limits<float>::infinity());
+  EXPECT_FALSE(nav2::validateMsg(invalid_range));
+
   invalid_range = valid_range;
   invalid_range.range = std::numeric_limits<float>::quiet_NaN();
   EXPECT_FALSE(nav2::validateMsg(invalid_range));
