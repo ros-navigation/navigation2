@@ -45,7 +45,6 @@ struct ModelDelays
   float vy;
   float wz;
 };
- 
 
 /**
  * @struct mppi::models::SamplingStd

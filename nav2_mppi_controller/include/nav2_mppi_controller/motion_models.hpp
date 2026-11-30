@@ -17,6 +17,8 @@
 
 #include <cstdint>
 #include <string>
+#include <algorithm>
+#include <vector>
 
 #include "nav2_mppi_controller/models/control_sequence.hpp"
 #include "nav2_mppi_controller/models/state.hpp"
@@ -62,8 +64,9 @@ public:
     * @param model_dt duration of a time step
     * @param model_delays Delays for each control axis
     */
-  void initialize(const models::ControlConstraints & control_constraints, float model_dt, 
-  const models::ModelDelays & model_delays)
+  void initialize(
+    const models::ControlConstraints & control_constraints, float model_dt,
+    const models::ModelDelays & model_delays)
   {
     control_constraints_ = control_constraints;
     model_dt_ = model_dt;
@@ -73,7 +76,7 @@ public:
     cmd_history_vy_.resize(offsetSteps(model_delays_.vy), 0.0f);
     cmd_history_wz_.resize(offsetSteps(model_delays_.wz), 0.0f);
   }
-  
+
   /**
   * @brief Push the most recently published command to the per-axis history
   *        ring buffers. Called once per controller cycle from the optimizer.
@@ -173,7 +176,6 @@ public:
   virtual void applyConstraints(models::ControlSequence & /*control_sequence*/) {}
 
 protected:
-
   /**
     * @brief Apply the per-axis input-delay shift to velocity rollout.
     *
@@ -219,7 +221,7 @@ protected:
     offset_vy = static_cast<unsigned int>(model_delays_.vy);
     offset_wz = static_cast<unsigned int>(model_delays_.wz);
   }
-  
+
   /**
     * @brief Convert a delay in seconds to an offset in number of rollout steps, rounding to the nearest step.
     */
@@ -244,14 +246,13 @@ protected:
   float model_dt_{0.0};
   models::ControlConstraints control_constraints_{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
     0.0f, 0.0f};
-  
+
   models::ModelDelays model_delays_{0.0f, 0.0f, 0.0f};
 
   // Per-axis ring buffer of recently published commands
   std::vector<float> cmd_history_vx_;
   std::vector<float> cmd_history_vy_;
   std::vector<float> cmd_history_wz_;
-
 };
 
 /**
