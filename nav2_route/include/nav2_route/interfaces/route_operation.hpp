@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_core/route_exceptions.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "nav2_route/types.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -114,11 +115,18 @@ public:
    * which this operation may consider it approached, and so the upper bound of any
    * node-specific radius applied in isApproaching(). Nodes further away are not given to
    * isApproaching(), and the operations manager does not look further ahead than the largest
-   * radius of its operations. Should be larger than the tracker's node achievement radius
-   * to trigger before achievement.
+   * radius of its operations. If the radius is node-specific or otherwise variable, this must
+   * be the longest possible one. It is read once when the operation is loaded. Should be larger
+   * than the tracker's node achievement radius to trigger before achievement.
+   * Must be overridden by ON_APPROACH operations, else throws when loaded.
    * @return The approach radius
    */
-  virtual float approachRadius() {return 0.0f;}
+  virtual float approachRadius()
+  {
+    throw nav2_core::OperationFailed(
+            "Operation " + getName() + " does not implement approachRadius(), required for " +
+            "ON_APPROACH operations!");
+  }
 
   /**
    * @brief For ON_APPROACH operations only: whether the robot is approaching a node ahead

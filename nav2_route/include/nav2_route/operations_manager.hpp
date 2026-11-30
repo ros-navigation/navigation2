@@ -139,14 +139,7 @@ protected:
   std::vector<RouteOperation::Ptr> change_operations_;
   std::vector<RouteOperation::Ptr> query_operations_;
   std::vector<RouteOperation::Ptr> approach_operations_;
-  std::vector<std::vector<unsigned int>> prev_approached_nodes_;
-  // Monitor for re-routes based on start node and edges, updated on processApproachOperations
-  NodePtr approach_route_start_{nullptr};
-  EdgePtrVector approach_route_edges_;
-  // Last node achieved, to re-arm approached nodes only when newly achieved
-  NodePtr approach_last_node_{nullptr};
-  // Largest approach radius of the ON_APPROACH operations, bounding the nodes ahead checked
-  float max_approach_radius_{0.0f};
+  ApproachTrackingState approach_state_;
   rclcpp::Logger logger_{rclcpp::get_logger("OperationsManager")};
 };
 

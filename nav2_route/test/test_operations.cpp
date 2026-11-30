@@ -1014,7 +1014,7 @@ TEST(OperationsTest, test_interface)
   TestRouteOperations op;
   EXPECT_EQ(op.processType(), nav2_route::RouteOperationType::ON_GRAPH);
   Node node;
-  EXPECT_EQ(op.approachRadius(), 0.0f);
+  EXPECT_THROW(op.approachRadius(), nav2_core::OperationFailed);
   EXPECT_FALSE(op.isApproaching(&node, 0.0f));
 }
 

@@ -69,7 +69,9 @@ OperationsManager::OperationsManager(
       } else if (process_type == RouteOperationType::ON_STATUS_CHANGE) {
         change_operations_.push_back(std::move(operation));
       } else if (process_type == RouteOperationType::ON_APPROACH) {
-        max_approach_radius_ = std::max(max_approach_radius_, operation->approachRadius());
+        const float radius = operation->approachRadius();
+        approach_state_.radii.push_back(radius);
+        approach_state_.max_radius = std::max(approach_state_.max_radius, radius);
         approach_operations_.push_back(std::move(operation));
       } else {
         graph_operations_[operation->getName()] = operation;
@@ -79,7 +81,7 @@ OperationsManager::OperationsManager(
     }
   }
 
-  prev_approached_nodes_.resize(approach_operations_.size());
+  approach_state_.approached_ids.resize(approach_operations_.size());
 }
 
 template<typename T>
@@ -144,19 +146,19 @@ void OperationsManager::processApproachOperations(
   const geometry_msgs::msg::PoseStamped & pose)
 {
   if (route_operations.empty()) {return;}
+  ApproachTrackingState & state = approach_state_;
 
   const auto contains = [](const std::vector<unsigned int> & ids, const unsigned int id) {
       return std::find(ids.begin(), ids.end(), id) != ids.end();
     };
-  // Remove achieved node from the list. The last achieved node is kept across
-  // routes, as a new route may start at it
-  if (node) {
-    if (node != approach_last_node_) {
-      for (std::vector<unsigned int> & ids : prev_approached_nodes_) {
-        ids.erase(std::remove(ids.begin(), ids.end(), node->nodeid), ids.end());
-      }
+
+  // Re-arm a newly achieved node. The last achieved node is kept across routes,
+  // as a new route may start at it
+  if (node && node != state.last_node) {
+    for (std::vector<unsigned int> & ids : state.approached_ids) {
+      ids.erase(std::remove(ids.begin(), ids.end(), node->nodeid), ids.end());
     }
-    approach_last_node_ = node;
+    state.last_node = node;
   }
 
   const NodePtr next_node = edge_entered ? edge_entered->end : (node ? nullptr : route.start_node);
@@ -165,23 +167,23 @@ void OperationsManager::processApproachOperations(
   // On a new route, previous approached nodes stay approached if still ahead and still approached
   // The new route's list replaces the previous one only once processed.
   const bool new_route =
-    route.start_node != approach_route_start_ || route.edges != approach_route_edges_;
+    route.start_node != state.route_start || route.edges != state.route_edges;
   std::vector<std::vector<unsigned int>> new_route_approached(
     new_route ? route_operations.size() : 0);
   std::vector<std::vector<unsigned int>> & approached =
-    new_route ? new_route_approached : prev_approached_nodes_;
+    new_route ? new_route_approached : state.approached_ids;
 
   // Triggers each approach operation once per approach to a node ahead on the route
   const auto approach = [&](const NodePtr ahead, const EdgePtr edge, const float route_dist) {
       for (size_t i = 0; i != route_operations.size(); ++i) {
         const RouteOperation::Ptr & plugin = route_operations[i];
-        if (route_dist > plugin->approachRadius() || contains(approached[i], ahead->nodeid) ||
+        if (route_dist > state.radii[i] || contains(approached[i], ahead->nodeid) ||
           !plugin->isApproaching(ahead, route_dist)) {continue;}
-        if (!new_route || !contains(prev_approached_nodes_[i], ahead->nodeid)) {
+        if (!new_route || !contains(state.approached_ids[i], ahead->nodeid)) {
           OperationResult op_result = plugin->perform(
             ahead, edge, nullptr, route, pose, &ahead->metadata);
           updateResult(plugin->getName(), op_result, result);
-          if (new_route) {prev_approached_nodes_[i].push_back(ahead->nodeid);}
+          if (new_route) {state.approached_ids[i].push_back(ahead->nodeid);}
         }
         approached[i].push_back(ahead->nodeid);
       }
@@ -195,7 +197,7 @@ void OperationsManager::processApproachOperations(
       pose, edge_entered->start->coords, next_node->coords);
     route_dist = hypotf(next_node->coords.x - closest.x, next_node->coords.y - closest.y);
   }
-  if (edge_entered || next_node != approach_last_node_) {
+  if (edge_entered || next_node != state.last_node) {
     approach(next_node, edge_entered, route_dist);
   }
 
@@ -203,14 +205,14 @@ void OperationsManager::processApproachOperations(
   it = (it == route.edges.end()) ? route.edges.begin() : std::next(it);
   for (; it != route.edges.end(); ++it) {
     route_dist += (*it)->getEdgeLength();
-    if (route_dist > max_approach_radius_) {break;}  // Beyond all operations' radii
+    if (route_dist > state.max_radius) {break;}  // Beyond all operations' radii
     approach((*it)->end, *it, route_dist);
   }
 
   if (new_route) {
-    prev_approached_nodes_.swap(new_route_approached);
-    approach_route_start_ = route.start_node;
-    approach_route_edges_ = route.edges;
+    state.approached_ids.swap(new_route_approached);
+    state.route_start = route.start_node;
+    state.route_edges = route.edges;
   }
 }
 
