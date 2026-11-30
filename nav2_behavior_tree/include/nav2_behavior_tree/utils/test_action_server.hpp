@@ -136,9 +136,12 @@ protected:
   }
 
 public:
-  // Waits for the goals' execute threads, after rclcpp::shutdown() and before the
-  // server is dropped. A goal that never ends is detached after the timeout, still
-  // holding the server, rather than hanging the test.
+  /**
+   * @brief Wait for the goals' execute threads, after rclcpp::shutdown() and before
+   * the server is dropped. A goal that never ends is detached after the timeout,
+   * still holding the server, rather than hanging the test.
+   * @param timeout How long to wait for the goals to end
+   */
   void join_goal_threads(std::chrono::seconds timeout = std::chrono::seconds(5))
   {
     std::vector<std::thread> threads;
@@ -161,10 +164,13 @@ public:
     }
   }
 
+  /**
+   * @brief Join any goal threads join_goal_threads() did not collect. Only reached
+   * once every goal thread let go of the server; the last one may be running this
+   * destructor itself.
+   */
   ~TestActionServer() override
   {
-    // Only reached once every goal thread let go of the server; the last one may
-    // be running this destructor itself.
     for (auto & thread : goal_threads_) {
       if (thread.get_id() == std::this_thread::get_id()) {
         thread.detach();
@@ -185,9 +191,13 @@ private:
   size_t running_goals_ = 0;
 };
 
-// Runs a test binary's tests (run_tests, e.g. RUN_ALL_TESTS()) against server, spun on
-// its own executor, then stops the executor before rclcpp::shutdown() and joins the
-// server's goal threads after. Returns run_tests()'s result, or 1 if the server never spins.
+/**
+ * @brief Run a test binary's tests against a TestActionServer spun on its own executor,
+ * stop the executor before rclcpp::shutdown() and join the server's goal threads after.
+ * @param server The server to spin, owned by a std::shared_ptr
+ * @param run_tests Runs the tests and returns their result, e.g. RUN_ALL_TESTS()
+ * @return run_tests()'s result, or 1 if the server's executor never started spinning
+ */
 template<class ServerT, class RunTestsT>
 int run_tests_with_server(std::shared_ptr<ServerT> server, RunTestsT run_tests)
 {
@@ -211,12 +221,14 @@ int run_tests_with_server(std::shared_ptr<ServerT> server, RunTestsT run_tests)
   }
 
   executor.cancel();
-  if (!spinning) {
+  if (spinning) {
+    spin_thread.join();
+    rclcpp::shutdown();
+  } else {
     // a shut-down context also ends a spin() that has not started yet
     rclcpp::shutdown();
+    spin_thread.join();
   }
-  spin_thread.join();
-  rclcpp::shutdown();
   server->join_goal_threads();
   return result;
 }
