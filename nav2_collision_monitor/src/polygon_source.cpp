@@ -81,7 +81,7 @@ bool PolygonSource::getSourceData(
     return false;
   }
 
-  // Remove stale data. A source_timeout of zero turns off the timeout, as in sourceValid().
+  // Remove stale data
   if (source_timeout_.seconds() != 0.0) {
     data_.erase(
       std::remove_if(
