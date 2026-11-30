@@ -753,7 +753,7 @@ void ControllerServer::computeAndPublishVelocity()
     }
   }
 
-  geometry_msgs::msg::Twist twist = getThresholdedTwist(odom_sub_->getRawTwist());
+  geometry_msgs::msg::Twist twist = getThresholdedTwist(odom_sub_->getTwist());
 
   geometry_msgs::msg::PoseStamped goal =
     path_handlers_[current_path_handler_]->getTransformedGoal(pose.header.stamp);
@@ -966,13 +966,10 @@ void ControllerServer::onGoalExit(bool force_stop)
 bool ControllerServer::isGoalReached()
 {
   geometry_msgs::msg::PoseStamped pose;
-
   if (!getRobotPose(pose)) {
     return false;
   }
-
-  geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getRawTwist());
-
+  geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getTwist());
   return goal_checkers_[current_goal_checker_]->isGoalReached(
     pose.pose, transformed_end_pose_.pose,
     velocity, transformed_global_plan_);
