@@ -168,14 +168,15 @@ int main(int argc, char ** argv)
 
   int all_successful = RUN_ALL_TESTS();
 
-  // stop the server before ROS shuts down, so nothing touches it afterwards
+  // stop serving requests before ROS shuts down; collect the goal threads after
   server_executor.cancel();
   server_thread.join();
   server_executor.remove_node(server);
-  server.reset();
 
   // shutdown ROS
   rclcpp::shutdown();
+  server->join_goal_threads();
+  server.reset();
 
   return all_successful;
 }

@@ -15,10 +15,15 @@
 #ifndef NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
 #define NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
 
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
 #include <exception>
 #include <string>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <vector>
 
 #include "rclcpp/node.hpp"
 #include "rclcpp/node_options.hpp"
@@ -89,13 +94,15 @@ protected:
     const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
   {
     // this needs to return quickly to avoid blocking the executor, so spin up a new thread.
-    // It holds the server, so a test that drops its own pointer cannot destroy the
-    // server under a goal still executing.
+    // The thread holds the server, so a test that drops its pointer cannot destroy the
+    // server under a goal still executing; join_goal_threads() collects it.
     auto self = std::static_pointer_cast<TestActionServer>(this->shared_from_this());
     auto context = this->get_node_base_interface()->get_context();
-    std::thread{[self, goal_handle, context]() {
+    std::lock_guard<std::mutex> lock(goal_threads_mutex_);
+    ++running_goals_;
+    goal_threads_.emplace_back([self, handle = goal_handle, context]() mutable {
         try {
-          self->execute(goal_handle);
+          self->execute(handle);
         } catch (const std::exception &) {
           // A goal still running when the test shuts ROS down cannot report on
           // the dead context (an RCLError, or a runtime_error as the server no
@@ -104,7 +111,52 @@ protected:
             throw;
           }
         }
-      }}.detach();
+        handle.reset();
+        {
+          std::lock_guard<std::mutex> lock(self->goal_threads_mutex_);
+          --self->running_goals_;
+        }
+        self->goal_threads_cv_.notify_all();
+      });
+  }
+
+public:
+  // Waits for the goals' execute threads, for a test's main() to call after
+  // rclcpp::shutdown() and before it drops the server. A goal that never ends (a
+  // cancel test's goal whose cancel never came) is detached after the timeout,
+  // still holding the server, rather than hanging the test.
+  void join_goal_threads(std::chrono::seconds timeout = std::chrono::seconds(5))
+  {
+    std::vector<std::thread> threads;
+    bool all_done;
+    {
+      std::unique_lock<std::mutex> lock(goal_threads_mutex_);
+      all_done = goal_threads_cv_.wait_for(lock, timeout, [this]() {return running_goals_ == 0;});
+      threads.swap(goal_threads_);
+    }
+    for (auto & thread : threads) {
+      if (all_done) {
+        thread.join();
+      } else {
+        thread.detach();
+      }
+    }
+    if (!all_done) {
+      std::fprintf(stderr, "TestActionServer: goal threads still running, detached\n");
+    }
+  }
+
+  ~TestActionServer() override
+  {
+    // Only reached once every goal thread let go of the server; the last one may
+    // be running this destructor itself.
+    for (auto & thread : goal_threads_) {
+      if (thread.get_id() == std::this_thread::get_id()) {
+        thread.detach();
+      } else if (thread.joinable()) {
+        thread.join();
+      }
+    }
   }
 
 private:
@@ -112,6 +164,10 @@ private:
   std::shared_ptr<const typename ActionT::Goal> current_goal_;
   bool return_success_ = true;
   bool goal_cancelled_ = false;
+  std::mutex goal_threads_mutex_;
+  std::condition_variable goal_threads_cv_;
+  std::vector<std::thread> goal_threads_;
+  size_t running_goals_ = 0;
 };
 
 #endif  // NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
