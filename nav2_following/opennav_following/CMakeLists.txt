@@ -6,10 +6,10 @@ find_package(angles REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
 find_package(nav2_core REQUIRED)
+find_package(nav2_graceful_controller REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 find_package(nav2_util REQUIRED)
-find_package(opennav_docking REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(rclcpp_lifecycle REQUIRED)
@@ -23,6 +23,7 @@ set(executable_name opennav_following)
 set(library_name ${executable_name}_core)
 
 add_library(${library_name} SHARED
+  src/controller.cpp
   src/parameter_handler.cpp
   src/following_server.cpp
 )
@@ -33,9 +34,9 @@ target_include_directories(${library_name}
 )
 target_link_libraries(${library_name} PUBLIC
   geometry_msgs::geometry_msgs
+  nav2_graceful_controller::nav2_graceful_controller
   nav2_util::nav2_util_core
   nav2_msgs::nav2_msgs
-  opennav_docking::controller
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   tf2_ros::tf2_ros
@@ -87,10 +88,10 @@ endif()
 
 ament_export_dependencies(
   geometry_msgs
+  nav2_graceful_controller
   nav2_msgs
   nav2_ros_common
   nav2_util
-  opennav_docking
   rclcpp
   rclcpp_lifecycle
   tf2_ros
