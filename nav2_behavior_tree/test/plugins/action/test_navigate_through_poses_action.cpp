@@ -205,7 +205,12 @@ int main(int argc, char ** argv)
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!server_executor.is_spinning()) {
     if (std::chrono::steady_clock::now() > deadline) {
-      throw std::runtime_error("The test action server's executor did not start spinning");
+      RCLCPP_ERROR(server->get_logger(), "The server's executor did not start spinning in 5 s");
+      // a shut-down context also ends a spin() that has not started yet
+      server_executor.cancel();
+      rclcpp::shutdown();
+      server_thread.join();
+      return 1;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }

@@ -28,6 +28,7 @@
 #include "rclcpp/node_options.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
+// Must be owned by a std::shared_ptr: handle_accepted() calls shared_from_this().
 template<class ActionT>
 class TestActionServer : public rclcpp::Node
 {
@@ -110,12 +111,14 @@ protected:
             throw;
           }
         }
-        // Dropping a goal left canceling ends it, and up to Kilted the
+        // Dropping a goal that has not ended ends it, and up to Kilted the
         // ~ServerGoalHandle lets the error from a dead context escape the
         // destructor (std::terminate), so end it here where the error is caught.
         try {
           if (handle->is_canceling()) {
             handle->canceled(std::make_shared<typename ActionT::Result>());
+          } else if (handle->is_active()) {
+            handle->abort(std::make_shared<typename ActionT::Result>());
           }
         } catch (const std::exception &) {
           if (context->is_valid()) {
