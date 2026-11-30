@@ -255,6 +255,40 @@ TEST(MotionModelTests, AckermannReversingTest)
   model.reset();
 }
 
+TEST(MotionModelTests, AckermannConstrainAveragedVelocities)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  std::string name = "test";
+  ParametersHandler param_handler(node, name);
+  AckermannMotionModel model;
+  model.initialize(&param_handler, name + ".ackermann");  // min_turning_r = 0.2
+  const float dt = 0.05f;
+  const float r = model.getMinTurningRadius();
+
+  // Forward (vx 0.4, wz 2.0) then reverse (vx -0.2, wz 1.0): each pair is feasible
+  // (|wz| <= |vx| / R), but the average (vx 0.1, wz 1.5) turns tighter than R
+  Eigen::ArrayXf vx_dt(3), wz_ave(3);
+  vx_dt << 0.5f * (0.4f - 0.2f) * dt, 0.3f * dt, -0.3f * dt;
+  wz_ave << 0.5f * (2.0f + 1.0f), 1.0f, -1.0f;
+  const Eigen::ArrayXf wz_in = wz_ave;
+  model.constrainAveragedVelocities(vx_dt, wz_ave, dt);
+
+  // Across the sign change wz is clamped to |vx_ave| / R
+  EXPECT_NEAR(wz_ave(0), 0.1f / r, 1e-5);
+  // Feasible averages are unchanged
+  EXPECT_FLOAT_EQ(wz_ave(1), wz_in(1));
+  EXPECT_FLOAT_EQ(wz_ave(2), wz_in(2));
+  for (Eigen::Index i = 0; i != wz_ave.size(); i++) {
+    EXPECT_LE(std::abs(wz_ave(i)), std::abs(vx_dt(i)) / (dt * r) + 1e-5f);
+  }
+
+  // Default hook (diff drive, omni) is a no-op
+  DiffDriveMotionModel diff;
+  wz_ave = wz_in;
+  diff.constrainAveragedVelocities(vx_dt, wz_ave, dt);
+  EXPECT_TRUE((wz_ave == wz_in).all());
+}
+
 static models::ControlConstraints unboundedConstraints()
 {
   return {100, -100, 100, 100, 1000, -1000, -1000, 1000, 1000};

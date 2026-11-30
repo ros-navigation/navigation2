@@ -206,6 +206,21 @@ public:
    */
   virtual void applyConstraints(models::ControlSequence & /*control_sequence*/) {}
 
+  /**
+   * @brief Apply hard vehicle constraints to interval-averaged velocities used by the
+   *        central difference rollout, before they are integrated.
+   *
+   * Averaging two feasible commands can give an infeasible pair (e.g. across a vx sign
+   * change), so models with coupled vx/wz limits override this. Called once per time step
+   * with one value per trajectory, or once with one value per time step for a single
+   * trajectory. Must not allocate.
+   * @param vx_dt Averaged vx multiplied by dt
+   * @param wz_ave Averaged wz, constrained in place
+   * @param dt Duration of the interval
+   */
+  virtual void constrainAveragedVelocities(
+    const Eigen::ArrayXf & /*vx_dt*/, Eigen::ArrayXf & /*wz_ave*/, float /*dt*/) const {}
+
 protected:
   /**
     * @brief Apply the per-axis input-delay shift to velocity rollout.
@@ -324,6 +339,22 @@ public:
       .max((-wz_constrained))
       .min(wz_constrained);
   }
+
+  /**
+   * @brief Limit averaged wz to the minimum turning radius: |wz_ave| <= |vx_ave| / R.
+   *        Only has an effect across a vx sign change; averages of same-sign feasible
+   *        commands are already feasible.
+   * @param vx_dt Averaged vx multiplied by dt
+   * @param wz_ave Averaged wz, constrained in place
+   * @param dt Duration of the interval
+   */
+  void constrainAveragedVelocities(
+    const Eigen::ArrayXf & vx_dt, Eigen::ArrayXf & wz_ave, float dt) const override
+  {
+    const float k = 1.0f / (dt * min_turning_r_);
+    wz_ave = wz_ave.max(-k * vx_dt.abs()).min(k * vx_dt.abs());
+  }
+
   /**
    * @brief Get minimum turning radius of ackermann drive
    * @return Minimum turning radius
