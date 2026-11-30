@@ -180,6 +180,8 @@ public:
     const bool is_holo = isHolonomic();
     auto initial_yaw = static_cast<float>(tf2::getYaw(pose.orientation));
     const auto yaw_delta = static_cast<float>(speed.angular.z * pred_dt);
+
+    // central rollout
     const auto midpoint_yaw = initial_yaw + 0.5f * yaw_delta;
     auto yaw_cos = cosf(midpoint_yaw);
     auto yaw_sin = sinf(midpoint_yaw);
@@ -342,8 +344,7 @@ public:
 
   /**
    * @brief Limit averaged wz to the minimum turning radius: |wz_ave| <= |vx_ave| / R.
-   *        Only has an effect across a vx sign change; averages of same-sign feasible
-   *        commands are already feasible.
+   *
    * @param vx_dt Averaged vx multiplied by dt
    * @param wz_ave Averaged wz, constrained in place
    * @param dt Duration of the interval

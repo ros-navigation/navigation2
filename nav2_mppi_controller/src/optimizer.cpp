@@ -381,13 +381,14 @@ void Optimizer::prepare(
       state_.speed.linear.y = utils::clampVelocityByAccel(
       robot_speed.linear.y, last_command_vel_.linear.y, min_delta_vy, max_delta_vy);
     }
-    auto interval_speed = state_.speed;
-    interval_speed.linear.x = 0.5f * (robot_speed.linear.x + state_.speed.linear.x);
-    interval_speed.angular.z = 0.5f * (robot_speed.angular.z + state_.speed.angular.z);
+    // central rollout
+    geometry_msgs::msg::Twist speed;
+    speed.linear.x = 0.5f * (robot_speed.linear.x + state_.speed.linear.x);
+    speed.angular.z = 0.5f * (robot_speed.angular.z + state_.speed.angular.z);
     if (isHolonomic()) {
-      interval_speed.linear.y = 0.5f * (robot_speed.linear.y + state_.speed.linear.y);
+      speed.linear.y = 0.5f * (robot_speed.linear.y + state_.speed.linear.y);
     }
-    motion_model_->predictPose(state_.pose.pose, interval_speed, dt);
+    motion_model_->predictPose(state_.pose.pose, speed, dt);
   }
   state_.local_path_length = nav2_util::geometry_utils::calculate_path_length(plan);
   path_ = utils::toTensor(plan);
