@@ -17,7 +17,6 @@
 
 #include <chrono>
 #include <condition_variable>
-#include <cstdio>
 #include <exception>
 #include <string>
 #include <memory>
@@ -111,9 +110,21 @@ protected:
             throw;
           }
         }
+        // Dropping a goal left canceling ends it, and on Jazzy and Kilted
+        // ~ServerGoalHandle lets the error from a dead context escape the
+        // destructor (std::terminate), so end it here where the error is caught.
+        try {
+          if (handle->is_canceling()) {
+            handle->canceled(std::make_shared<typename ActionT::Result>());
+          }
+        } catch (const std::exception &) {
+          if (context->is_valid()) {
+            throw;
+          }
+        }
         handle.reset();
         {
-          std::lock_guard<std::mutex> lock(self->goal_threads_mutex_);
+          std::lock_guard<std::mutex> goal_lock(self->goal_threads_mutex_);
           --self->running_goals_;
         }
         self->goal_threads_cv_.notify_all();
@@ -128,7 +139,7 @@ public:
   void join_goal_threads(std::chrono::seconds timeout = std::chrono::seconds(5))
   {
     std::vector<std::thread> threads;
-    bool all_done;
+    bool all_done = false;
     {
       std::unique_lock<std::mutex> lock(goal_threads_mutex_);
       all_done = goal_threads_cv_.wait_for(lock, timeout, [this]() {return running_goals_ == 0;});
@@ -142,7 +153,8 @@ public:
       }
     }
     if (!all_done) {
-      std::fprintf(stderr, "TestActionServer: goal threads still running, detached\n");
+      // Logging still works after rclcpp::shutdown(), on the console.
+      RCLCPP_WARN(this->get_logger(), "Goal threads still running after the timeout, detached");
     }
   }
 

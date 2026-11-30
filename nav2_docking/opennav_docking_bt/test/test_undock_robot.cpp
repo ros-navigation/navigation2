@@ -20,6 +20,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 #include "behaviortree_cpp/bt_factory.h"
+#include "rclcpp/rclcpp.hpp"
 
 #include "nav2_behavior_tree/utils/test_action_server.hpp"
 #include "opennav_docking_bt/undock_robot.hpp"
@@ -152,15 +153,33 @@ int main(int argc, char ** argv)
   UndockRobotActionTestFixture::action_server_ =
     std::make_shared<UndockRobotActionServer>();
 
-  std::thread server_thread([]() {
-      rclcpp::spin(UndockRobotActionTestFixture::action_server_);
+  auto server = UndockRobotActionTestFixture::action_server_;
+  rclcpp::executors::SingleThreadedExecutor server_executor;
+  server_executor.add_node(server);
+  std::thread server_thread([&server_executor]() {
+      server_executor.spin();
     });
+
+  // a cancel() that comes before spin() has started is lost, so wait for it to start
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!server_executor.is_spinning()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      throw std::runtime_error("The test action server's executor did not start spinning");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 
   int all_successful = RUN_ALL_TESTS();
 
+  // stop serving requests before ROS shuts down; collect the goal threads after
+  server_executor.cancel();
+  server_thread.join();
+  server_executor.remove_node(server);
+
   // shutdown ROS
   rclcpp::shutdown();
-  server_thread.join();
+  server->join_goal_threads();
+  server.reset();
 
   return all_successful;
 }

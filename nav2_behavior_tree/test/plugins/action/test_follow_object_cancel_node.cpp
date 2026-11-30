@@ -19,6 +19,7 @@
 #include <string>
 
 #include "behaviortree_cpp/bt_factory.h"
+#include "rclcpp/rclcpp.hpp"
 
 #include "lifecycle_msgs/srv/change_state.hpp"
 #include "nav2_behavior_tree/utils/test_action_server.hpp"
@@ -38,7 +39,7 @@ protected:
       rclcpp_action::ServerGoalHandle<nav2_msgs::action::FollowObject>>
     goal_handle)
   {
-    while (!goal_handle->is_canceling()) {
+    while (!goal_handle->is_canceling() && rclcpp::ok()) {
       // Assisted Teleop here until goal cancels
       std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
@@ -165,6 +166,15 @@ int main(int argc, char ** argv)
   std::thread server_thread([&server_executor]() {
       server_executor.spin();
     });
+
+  // a cancel() that comes before spin() has started is lost, so wait for it to start
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!server_executor.is_spinning()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      throw std::runtime_error("The test action server's executor did not start spinning");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
 
   int all_successful = RUN_ALL_TESTS();
 
