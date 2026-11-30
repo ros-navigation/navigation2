@@ -110,7 +110,7 @@ protected:
             throw;
           }
         }
-        // Dropping a goal left canceling ends it, and on Jazzy and Kilted
+        // Dropping a goal left canceling ends it, and up to Kilted the
         // ~ServerGoalHandle lets the error from a dead context escape the
         // destructor (std::terminate), so end it here where the error is caught.
         try {
