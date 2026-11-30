@@ -18,7 +18,6 @@
 #include <string>
 
 #include "behaviortree_cpp/bt_factory.h"
-#include "rclcpp/rclcpp.hpp"
 
 #include "nav2_behavior_tree/utils/test_action_server.hpp"
 #include "nav2_behavior_tree/plugins/action/controller_cancel_node.hpp"
@@ -159,38 +158,6 @@ int main(int argc, char ** argv)
 
   // initialize action server and spin on new thread
   CancelControllerActionTestFixture::action_server_ = std::make_shared<CancelControllerServer>();
-  auto server = CancelControllerActionTestFixture::action_server_;
-  rclcpp::executors::SingleThreadedExecutor server_executor;
-  server_executor.add_node(server);
-  std::thread server_thread([&server_executor]() {
-      server_executor.spin();
-    });
-
-  // a cancel() that comes before spin() has started is lost, so wait for it to start
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while (!server_executor.is_spinning()) {
-    if (std::chrono::steady_clock::now() > deadline) {
-      RCLCPP_ERROR(server->get_logger(), "The server's executor did not start spinning in 5 s");
-      // a shut-down context also ends a spin() that has not started yet
-      server_executor.cancel();
-      rclcpp::shutdown();
-      server_thread.join();
-      return 1;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-  }
-
-  int all_successful = RUN_ALL_TESTS();
-
-  // stop serving requests before ROS shuts down; collect the goal threads after
-  server_executor.cancel();
-  server_thread.join();
-  server_executor.remove_node(server);
-
-  // shutdown ROS
-  rclcpp::shutdown();
-  server->join_goal_threads();
-  server.reset();
-
-  return all_successful;
+  return run_tests_with_server(
+    CancelControllerActionTestFixture::action_server_, []() {return RUN_ALL_TESTS();});
 }

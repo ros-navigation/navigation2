@@ -26,6 +26,7 @@
 
 #include "rclcpp/node.hpp"
 #include "rclcpp/node_options.hpp"
+#include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
 // Must be owned by a std::shared_ptr: handle_accepted() calls shared_from_this().
@@ -111,9 +112,9 @@ protected:
             throw;
           }
         }
-        // Dropping a goal that has not ended ends it, and up to Kilted the
-        // ~ServerGoalHandle lets the error from a dead context escape the
-        // destructor (std::terminate), so end it here where the error is caught.
+        // End a goal that has not ended here, where an error from the dead
+        // context can be caught: up to Kilted, one thrown in ~ServerGoalHandle
+        // escapes the destructor (std::terminate).
         try {
           if (handle->is_canceling()) {
             handle->canceled(std::make_shared<typename ActionT::Result>());
@@ -135,10 +136,9 @@ protected:
   }
 
 public:
-  // Waits for the goals' execute threads, for a test's main() to call after
-  // rclcpp::shutdown() and before it drops the server. A goal that never ends (a
-  // cancel test's goal whose cancel never came) is detached after the timeout,
-  // still holding the server, rather than hanging the test.
+  // Waits for the goals' execute threads, after rclcpp::shutdown() and before the
+  // server is dropped. A goal that never ends is detached after the timeout, still
+  // holding the server, rather than hanging the test.
   void join_goal_threads(std::chrono::seconds timeout = std::chrono::seconds(5))
   {
     std::vector<std::thread> threads;
@@ -184,5 +184,41 @@ private:
   std::vector<std::thread> goal_threads_;
   size_t running_goals_ = 0;
 };
+
+// Runs a test binary's tests (run_tests, e.g. RUN_ALL_TESTS()) against server, spun on
+// its own executor, then stops the executor before rclcpp::shutdown() and joins the
+// server's goal threads after. Returns run_tests()'s result, or 1 if the server never spins.
+template<class ServerT, class RunTestsT>
+int run_tests_with_server(std::shared_ptr<ServerT> server, RunTestsT run_tests)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(server);
+  std::thread spin_thread([&executor]() {
+      executor.spin();
+    });
+
+  // a cancel() that comes before spin() has started is lost, so wait for it to start
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!executor.is_spinning() && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  bool spinning = executor.is_spinning();
+  int result = 1;
+  if (spinning) {
+    result = run_tests();
+  } else {
+    RCLCPP_ERROR(server->get_logger(), "The server's executor did not start spinning in 5 s");
+  }
+
+  executor.cancel();
+  if (!spinning) {
+    // a shut-down context also ends a spin() that has not started yet
+    rclcpp::shutdown();
+  }
+  spin_thread.join();
+  rclcpp::shutdown();
+  server->join_goal_threads();
+  return result;
+}
 
 #endif  // NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_
