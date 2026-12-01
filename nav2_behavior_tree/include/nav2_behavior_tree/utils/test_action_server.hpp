@@ -102,7 +102,6 @@ protected:
     const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
   {
     // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-    //
     goal_threads_.emplace_back(&TestActionServer::execute, this, goal_handle);
   }
 
