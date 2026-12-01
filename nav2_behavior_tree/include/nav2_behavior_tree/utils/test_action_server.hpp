@@ -17,6 +17,8 @@
 
 #include <string>
 #include <memory>
+#include <thread>
+#include <vector>
 
 #include "rclcpp/node.hpp"
 #include "rclcpp/node_options.hpp"
@@ -64,6 +66,19 @@ public:
     return goal_cancelled_;
   }
 
+  void stop()
+  {
+    for (auto & thread : goal_threads_) {
+      thread.join();
+    }
+    goal_threads_.clear();
+  }
+
+  ~TestActionServer() override
+  {
+    stop();
+  }
+
 protected:
   virtual rclcpp_action::GoalResponse handle_goal(
     const rclcpp_action::GoalUUID &,
@@ -86,9 +101,8 @@ protected:
   void handle_accepted(
     const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
   {
-    using namespace std::placeholders;  // NOLINT
     // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-    std::thread{std::bind(&TestActionServer::execute, this, _1), goal_handle}.detach();
+    goal_threads_.emplace_back(&TestActionServer::execute, this, goal_handle);
   }
 
 private:
@@ -96,6 +110,7 @@ private:
   std::shared_ptr<const typename ActionT::Goal> current_goal_;
   bool return_success_ = true;
   bool goal_cancelled_ = false;
+  std::vector<std::thread> goal_threads_;
 };
 
 #endif  // NAV2_BEHAVIOR_TREE__UTILS__TEST_ACTION_SERVER_HPP_

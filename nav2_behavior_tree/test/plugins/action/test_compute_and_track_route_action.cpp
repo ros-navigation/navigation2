@@ -111,6 +111,7 @@ public:
     delete config_;
     config_ = nullptr;
     node_.reset();
+    action_server_->stop();
     action_server_.reset();
     factory_.reset();
   }
