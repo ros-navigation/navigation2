@@ -51,11 +51,11 @@ protected:
     const auto goal = goal_handle->get_goal();
     auto feedback = std::make_shared<nav2_msgs::action::ComputeAndTrackRoute::Feedback>();
     feedback->operations_triggered = {"AdjustSpeedLimit"};
-    while (!finish_ && rclcpp::ok()) {
+    while (!finish_ && !isStopping()) {
       goal_handle->publish_feedback(feedback);
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    if (!rclcpp::ok()) {
+    if (isStopping()) {
       return;
     }
 

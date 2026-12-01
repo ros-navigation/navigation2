@@ -22,9 +22,10 @@
 #include <thread>
 #include <vector>
 
+#include "rclcpp/executors.hpp"
 #include "rclcpp/node.hpp"
 #include "rclcpp/node_options.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/utilities.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
 template<class ActionT>
@@ -90,6 +91,11 @@ public:
     goal_threads_.clear();
   }
 
+  ~TestActionServer() override
+  {
+    stop();
+  }
+
 protected:
   virtual rclcpp_action::GoalResponse handle_goal(
     const rclcpp_action::GoalUUID &,
@@ -129,7 +135,7 @@ private:
 
 /**
  * @brief Run a test binary's tests against a TestActionServer spun on its own executor,
- * then stop the executor, the server's goals and ROS, in that order.
+ * then stop the executor and the server's goals and shut down ROS, in that order.
  * @param server The server to spin
  * @param run_tests Runs the tests and returns their result, e.g. RUN_ALL_TESTS()
  * @return run_tests()'s result
@@ -142,8 +148,8 @@ int run_tests_with_server(std::shared_ptr<ServerT> server, RunTestsT run_tests)
   std::thread spin_thread([&executor]() {
       executor.spin();
     });
-  // a cancel() that comes before spin() has started is lost, so wait for it to start
-  while (!executor.is_spinning()) {
+  // up to Lyrical, a cancel() that comes before spin() has started is lost, so wait for it
+  while (!executor.is_spinning() && rclcpp::ok()) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
 

@@ -19,7 +19,6 @@
 #include <mutex>
 #include <set>
 #include <string>
-#include <thread>
 
 #include "nav_msgs/msg/path.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
