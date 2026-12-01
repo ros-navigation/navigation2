@@ -607,9 +607,9 @@ void Optimizer::integrateStateVelocities(
   const models::State & state) const
 {
   // Central Difference Rollout
-  // yaw_k+1 = yaw_k + dt * omega_k
+  // yaw_k+1 = yaw_k + dt * omega_k+0.5
   // x_k+1 = x_k + dt * (vx_k+0.5 * cos(yaw_k+0.5) - vy_k+0.5 * sin(yaw_k+0.5))
-  // y_k+1 = y_k + dt * (vx_k+0.5 * sin(yaw_k+0.5) - vy_k+0.5 * cos(yaw_k+0.5))
+  // y_k+1 = y_k + dt * (vx_k+0.5 * sin(yaw_k+0.5) + vy_k+0.5 * cos(yaw_k+0.5))
   // v_k+0.5 = 0.5 * (vk + vk+1)
   // yaw_k+0.5 = 0.5 * (yaw_k + yaw_k+1)
   // Note: dt is rolled into the velocities to reduce multiplications

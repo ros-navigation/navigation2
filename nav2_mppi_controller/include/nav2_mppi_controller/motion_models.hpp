@@ -212,10 +212,6 @@ public:
    * @brief Apply hard vehicle constraints to interval-averaged velocities used by the
    *        central difference rollout, before they are integrated.
    *
-   * Averaging two feasible commands can give an infeasible pair (e.g. across a vx sign
-   * change), so models with coupled vx/wz limits override this. Called once per time step
-   * with one value per trajectory, or once with one value per time step for a single
-   * trajectory. Must not allocate.
    * @param vx_dt Averaged vx multiplied by dt
    * @param wz_ave Averaged wz, constrained in place
    * @param dt Duration of the interval
