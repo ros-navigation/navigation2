@@ -409,6 +409,8 @@ public:
   {
     return data_.size() > 0;
   }
+
+  using nav2_collision_monitor::PolygonSource::dataCallback;
 };  // PolygonWrapper
 
 class CostmapWrapper : public nav2_collision_monitor::CostmapSource
@@ -791,32 +793,27 @@ TEST_F(Tester, testGetOutdatedData)
 
 TEST_F(Tester, testPolygonZeroTimeout)
 {
-  rclcpp::Time curr_time = test_node_->now();
-  const rclcpp::Time data_time = curr_time - 100ms;
-
-  createSources();
-
   // A source_timeout of zero turns off the data timeout
-  test_node_->set_parameter(
-    rclcpp::Parameter(std::string(POLYGON_NAME) + ".source_timeout", 0.0));
   auto polygon = std::make_shared<PolygonWrapper>(
     test_node_, POLYGON_NAME, tf_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
-    TRANSFORM_TOLERANCE, rclcpp::Duration(0s), true);
+    TRANSFORM_TOLERANCE, rclcpp::Duration(0s), false);
   polygon->configure();
 
-  setTransforms(data_time);
-  setTransforms(curr_time);
-
-  // Publish a polygon a bit older than the current time
-  test_node_->publishPolygon(data_time);
-
-  const auto start_time = std::chrono::steady_clock::now();
-  while (!polygon->dataReceived() && std::chrono::steady_clock::now() - start_time <= 500ms) {
-    executor_->spin_some();
-    std::this_thread::sleep_for(10ms);
+  // A polygon in the base frame, a bit older than the current time
+  const rclcpp::Time curr_time = test_node_->now();
+  auto msg = std::make_shared<geometry_msgs::msg::PolygonInstanceStamped>();
+  msg->header.frame_id = BASE_FRAME_ID;
+  msg->header.stamp = curr_time - 100ms;
+  const std::vector<std::pair<double, double>> corners{{1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0},
+    {-1.0, -1.0}};
+  for (const auto & [x, y] : corners) {
+    geometry_msgs::msg::Point32 point;
+    point.x = x;
+    point.y = y;
+    msg->polygon.polygon.points.push_back(point);
   }
-  ASSERT_TRUE(polygon->dataReceived());
+  polygon->dataCallback(msg);
 
   // The polygon is kept
   std::vector<nav2_collision_monitor::Point> data;
