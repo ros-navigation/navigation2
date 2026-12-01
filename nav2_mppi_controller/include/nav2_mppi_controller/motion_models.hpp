@@ -210,7 +210,7 @@ public:
 
   /**
    * @brief Apply hard vehicle constraints to interval-averaged velocities used by the
-   *        central difference rollout, before they are integrated.
+   *        central difference rollout
    *
    * @param vx_dt Averaged vx multiplied by dt
    * @param wz_ave Averaged wz, constrained in place
