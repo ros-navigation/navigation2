@@ -36,7 +36,7 @@ protected:
     <nav2_msgs::action::DriveOnHeading>>
     goal_handle)
   {
-    while (!goal_handle->is_canceling() && rclcpp::ok()) {
+    while (!goal_handle->is_canceling() && !isStopping()) {
       // DriveOnHeadingCancel here until goal cancels
       std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }

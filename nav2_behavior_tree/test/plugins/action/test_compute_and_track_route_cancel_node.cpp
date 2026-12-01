@@ -37,7 +37,7 @@ protected:
       rclcpp_action::ServerGoalHandle<nav2_msgs::action::ComputeAndTrackRoute>>
     goal_handle)
   {
-    while (!goal_handle->is_canceling() && rclcpp::ok()) {
+    while (!goal_handle->is_canceling() && !isStopping()) {
       // Assisted Teleop here until goal cancels
       std::this_thread::sleep_for(std::chrono::milliseconds(15));
     }
