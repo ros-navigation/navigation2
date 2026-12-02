@@ -144,6 +144,10 @@ ParameterHandler::updateParametersCallback(
       } else if (param_name == "fixed_frame") {
         params_.fixed_frame = parameter.as_string();
       }
+    } else if (param_type == ParameterType::PARAMETER_INTEGER) {
+      if (param_name == "max_retries") {
+        params_.max_retries = parameter.as_int();
+      }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == "skip_orientation") {
         params_.skip_orientation = parameter.as_bool();
