@@ -984,8 +984,8 @@ TEST(OptimizerTests, integrateStateVelocitiesAckermannTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto tf_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_manager, &param_handler);
   optimizer_tester.resetMotionModel();
   optimizer_tester.testSetAckModel();
 
