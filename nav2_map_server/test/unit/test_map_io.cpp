@@ -173,6 +173,28 @@ TEST_F(MapIOTester, saveKeepsFineResolution)
   EXPECT_FLOAT_EQ(savedParameters.resolution, 0.0125);
 }
 
+// Saving must fail if the map metadata file cannot be written
+TEST_F(MapIOTester, saveFailsWhenYamlCannotBeWritten)
+{
+  LoadParameters loadParameters;
+  fillLoadParameters(path(TEST_DIR) / path(g_valid_pgm_file), loadParameters);
+
+  nav_msgs::msg::OccupancyGrid map_msg;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+
+  // A directory where the yaml file should go makes writing it fail
+  const path map_name = path(g_tmp_dir) / path("unwritable_yaml_map");
+  const path yaml_path = path(map_name.string() + ".yaml");
+  std::filesystem::remove_all(yaml_path);
+  ASSERT_TRUE(std::filesystem::create_directories(yaml_path));
+
+  SaveParameters saveParameters;
+  fillSaveParameters(map_name, "pgm", saveParameters);
+  EXPECT_FALSE(saveMapToFile(map_msg, saveParameters));
+
+  std::filesystem::remove_all(yaml_path);
+}
+
 // Load a valid reference PNG file. Check obtained OccupancyGrid message for consistency:
 // loaded image should match the known dimensions and content of the file.
 // Save obtained OccupancyGrid message into a tmp PNG file. Then load back saved tmp file

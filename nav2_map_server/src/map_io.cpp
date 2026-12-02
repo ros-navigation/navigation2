@@ -638,7 +638,11 @@ void tryWriteMapToFile(
     }
 
     RCLCPP_INFO_STREAM(rclcpp::get_logger("map_io"), "Writing map metadata to " << mapmetadatafile);
-    std::ofstream(mapmetadatafile) << e.c_str();
+    yaml << e.c_str();
+    yaml.close();
+    if (yaml.fail()) {
+      throw std::runtime_error("Failed to write map metadata to " + mapmetadatafile);
+    }
   }
   RCLCPP_INFO_STREAM(rclcpp::get_logger("map_io"), "Map saved");
 }
