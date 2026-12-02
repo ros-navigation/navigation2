@@ -15,4 +15,10 @@
           <description>Test dock plugin for failures in unit testing.</description>
       </class>
   </library>
+  <library path="test_dock">
+      <class type="opennav_docking::TestNonChargingDock"
+            base_class_type="opennav_docking_core::ChargingDock">
+          <description>Test non-charging dock plugin for unit testing.</description>
+      </class>
+  </library>
 </class_libraries>
