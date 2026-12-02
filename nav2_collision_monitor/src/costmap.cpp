@@ -23,6 +23,7 @@
 #include <nav2_ros_common/qos_profiles.hpp>
 #include <nav2_costmap_2d/cost_values.hpp>
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -144,6 +145,10 @@ void CostmapSource::getParameters(std::string & source_topic)
 
 void CostmapSource::dataCallback(nav2_msgs::msg::Costmap::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "[%s]: Received malformed costmap. Rejecting.", source_name_.c_str());
+    return;
+  }
   data_ = msg;
 }
 

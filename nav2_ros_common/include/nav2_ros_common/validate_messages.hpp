@@ -26,6 +26,7 @@
 #include "nav2_msgs/msg/costmap.hpp"
 #include "nav2_msgs/msg/costmap_meta_data.hpp"
 #include "nav2_msgs/msg/costmap_update.hpp"
+#include "nav2_msgs/msg/voxel_grid.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "map_msgs/msg/occupancy_grid_update.hpp"
 #include "sensor_msgs/msg/range.hpp"
@@ -51,7 +52,7 @@ namespace nav2
 {
 
 
-bool validateMsg(const double & num)
+inline bool validateMsg(const double & num)
 {
   /*  @brief double/float value check
    *  if here'a need to check message validation
@@ -63,7 +64,7 @@ bool validateMsg(const double & num)
   return true;
 }
 
-bool validateMsgInfValid(const double & num)
+inline bool validateMsgInfValid(const double & num)
 {
   /*  @brief validate a numeric value
    *  allowing positive infinity as a ranger sensor
@@ -100,7 +101,7 @@ bool validateMsg(const std::array<double, N> & msg)
 }
 
 constexpr int NANOSECONDS_PER_SECOND = 1e9;
-bool validateMsg(const builtin_interfaces::msg::Time & msg)
+inline bool validateMsg(const builtin_interfaces::msg::Time & msg)
 {
   if (msg.nanosec >= NANOSECONDS_PER_SECOND) {
     return false;                                      // invalid nanosec-stamp
@@ -108,7 +109,7 @@ bool validateMsg(const builtin_interfaces::msg::Time & msg)
   return true;
 }
 
-bool validateMsg(const std_msgs::msg::Header & msg)
+inline bool validateMsg(const std_msgs::msg::Header & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.stamp)) {return false;}
@@ -122,7 +123,7 @@ bool validateMsg(const std_msgs::msg::Header & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::Point & msg)
+inline bool validateMsg(const geometry_msgs::msg::Point & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.x)) {return false;}
@@ -132,7 +133,7 @@ bool validateMsg(const geometry_msgs::msg::Point & msg)
 }
 
 const double epsilon = 1e-4;
-bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
+inline bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.x)) {return false;}
@@ -147,7 +148,7 @@ bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::Pose & msg)
+inline bool validateMsg(const geometry_msgs::msg::Pose & msg)
 {
   // check sub-type
   if (!validateMsg(msg.position)) {return false;}
@@ -155,7 +156,7 @@ bool validateMsg(const geometry_msgs::msg::Pose & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
+inline bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
 {
   // check sub-type
   if (!validateMsg(msg.pose)) {return false;}
@@ -164,7 +165,7 @@ bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
+inline bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -175,7 +176,7 @@ bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
 
 
 // Function to verify map meta information
-bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
+inline bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
 {
   // check sub-type
   if (!validateMsg(msg.origin)) {return false;}
@@ -190,7 +191,7 @@ bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
 }
 
 // for msg-type like map, costmap and others as `OccupancyGrid`
-bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
+inline bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -220,7 +221,7 @@ bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
 }
 
 // for partial map updates as `OccupancyGridUpdate`
-bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
+inline bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -250,7 +251,7 @@ bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
   return true;
 }
 
-bool validateMsg(const sensor_msgs::msg::Range & msg)
+inline bool validateMsg(const sensor_msgs::msg::Range & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (!validateMsg(static_cast<double>(msg.field_of_view))) {return false;}
@@ -269,7 +270,7 @@ bool validateMsg(const sensor_msgs::msg::Range & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
+inline bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
 {
   if (!validateMsg(msg.origin)) {return false;}
   if (!validateMsg(msg.resolution)) {return false;}
@@ -280,7 +281,7 @@ bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::Costmap & msg)
+inline bool validateMsg(const nav2_msgs::msg::Costmap & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (!validateMsg(msg.metadata)) {return false;}
@@ -299,7 +300,7 @@ bool validateMsg(const nav2_msgs::msg::Costmap & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
+inline bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (msg.size_x == 0 || msg.size_y == 0) {return false;}
@@ -308,6 +309,12 @@ bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
   }
 
   return true;
+}
+
+inline bool validateMsg(const nav2_msgs::msg::VoxelGrid & msg)
+{
+  if (msg.size_z > 16) {return false;}
+  return msg.data.size() == static_cast<uint64_t>(msg.size_x) * msg.size_y;
 }
 
 }  //  namespace nav2

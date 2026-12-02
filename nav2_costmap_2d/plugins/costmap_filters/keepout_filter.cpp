@@ -46,6 +46,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
 
@@ -146,6 +147,11 @@ void KeepoutFilter::maskCallback(
   nav2::LifecycleNode::SharedPtr node = node_.lock();
   if (!node) {
     throw std::runtime_error{"Failed to lock node"};
+  }
+
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "KeepoutFilter: Received malformed filter mask. Rejecting.");
+    return;
   }
 
   if (!filter_mask_costmap_) {
