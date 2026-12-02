@@ -38,22 +38,32 @@ void RouteCorridorLayer::onInitialize()
     throw std::runtime_error("RouteCorridorLayer: failed to lock node");
   }
 
+  // The topics that we'll subscribe to from the parameter server
+  std::string path_topic;
+
+  // The goal topic can change whether we use navigate to pose or navigate through pose.
+  // As is suggested this will be removed in future commits.
+  std::vector<std::string> goal_status_topics;
+
   // Declare parameters
-  enabled_ =                      node->declare_or_get_parameter(name_ + ".enabled", true);
-  const auto path_topic =         node->declare_or_get_parameter<std::string>(
-                                    name_ + ".path_topic", "/plan");
-  max_deviation_ =                node->declare_or_get_parameter(name_ + ".max_deviation", 1.0);
-  const auto recovery_cost =      node->declare_or_get_parameter(name_ + ".recovery_cost", 200);
-  const auto goal_status_topics = node->declare_or_get_parameter(
-                                    name_ + ".goal_status_topics",
-                                    std::vector<std::string>{
-                                      "navigate_to_pose/_action/status", "navigate_through_poses/_action/status"});
+  enabled_ = node->declare_or_get_parameter(name_ + "." + "enabled", true);
+  max_deviation_ = node->declare_or_get_parameter(name_ + ".max_deviation", 1.0);
+  path_topic = node->declare_or_get_parameter(
+    name_ + "." + "path_topic", std::string("plan"));
+  const auto recovery_cost = node->declare_or_get_parameter(
+    name_ + "." + "recovery_cost", 200);
+  goal_status_topics = node->declare_or_get_parameter(
+    name_ + ".goal_status_topics",
+    std::vector<std::string>{
+      "navigate_to_pose/_action/status", "navigate_through_poses/_action/status"});
 
   if (!std::isfinite(max_deviation_) || max_deviation_ <= 0.0) {
     throw std::invalid_argument("RouteCorridorLayer: max_deviation must be positive and finite");
   }
   if (recovery_cost < 1 || recovery_cost >= INSCRIBED_INFLATED_OBSTACLE) {
-    throw std::invalid_argument("RouteCorridorLayer: recovery_cost must be in [1, 252]");
+    throw std::invalid_argument(
+            "RouteCorridorLayer: recovery_cost must be between 1 and " +
+            std::to_string(INSCRIBED_INFLATED_OBSTACLE - 1));
   }
   recovery_cost_ = static_cast<unsigned char>(recovery_cost);
   current_ = true;
@@ -97,12 +107,7 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
     if (pose.header.frame_id.empty()) {
       pose.header = path->header;
     }
-    if (pose.header.frame_id.empty() ||
-      !std::isfinite(pose.pose.position.x) || !std::isfinite(pose.pose.position.y))
-    {
-      RCLCPP_WARN(logger_, "Ignoring corridor path with missing frame or invalid coordinates");
-      return;
-    }
+
     if (pose.header.frame_id != frame) {
       geometry_msgs::msg::PoseStamped transformed;
       if (!nav2_util::transformPoseInTargetFrame(pose, transformed, *tf_, frame)) {
@@ -118,10 +123,10 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
     previous = point;
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  if (goal_finished_) {
-    return;
-  }
-  path_segments_ = std::move(new_segments); //incoming path replaces the previous path
+  // if (goal_finished_) {
+  //   return;
+  // }
+  path_segments_ = std::move(new_segments);  // Incoming path replaces the previous path.
   built_ = false;
 }
 
@@ -189,7 +194,6 @@ void RouteCorridorLayer::resetCorridorStates(Costmap2D & master)
 void RouteCorridorLayer::updateCosts(
   Costmap2D & master, int min_i, int min_j, int max_i, int max_j)
 {
-  
   std::lock_guard<std::mutex> lock(mutex_);
   if (!enabled_) {
     return;
@@ -206,7 +210,8 @@ void RouteCorridorLayer::updateCosts(
   {
     buildMask(master);
   }
-  const unsigned char outside_cost = pose_valid_ && !insideCorridor(robot_x_, robot_y_) ? // Assign high cost to the corridor
+  // Assign high cost to the corridor boundary.
+  const unsigned char outside_cost = pose_valid_ && !insideCorridor(robot_x_, robot_y_) ?
     recovery_cost_ : LETHAL_OBSTACLE;
   // The mask is rebuilt whenever the master geometry changes, so indices match.
   for (const size_t index : boundary_indices_) {
@@ -214,9 +219,8 @@ void RouteCorridorLayer::updateCosts(
     const int y = static_cast<int>(index / getSizeInCellsX());
     costmap_[index] = outside_cost;
     if (x >= min_i && x < max_i && y >= min_j && y < max_j) {
-      
       master.setCost(x, y, outside_cost == LETHAL_OBSTACLE ? LETHAL_OBSTACLE :
-        std::max(master.getCost(x, y), outside_cost));  //Preserve the original cost outside the corridor
+        std::max(master.getCost(x, y), outside_cost));  // Preserve the original cost.
     }
   }
 }
@@ -230,7 +234,7 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
   const int width = static_cast<int>(getSizeInCellsX());
   const int height = static_cast<int>(getSizeInCellsY());
   const size_t cell_count = static_cast<size_t>(width) * height;
-  corridor_cells_.assign(cell_count, false); // a boolean mask of corridor cells.
+  corridor_cells_.assign(cell_count, false);  // A boolean mask of corridor cells.
   std::vector<size_t> corridor_indices;
   // Fewer than two segments: publish a clear mask and reset costmaps.
   // boundary_indices_.clear();
@@ -256,16 +260,17 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
       master.getOriginX(), std::max(segment.start.y, segment.end.y) + max_deviation_,
       unused_x, max_y);
 
-    // Iterate only the regin near the segments to save compute. Mark corridor cells and cache their indices for later boundary expansion.
+    // Iterate only the region near the segments to save compute.
+    // Mark corridor cells and cache their indices for later boundary expansion.
     for (int y = min_y; y < height && y <= max_y; ++y) {
       double wx, wy;
-      master.mapToWorld(0, y, wx, wy); // Center of the cell in world coordinates.
-      double t_min = 0.0; 
+      master.mapToWorld(0, y, wx, wy);  // Center of the cell in world coordinates.
+      double t_min = 0.0;
       double t_max = 1.0;
       if (dy != 0.0) {
-        const double t1 = (wy - max_deviation_ - segment.start.y) / dy;  
+        const double t1 = (wy - max_deviation_ - segment.start.y) / dy;
         const double t2 = (wy + max_deviation_ - segment.start.y) / dy;
-        t_min = std::clamp(std::min(t1, t2), 0.0, 1.0); 
+        t_min = std::clamp(std::min(t1, t2), 0.0, 1.0);
         t_max = std::clamp(std::max(t1, t2), 0.0, 1.0);
       }
       const double x1 = segment.start.x + t_min * dx;
@@ -317,7 +322,7 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
     }
   }
   built_ = true;
-  // path_segments_.clear();  
+  // path_segments_.clear();
   // Measure construction time.
   const double build_ms = std::chrono::duration<double, std::milli>(
     std::chrono::steady_clock::now() - build_start).count();
@@ -330,9 +335,6 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
 
 bool RouteCorridorLayer::insideCorridor(double wx, double wy) const
 {
-  if (!std::isfinite(wx) || !std::isfinite(wy)) {
-    return false;
-  }
   unsigned int mx, my;
   const auto * costmap = layered_costmap_->getCostmap();
   if (!costmap->worldToMap(wx, wy, mx, my)) {
