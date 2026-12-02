@@ -47,6 +47,7 @@
 #include "action_msgs/msg/goal_status_array.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "nav_msgs/msg/path.hpp"
+#include "nav2_ros_common/subscription.hpp"
 
 namespace nav2_costmap_2d
 {
@@ -71,7 +72,7 @@ public:
   void matchSize() override;
 
   /**
-   * @brief Report that this layer does not support clearing operations.
+   * @brief If clearing operations should be processed on this layer or not
    */
   bool isClearable() override {return true;}
 
@@ -92,10 +93,10 @@ public:
   /**
    * @brief Apply lethal boundary costs, or recovery costs when the robot is outside the corridor.
    * @param master Master costmap to update
-   * @param min_i Minimum cell X index of the update window 
-   * @param min_j Minimum cell Y index of the update window 
-   * @param max_i Maximum cell X index of the update window 
-   * @param max_j Maximum cell Y index of the update window 
+   * @param min_i Minimum cell X index of the update window
+   * @param min_j Minimum cell Y index of the update window
+   * @param max_i Maximum cell X index of the update window
+   * @param max_j Maximum cell Y index of the update window
    */
   void updateCosts(Costmap2D & master, int min_i, int min_j, int max_i, int max_j) override;
 
@@ -131,8 +132,8 @@ protected:
     geometry_msgs::msg::Point start;
     geometry_msgs::msg::Point end;
   };
-  rclcpp::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
-  std::vector<rclcpp::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr> goal_status_subs_;
+  nav2::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
+  std::vector<nav2::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr> goal_status_subs_;
   std::array<uint8_t, 16> latest_goal_id_{};
   int64_t latest_goal_stamp_{-1};
   bool goal_finished_{false};
