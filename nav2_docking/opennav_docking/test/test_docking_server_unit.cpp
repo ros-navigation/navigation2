@@ -679,17 +679,11 @@ TEST(DockingServerTests, UndockNonChargingNotDockedStopsAtGuard)
   auto node2 = std::make_shared<rclcpp::Node>("client_node_noncharging");
 
   node->declare_parameter(
-    "docks", rclcpp::ParameterValue(std::vector<std::string>{"test_dock"}));
-  node->declare_parameter(
-    "test_dock.type", rclcpp::ParameterValue(std::string{"dock_plugin"}));
-  node->declare_parameter(
-    "test_dock.pose", rclcpp::ParameterValue(std::vector<double>{0.0, 0.0, 0.0}));
-  node->declare_parameter(
     "dock_plugins", rclcpp::ParameterValue(std::vector<std::string>{"dock_plugin"}));
   node->declare_parameter(
     "dock_plugin.plugin",
-    rclcpp::ParameterValue(std::string{"opennav_docking::TestNonChargingDock"}));
-  // Robot is not docked; a non-charging dock has no charging state to fall back on.
+    rclcpp::ParameterValue(std::string{"opennav_docking::TestFailureDock"}));
+  node->declare_parameter("is_charger", rclcpp::ParameterValue(false));
   node->declare_parameter("dock_action_called", rclcpp::ParameterValue(false));
   node->declare_parameter("controller.use_collision_detection", false);
 
@@ -701,17 +695,13 @@ TEST(DockingServerTests, UndockNonChargingNotDockedStopsAtGuard)
   auto goal_msg = UndockRobot::Goal();
   goal_msg.dock_type = "dock_plugin";
   auto future_goal_handle = client->async_send_goal(goal_msg);
-  ASSERT_EQ(
-    rclcpp::spin_until_future_complete(node2, future_goal_handle, 2s),
+  ASSERT_EQ(rclcpp::spin_until_future_complete(node2, future_goal_handle, 2s),
     rclcpp::FutureReturnCode::SUCCESS);
   auto future_result = client->async_get_result(future_goal_handle.get());
-  ASSERT_EQ(
-    rclcpp::spin_until_future_complete(node2, future_result, 5s),
+  ASSERT_EQ(rclcpp::spin_until_future_complete(node2, future_result, 5s),
     rclcpp::FutureReturnCode::SUCCESS);
   auto result = future_result.get();
 
-  // The undocking must stop at the "not docked" guard with a clean abort instead of
-  // proceeding into the undocking maneuver (which would surface a control/TF error).
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(result.result->error_code, 0);
 

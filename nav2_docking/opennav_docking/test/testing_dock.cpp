@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking_core/non_charging_dock.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
@@ -42,6 +41,7 @@ public:
       throw std::runtime_error{"Failed to lock node"};
     }
     dock_direction_ = opennav_docking_core::DockDirection::FORWARD;
+    node_->get_parameter_or("is_charger", is_charger_, true);
   }
 
   virtual void cleanup() {}
@@ -89,6 +89,11 @@ public:
     return dock_action_called;
   }
 
+  virtual bool isCharger()
+  {
+    return is_charger_;
+  }
+
   virtual bool isCharging()
   {
     return false;
@@ -118,58 +123,11 @@ public:
 
 protected:
   nav2::LifecycleNode::SharedPtr node_;
+  bool is_charger_{true};
 };
 
-
-class TestNonChargingDock : public opennav_docking_core::NonChargingDock
-{
-public:
-  TestNonChargingDock()
-  : NonChargingDock() {}
-
-  virtual void configure(
-    const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string &, nav2::TransformManager::SharedPtr)
-  {
-    node_ = parent.lock();
-    if (!node_) {
-      throw std::runtime_error{"Failed to lock node"};
-    }
-    dock_direction_ = opennav_docking_core::DockDirection::FORWARD;
-  }
-
-  virtual void cleanup() {}
-  virtual void activate() {}
-  virtual void deactivate() {}
-
-  virtual geometry_msgs::msg::PoseStamped getStagingPose(
-    const geometry_msgs::msg::Pose &, const std::string &)
-  {
-    return geometry_msgs::msg::PoseStamped();
-  }
-
-  virtual bool getRefinedPose(geometry_msgs::msg::PoseStamped &, std::string)
-  {
-    return false;
-  }
-
-  virtual bool isDocked()
-  {
-    bool dock_action_called;
-    node_->get_parameter("dock_action_called", dock_action_called);
-    return dock_action_called;
-  }
-
-  virtual bool startDetectionProcess() {return true;}
-  virtual bool stopDetectionProcess() {return true;}
-
-protected:
-  nav2::LifecycleNode::SharedPtr node_;
-};
 
 }  // namespace opennav_docking
 
 #include "pluginlib/class_list_macros.hpp"
 PLUGINLIB_EXPORT_CLASS(opennav_docking::TestFailureDock, opennav_docking_core::ChargingDock)
-
-PLUGINLIB_EXPORT_CLASS(opennav_docking::TestNonChargingDock, opennav_docking_core::ChargingDock)
