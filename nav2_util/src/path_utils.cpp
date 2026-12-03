@@ -19,6 +19,7 @@
 #include <stdexcept>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 namespace nav2_util
@@ -123,7 +124,7 @@ bool transformPathInTargetFrame(
     source_pose.header.stamp = input_path.header.stamp;
     source_pose.pose = input_pose.pose;
 
-    tf2::doTransform(source_pose, transformed_pose, *transform_result);
+    nav2::doTransform(source_pose, transformed_pose, *transform_result);
     transformed_pose.pose.position.z = 0.0;
     transformed_path.poses.push_back(std::move(transformed_pose));
   }

@@ -21,6 +21,7 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "yaml-cpp/yaml.h"
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/time.hpp"
@@ -193,7 +194,7 @@ inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
             pose.header.frame_id + " to " + target_frame + ": " + transform_error);
   }
   geometry_msgs::msg::PoseStamped transformed_pose;
-  tf2::doTransform(pose, transformed_pose, *transform);
+  nav2::doTransform(pose, transformed_pose, *transform);
   return transformed_pose;
 }
 

@@ -47,6 +47,7 @@
 
 #include "nav2_amcl/portable_utils.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 using rcl_interfaces::msg::ParameterType;
 using namespace std::chrono_literals;
@@ -704,8 +705,8 @@ bool AmclNode::updateFilter(
         tf_error_details.c_str());
     return false;
   }
-  tf2::doTransform(min_q, min_q, *min_q_transform);
-  tf2::doTransform(inc_q, inc_q, *min_q_transform);
+  nav2::doTransform(min_q, min_q, *min_q_transform);
+  nav2::doTransform(inc_q, inc_q, *min_q_transform);
   double angle_min = tf2::getYaw(min_q.quaternion);
   double angle_increment = tf2::getYaw(inc_q.quaternion) - angle_min;
 

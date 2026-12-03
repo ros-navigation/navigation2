@@ -39,6 +39,7 @@
 #include "tf2_ros/static_transform_broadcaster.hpp"
 #include "tf2_ros/transform_broadcaster.hpp"
 #include "tf2_ros/transform_listener.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2
 {
@@ -468,7 +469,7 @@ public:
     }
 
     geometry_msgs::msg::PoseStamped result;
-    tf2::doTransform(input, result, *transform);
+    nav2::doTransform(input, result, *transform);
     return result;
   }
 

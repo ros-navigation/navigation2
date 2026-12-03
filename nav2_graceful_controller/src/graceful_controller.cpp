@@ -17,6 +17,7 @@
 #include <mutex>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "angles/angles.h"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_util/geometry_utils.hpp"
@@ -173,7 +174,7 @@ geometry_msgs::msg::TwistStamped GracefulController::computeVelocityCommands(
       next_pose.header.frame_id = costmap_ros_->getBaseFrameID();
       next_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(yaw);
       geometry_msgs::msg::PoseStamped costmap_pose;
-      tf2::doTransform(next_pose, costmap_pose, costmap_transform);
+      nav2::doTransform(next_pose, costmap_pose, costmap_transform);
       if (params_->use_collision_detection && inCollision(
           costmap_pose.pose.position.x, costmap_pose.pose.position.y,
           tf2::getYaw(costmap_pose.pose.orientation)))
@@ -436,7 +437,7 @@ bool GracefulController::simulateTrajectory(
 
     // Check for collision
     geometry_msgs::msg::PoseStamped global_pose;
-    tf2::doTransform(next_pose, global_pose, costmap_transform);
+    nav2::doTransform(next_pose, global_pose, costmap_transform);
     if (params_->use_collision_detection && inCollision(
         global_pose.pose.position.x, global_pose.pose.position.y,
         tf2::getYaw(global_pose.pose.orientation), footprint_scaling))
@@ -471,7 +472,7 @@ double GracefulController::getMaxCost(
 
   for (const auto & pose : path.poses) {
     geometry_msgs::msg::PoseStamped costmap_pose;
-    tf2::doTransform(pose, costmap_pose, costmap_transform);
+    nav2::doTransform(pose, costmap_pose, costmap_transform);
     unsigned int mx, my;
     if (costmap_ros_->getCostmap()->worldToMap(costmap_pose.pose.position.x,
         costmap_pose.pose.position.y, mx, my))

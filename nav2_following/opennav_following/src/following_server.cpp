@@ -16,6 +16,7 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
@@ -378,7 +379,7 @@ bool FollowingServer::approachObject(
     target_pose = getPoseAtDistance(robot_pose, object_pose, effective_distance);
 
     // ... and transform the target_pose into base_frame using the same transform
-    tf2::doTransform(
+    nav2::doTransform(
       target_pose, target_pose, tf_manager_->invertTransform(base_to_fixed_transform));
 
     // Compute and publish controls

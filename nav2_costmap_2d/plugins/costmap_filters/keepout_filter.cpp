@@ -41,6 +41,7 @@
 #include <memory>
 #include <algorithm>
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2/convert.hpp"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -216,7 +217,7 @@ void KeepoutFilter::updateBounds(
       filter_mask_frame_, global_frame_, transform_staleness_threshold_,
         &mask_transform_error);
     if (mask_transform) {
-      tf2::doTransform(pose, mask_pose, *mask_transform);
+      nav2::doTransform(pose, mask_pose, *mask_transform);
       const auto & footprint = layered_costmap_->getFootprint();
       unsigned int mask_x, mask_y;
       if (filter_mask_costmap_->worldToMap(

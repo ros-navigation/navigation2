@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "geometry_msgs/msg/point_stamped.hpp"
 #include "nav2_costmap_2d/range_sensor_layer.hpp"
@@ -308,13 +309,13 @@ void RangeSensorLayer::updateCostmap(
   }
   transform = *transform_result;
 
-  tf2::doTransform(in, out, transform);
+  nav2::doTransform(in, out, transform);
 
   double ox = out.point.x, oy = out.point.y;
 
   in.point.x = range_message.range;
 
-  tf2::doTransform(in, out, transform);
+  nav2::doTransform(in, out, transform);
 
   double tx = out.point.x, ty = out.point.y;
 

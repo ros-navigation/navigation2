@@ -16,6 +16,7 @@
 
 #include <memory>
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "angles/angles.h"
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
@@ -230,7 +231,7 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
     geometry_msgs::msg::PoseStamped plan_pose = *global_plan_pose;
     plan_pose.header = global_pose_.header;
     geometry_msgs::msg::PoseStamped costmap_plan_pose;
-    tf2::doTransform(plan_pose, costmap_plan_pose, *plan_to_costmap);
+    nav2::doTransform(plan_pose, costmap_plan_pose, *plan_to_costmap);
     if (!costmap_ros_->getCostmap()->worldToMap(
         costmap_plan_pose.pose.position.x,
         costmap_plan_pose.pose.position.y, mx, my))

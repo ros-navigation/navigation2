@@ -43,6 +43,7 @@
 #include <exception>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "geometry_msgs/msg/point.hpp"
 
@@ -174,7 +175,7 @@ bool CostmapFilter::transformPose(
       return false;
     }
 
-    tf2::doTransform(in, out, *global_to_mask_transform);
+    nav2::doTransform(in, out, *global_to_mask_transform);
 
     mask_pose = global_pose;
     mask_pose.position.x = out.x;

@@ -17,6 +17,7 @@
 
 #include "nav2_ros_common/tf_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "opennav_docking/simple_non_charging_dock.hpp"
 #include "opennav_docking/utils.hpp"
 
@@ -228,7 +229,7 @@ bool SimpleNonChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pos
   just_orientation.pose.orientation = tf2::toMsg(external_detection_rotation_);
   geometry_msgs::msg::TransformStamped transform;
   transform.transform.rotation = detected.pose.orientation;
-  tf2::doTransform(just_orientation, just_orientation, transform);
+  nav2::doTransform(just_orientation, just_orientation, transform);
 
   tf2::Quaternion orientation;
   orientation.setRPY(0.0, 0.0, tf2::getYaw(just_orientation.pose.orientation));

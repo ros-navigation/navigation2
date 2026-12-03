@@ -15,6 +15,7 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
@@ -499,7 +500,7 @@ bool DockingServer::approachDock(
     const auto robot_pose = getRobotPoseInFrame(params_->fixed_frame);
     const auto base_to_fixed_transform = tf_manager_->poseToTransformStamped(
       robot_pose, params_->base_frame);
-    tf2::doTransform(target_pose, target_pose,
+    nav2::doTransform(target_pose, target_pose,
         tf_manager_->invertTransform(base_to_fixed_transform));
 
     geometry_msgs::msg::PoseStamped collision_pose(target_pose);
@@ -640,7 +641,7 @@ bool DockingServer::getCommandToPose(
 
   // Transform target_pose into base_link frame
   geometry_msgs::msg::PoseStamped target_pose = fixed_pose;
-  tf2::doTransform(target_pose, target_pose,
+  nav2::doTransform(target_pose, target_pose,
       tf_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command

@@ -30,6 +30,7 @@
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_util/raytrace_line_2d.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_map_server
 {
@@ -312,7 +313,7 @@ bool Polygon::toFrame(
     from_pose.pose.position.x = params_->points[i].x;
     from_pose.pose.position.y = params_->points[i].y;
     from_pose.pose.position.z = params_->points[i].z;
-    tf2::doTransform(from_pose, to_pose, transform);
+    nav2::doTransform(from_pose, to_pose, transform);
     polygon_->points[i].x = to_pose.pose.position.x;
     polygon_->points[i].y = to_pose.pose.position.y;
     polygon_->points[i].z = to_pose.pose.position.z;
@@ -554,7 +555,7 @@ bool Circle::toFrame(
   from_pose.pose.position.x = params_->center.x;
   from_pose.pose.position.y = params_->center.y;
   from_pose.pose.position.z = params_->center.z;
-  tf2::doTransform(from_pose, to_pose, transform);
+  nav2::doTransform(from_pose, to_pose, transform);
   center_->x = to_pose.pose.position.x;
   center_->y = to_pose.pose.position.y;
   center_->z = to_pose.pose.position.z;
