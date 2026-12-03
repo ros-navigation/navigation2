@@ -88,10 +88,17 @@ bool validateMsg(const std::array<double, N> & msg)
    *     like the field `covariance` used in the msg-type:
    *       geometry_msgs::msg::PoseWithCovarianceStamped
    */
-  for (const auto & element : msg) {
-    if (!validateMsg(element)) {return false;}
+  for (size_t i = 0; i < msg.size(); i++) {
+    if (!validateMsg(msg[i])) {return false;}
 
-    if (std::abs(element) > MAX_COVARIANCE || element < MIN_COVARIANCE) {
+    if (std::abs(msg[i]) > MAX_COVARIANCE) {
+      return false;
+    }
+
+    // Only enforce non-negativity on diagonal elements of a 6x6 covariance matrix
+    // Diagonal indices in row-major order: 0, 7, 14, 21, 28, 35
+    // Pattern: i % 7 == 0
+    if (i % 7 == 0 && msg[i] < MIN_COVARIANCE) {
       return false;
     }
   }

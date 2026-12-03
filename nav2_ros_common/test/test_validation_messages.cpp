@@ -494,6 +494,78 @@ TEST(ValidateMessagesTest, PoseWithCovarianceStampedCheck) {
   EXPECT_FALSE(nav2::validateMsg(invalidate_msg2));
 }
 
+
+
+TEST(ValidateMessagesTest, NegativeOffDiagonalCovarianceCheck) {
+  // Test valid PoseWithCovarianceStamped with negative off-diagonal covariance
+  // In a 6x6 covariance matrix, off-diagonal terms can be negative (correlation terms)
+  // Only diagonal elements must be non-negative
+  geometry_msgs::msg::PoseWithCovarianceStamped valid_neg_offdiag;
+  valid_neg_offdiag.header.frame_id = "map";
+  valid_neg_offdiag.header.stamp.sec = 1711029956;
+  valid_neg_offdiag.header.stamp.nanosec = 146734875;
+
+  // Set diagonal elements to valid positive values (indices 0, 7, 14, 21, 28, 35)
+  valid_neg_offdiag.pose.covariance[0] = 1.0;   // diagonal[0]
+  valid_neg_offdiag.pose.covariance[7] = 2.0;   // diagonal[1]
+  valid_neg_offdiag.pose.covariance[14] = 3.0;  // diagonal[2]
+  valid_neg_offdiag.pose.covariance[21] = 4.0;  // diagonal[3]
+  valid_neg_offdiag.pose.covariance[28] = 5.0;  // diagonal[4]
+  valid_neg_offdiag.pose.covariance[35] = 6.0;  // diagonal[5]
+
+  // Set off-diagonal element [0][1] = covariance[1] to -0.05 (valid correlation term)
+  valid_neg_offdiag.pose.covariance[1] = -0.05;
+  // Set symmetric off-diagonal [1][0] = covariance[6] = -0.05
+  valid_neg_offdiag.pose.covariance[6] = -0.05;
+
+  // Other elements at 0
+  for (int i = 2; i < 36; i++) {
+    if (i != 1 && i != 6 && i != 8 && i != 13 && i != 15 && i != 20 && i != 22 && i != 27 && i != 32 && i != 33) {
+      valid_neg_offdiag.pose.covariance[i] = 0.0;
+    }
+  }
+
+  // Should pass: valid negative off-diagonal covariance
+  EXPECT_TRUE(nav2::validateMsg(valid_neg_offdiag.pose.covariance));
+
+  // Invalid: NaN off-diagonal
+  geometry_msgs::msg::PoseWithCovarianceStamped nan_offdiag;
+  nan_offdiag.header = valid_neg_offdiag.header;
+  nan_offdiag.pose.covariance[1] = std::numeric_limits<double>::quiet_NaN();
+  nan_offdiag.pose.covariance[6] = nan_offdiag.pose.covariance[1];
+  for (int i = 2; i < 36; i++) {
+    if (i != 1 && i != 6 && i != 8 && i != 13 && i != 15 && i != 20 && i != 22 && i != 27 && i != 32 && i != 33) {
+      nan_offdiag.pose.covariance[i] = 0.0;
+    }
+  }
+  EXPECT_FALSE(nav2::validateMsg(nan_offdiag.pose.covariance));
+
+  // Invalid: Inf off-diagonal
+  geometry_msgs::msg::PoseWithCovarianceStamped inf_offdiag;
+  inf_offdiag.header = valid_neg_offdiag.header;
+  inf_offdiag.pose.covariance[1] = std::numeric_limits<double>::infinity();
+  inf_offdiag.pose.covariance[6] = inf_offdiag.pose.covariance[1];
+  for (int i = 2; i < 36; i++) {
+    if (i != 1 && i != 6 && i != 8 && i != 13 && i != 15 && i != 20 && i != 22 && i != 27 && i != 32 && i != 33) {
+      inf_offdiag.pose.covariance[i] = 0.0;
+    }
+  }
+  EXPECT_FALSE(nav2::validateMsg(inf_offdiag.pose.covariance));
+
+  // Invalid: Negative diagonal element
+  geometry_msgs::msg::PoseWithCovarianceStamped neg_diag;
+  neg_diag.header = valid_neg_offdiag.header;
+  neg_diag.pose.covariance[0] = -1.0;  // diagonal[0] negative - should fail
+  neg_diag.pose.covariance[1] = 0.05;   // off-diagonal positive - ok
+  neg_diag.pose.covariance[6] = 0.05;   // symmetric off-diagonal
+  for (int i = 2; i < 36; i++) {
+    if (i != 1 && i != 6 && i != 8 && i != 13 && i != 15 && i != 20 && i != 22 && i != 27 && i != 32 && i != 33) {
+      neg_diag.pose.covariance[i] = 0.0;
+    }
+  }
+  EXPECT_FALSE(nav2::validateMsg(neg_diag.pose.covariance));
+}
+
 TEST(ValidateMessagesTest, RangeCheck)
 {
   sensor_msgs::msg::Range valid_range;
