@@ -109,7 +109,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
     return;
   }
   nav2::doTransform(local_origin, global_origin, *global_origin_transform);
-  tf2::convert(global_origin.point, observation->origin_);
+  observation->origin_ = global_origin.point;
 
   // make sure to pass on the raytrace/obstacle range
   // of the observation buffer to the observations

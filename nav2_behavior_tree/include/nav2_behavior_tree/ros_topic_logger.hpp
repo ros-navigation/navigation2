@@ -29,6 +29,7 @@
 #include "tf2/time.hpp"
 #include "tf2_ros/buffer_interface.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -77,7 +78,7 @@ public:
 
     // BT timestamps are a duration since the epoch. Need to convert to a time_point
     // before converting to a msg.
-    event.timestamp = tf2_ros::toMsg(tf2::TimePoint(timestamp));
+    event.timestamp = nav2::toMsg(tf2::TimePoint(timestamp));
     event.node_name = node.name();
     event.uid = node.UID();
     event.previous_status = toStr(prev_status, false);

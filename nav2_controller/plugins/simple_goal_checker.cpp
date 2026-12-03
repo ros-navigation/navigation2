@@ -40,6 +40,7 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2/utils.hpp"
 
@@ -125,8 +126,8 @@ bool SimpleGoalChecker::isGoalReached(
 
   std::lock_guard<std::mutex> lock_reinit(mutex_);
 
-  double query_yaw = tf2::getYaw(query_pose.orientation);
-  double goal_yaw = tf2::getYaw(goal_pose.orientation);
+  double query_yaw = nav2::getYaw(query_pose.orientation);
+  double goal_yaw = nav2::getYaw(goal_pose.orientation);
   if (symmetric_yaw_tolerance_) {
     // For symmetric robots: accept either goal orientation or goal + 180°
     double dyaw_forward = angles::shortest_angular_distance(query_yaw, goal_yaw);

@@ -17,6 +17,7 @@
 
 #include "nav2_route/plugins/edge_cost_functions/start_pose_orientation_scorer.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_route
 {
@@ -55,7 +56,7 @@ bool StartPoseOrientationScorer::score(
     double edge_orientation = std::atan2(
       edge->end->coords.y - edge->start->coords.y,
       edge->end->coords.x - edge->start->coords.x);
-    double start_orientation = tf2::getYaw(route_request.start_pose.pose.orientation);
+    double start_orientation = nav2::getYaw(route_request.start_pose.pose.orientation);
     double d_yaw = std::abs(angles::shortest_angular_distance(edge_orientation, start_orientation));
 
     if (use_orientation_threshold_) {

@@ -183,8 +183,8 @@ unsigned int findFirstPathConstraint(
       // Continue checking while translation remains small
       // until accumulated rotation is larger than threshold
       while (end_idx < path.poses.size() - 1) {
-        float current_yaw = tf2::getYaw(path.poses[end_idx].pose.orientation);
-        float next_yaw = tf2::getYaw(path.poses[end_idx + 1].pose.orientation);
+        float current_yaw = nav2::getYaw(path.poses[end_idx].pose.orientation);
+        float next_yaw = nav2::getYaw(path.poses[end_idx + 1].pose.orientation);
         accumulated_rotation += fabs(angles::shortest_angular_distance(current_yaw, next_yaw));
         if (accumulated_rotation > rotation_threshold) {
           rotation_idx = end_idx + 1;

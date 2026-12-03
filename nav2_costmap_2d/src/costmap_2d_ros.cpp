@@ -52,6 +52,7 @@
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/rate.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 
@@ -524,7 +525,7 @@ Costmap2DROS::getOrientedFootprint(std::vector<geometry_msgs::msg::Point> & orie
     return;
   }
 
-  double yaw = tf2::getYaw(global_pose.pose.orientation);
+  double yaw = nav2::getYaw(global_pose.pose.orientation);
 #ifdef __cpp_lib_atomic_shared_ptr
   auto padded_footprint = padded_footprint_.load();
 #else
@@ -609,7 +610,7 @@ Costmap2DROS::mapUpdateLoop(double frequency)
 
 #if 0
     // TODO(bpwilcox): find ROS2 equivalent or port for r.cycletime()
-    if (r.period() > tf2::durationFromSec(1 / frequency)) {
+    if (r.period() > nav2::durationFromSec(1 / frequency)) {
       RCLCPP_WARN(
         get_logger(),
         "Costmap2DROS: Map update loop missed its desired rate of %.4fHz... "
@@ -630,7 +631,7 @@ Costmap2DROS::updateMap()
     if (getRobotPose(pose)) {
       const double & x = pose.pose.position.x;
       const double & y = pose.pose.position.y;
-      const double yaw = tf2::getYaw(pose.pose.orientation);
+      const double yaw = nav2::getYaw(pose.pose.orientation);
       layered_costmap_->updateMap(x, y, yaw);
 
       auto footprint = std::make_unique<geometry_msgs::msg::PolygonStamped>();
@@ -955,7 +956,7 @@ void Costmap2DROS::getCostsCallback(
       response->costs.push_back(NO_INFORMATION);
       continue;
     }
-    double yaw = tf2::getYaw(pose_transformed.pose.orientation);
+    double yaw = nav2::getYaw(pose_transformed.pose.orientation);
 
     if (request->use_footprint) {
       Footprint footprint = layered_costmap_->getFootprint();

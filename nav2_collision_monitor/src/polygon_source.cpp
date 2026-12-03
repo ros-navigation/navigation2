@@ -110,7 +110,7 @@ bool PolygonSource::getSourceData(
     }
     geometry_msgs::msg::PolygonStamped poly_out, polygon_stamped;
     geometry_msgs::msg::TransformStamped tf;
-    tf.transform = tf2::toMsg(tf_transform);
+    tf.transform = nav2::toMsg(tf_transform);
     polygon_stamped.header = polygon_instance.header;
     polygon_stamped.polygon = polygon_instance.polygon.polygon;
     nav2::doTransform(polygon_stamped, poly_out, tf);

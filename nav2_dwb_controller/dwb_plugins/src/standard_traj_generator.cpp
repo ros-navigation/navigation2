@@ -42,6 +42,7 @@
 #include "dwb_core/exceptions.hpp"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace dwb_plugins
 {
@@ -202,7 +203,7 @@ geometry_msgs::msg::Pose StandardTrajectoryGenerator::computeNewPosition(
 {
   geometry_msgs::msg::Pose new_pose;
 
-  double theta = tf2::getYaw(start_pose.orientation);
+  double theta = nav2::getYaw(start_pose.orientation);
   new_pose.position.x = start_pose.position.x +
     (vel.x * cos(theta) + vel.y * cos(M_PI_2 + theta)) * dt;
   new_pose.position.y = start_pose.position.y +
@@ -211,7 +212,7 @@ geometry_msgs::msg::Pose StandardTrajectoryGenerator::computeNewPosition(
   double new_theta = theta + vel.theta * dt;
   tf2::Quaternion q;
   q.setRPY(0.0, 0.0, new_theta);
-  new_pose.orientation = tf2::toMsg(q);
+  new_pose.orientation = nav2::toMsg(q);
 
   return new_pose;
 }

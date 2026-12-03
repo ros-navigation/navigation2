@@ -47,6 +47,7 @@
 #include "tf2/convert.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 #define EPSILON 1e-5
 
@@ -483,7 +484,7 @@ StaticLayer::updateCosts(
   }
 
   // global_frame_ -> map_frame_; only needed for rolling costmaps, where the frames differ
-  tf2::Transform tf2_transform = tf2::Transform::getIdentity();
+  tf2::Transform tf2_transform = nav2::getIdentityTransform();
   if (layered_costmap_->isRolling()) {
     std::string tf_error_details;
     const auto transform_result = tf_manager_->getLatestTransform(
@@ -495,7 +496,7 @@ StaticLayer::updateCosts(
       setCurrent(false);
       return;
     }
-    tf2::fromMsg(transform_result->transform, tf2_transform);
+    nav2::fromMsg(transform_result->transform, tf2_transform);
   }
 
   std::vector<MapLocation> map_region_to_restore;

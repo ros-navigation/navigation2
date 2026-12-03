@@ -32,6 +32,7 @@
 
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 using nav2_util::geometry_utils::euclidean_distance;
 using namespace nav2_costmap_2d;  // NOLINT
@@ -103,7 +104,7 @@ bool ConstrainedSmoother::smooth(nav_msgs::msg::Path & path, const rclcpp::Durat
   Eigen::Vector2d end_dir;
   for (size_t i = 0; i < path.poses.size(); i++) {
     auto & pose = path.poses[i].pose;
-    double angle = tf2::getYaw(pose.orientation);
+    double angle = nav2::getYaw(pose.orientation);
     Eigen::Vector2d orientation(cos(angle), sin(angle));
     if (i == path.poses.size() - 1) {
       // Note: `reversing` indicates the direction of the segment after the point and

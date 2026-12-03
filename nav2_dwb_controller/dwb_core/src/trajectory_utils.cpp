@@ -42,6 +42,7 @@
 #include "rclcpp/duration.hpp"
 
 #include "dwb_core/exceptions.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace dwb_core
 {
@@ -104,9 +105,9 @@ geometry_msgs::msg::Pose projectPose(
 
       // Interpolate orientation using slerp
       tf2::Quaternion q1, q2;
-      tf2::fromMsg(pose_a.orientation, q1);
-      tf2::fromMsg(pose_b.orientation, q2);
-      projected.orientation = tf2::toMsg(q1.slerp(q2, ratio));
+      nav2::fromMsg(pose_a.orientation, q1);
+      nav2::fromMsg(pose_b.orientation, q2);
+      projected.orientation = nav2::toMsg(q1.slerp(q2, ratio));
 
       return projected;
     }

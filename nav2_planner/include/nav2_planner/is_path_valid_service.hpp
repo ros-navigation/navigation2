@@ -30,6 +30,7 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/service_server.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2/utils.hpp"
 
 namespace nav2_planner
@@ -267,7 +268,7 @@ private:
           cost = nav2_costmap_2d::LETHAL_OBSTACLE;
         }
       } else {
-        auto theta = tf2::getYaw(request->path.poses[i].pose.orientation);
+        auto theta = nav2::getYaw(request->path.poses[i].pose.orientation);
         cost = static_cast<unsigned int>(collision_checker->footprintCostAtPose(
             position.x, position.y, theta, footprint));
       }

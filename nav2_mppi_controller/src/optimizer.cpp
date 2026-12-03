@@ -27,6 +27,7 @@
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace mppi
 {
@@ -543,7 +544,7 @@ void Optimizer::integrateStateVelocities(
   Eigen::Array<float, Eigen::Dynamic, 3> & trajectory,
   const Eigen::ArrayXXf & sequence) const
 {
-  float initial_yaw = static_cast<float>(tf2::getYaw(state_.pose.pose.orientation));
+  float initial_yaw = static_cast<float>(nav2::getYaw(state_.pose.pose.orientation));
 
   const auto vx = sequence.col(0);
   const auto wz = sequence.col(1);
@@ -593,7 +594,7 @@ void Optimizer::integrateStateVelocities(
   models::Trajectories & trajectories,
   const models::State & state) const
 {
-  auto initial_yaw = static_cast<float>(tf2::getYaw(state.pose.pose.orientation));
+  auto initial_yaw = static_cast<float>(nav2::getYaw(state.pose.pose.orientation));
   const size_t n_cols = trajectories.yaws.cols();
 
   Eigen::ArrayXf last_yaws = Eigen::ArrayXf::Constant(trajectories.yaws.rows(), initial_yaw);

@@ -25,23 +25,15 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_util
 {
 namespace geometry_utils
 {
 
-/**
- * @brief Get a geometry_msgs Quaternion from a yaw angle
- * @param angle Yaw angle to generate a quaternion from
- * @return geometry_msgs Quaternion
- */
-inline geometry_msgs::msg::Quaternion orientationAroundZAxis(double angle)
-{
-  tf2::Quaternion q;
-  q.setRPY(0, 0, angle);  // void returning function
-  return tf2::toMsg(q);
-}
+// Moved to nav2_ros_common, kept here for existing users
+using nav2::orientationAroundZAxis;
 
 /**
  * @brief Get the euclidean distance between 2 geometry_msgs::Points

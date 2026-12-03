@@ -200,8 +200,8 @@ inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
 
 inline double l2Norm(const geometry_msgs::msg::Pose & a, const geometry_msgs::msg::Pose & b)
 {
-  double angle_a = tf2::getYaw(a.orientation);
-  double angle_b = tf2::getYaw(b.orientation);
+  double angle_a = nav2::getYaw(a.orientation);
+  double angle_b = nav2::getYaw(b.orientation);
   double delta_angle = angles::shortest_angular_distance(angle_a, angle_b);
   return sqrt(
     (a.position.x - b.position.x) * (a.position.x - b.position.x) +

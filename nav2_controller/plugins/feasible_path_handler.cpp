@@ -120,8 +120,8 @@ bool FeasiblePathHandler::isWithinInversionTolerances(
     robot_pose.pose.position.y - last_pose.pose.position.y);
 
   float angle_distance = angles::shortest_angular_distance(
-    tf2::getYaw(robot_pose.pose.orientation),
-    tf2::getYaw(last_pose.pose.orientation));
+    nav2::getYaw(robot_pose.pose.orientation),
+    nav2::getYaw(last_pose.pose.orientation));
 
   return distance <= inversion_xy_tolerance_ &&
          fabs(angle_distance) <= inversion_yaw_tolerance_;

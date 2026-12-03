@@ -30,6 +30,7 @@
 #include "nav2_mppi_controller/tools/parameters_handler.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2/utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 namespace mppi
 {
 
@@ -178,7 +179,7 @@ public:
     const geometry_msgs::msg::Twist & speed, float pred_dt)
   {
     const bool is_holo = isHolonomic();
-    auto initial_yaw = static_cast<float>(tf2::getYaw(pose.orientation));
+    auto initial_yaw = static_cast<float>(nav2::getYaw(pose.orientation));
     auto yaw_cos = cosf(initial_yaw);
     auto yaw_sin = sinf(initial_yaw);
     auto dx = static_cast<float>(speed.linear.x) * yaw_cos;

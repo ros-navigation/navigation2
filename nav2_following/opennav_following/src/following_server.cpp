@@ -404,7 +404,7 @@ bool FollowingServer::rotateToObject(
 
   // Compute initial robot heading
   auto robot_pose = getRobotPose();
-  double initial_yaw = tf2::getYaw(robot_pose.pose.orientation);
+  double initial_yaw = nav2::getYaw(robot_pose.pose.orientation);
 
   // Search angles: left offset, then right offset from initial heading
   std::vector<double> angles = {initial_yaw + params_->search_angle,
@@ -436,7 +436,7 @@ bool FollowingServer::rotateToObject(
       }
 
       double angular_distance_to_heading = angles::shortest_angular_distance(
-        tf2::getYaw(robot_pose.pose.orientation), target_angle);
+        nav2::getYaw(robot_pose.pose.orientation), target_angle);
 
       // If we are close enough to the target orientation, break and try next angle
       if (fabs(angular_distance_to_heading) < params_->angular_tolerance) {
@@ -638,7 +638,7 @@ bool FollowingServer::isGoalReached(
     robot_pose.pose.position.x - goal_pose.pose.position.x,
     robot_pose.pose.position.y - goal_pose.pose.position.y);
   const double yaw = angles::shortest_angular_distance(
-    tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(goal_pose.pose.orientation));
+    nav2::getYaw(robot_pose.pose.orientation), nav2::getYaw(goal_pose.pose.orientation));
   return dist < params_->linear_tolerance && abs(yaw) < params_->angular_tolerance;
 }
 

@@ -260,7 +260,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   double win_min_y = map_min_y, win_max_y = map_max_y;
   if (need_transform) {
     tf2::Transform tf;
-    tf2::fromMsg(transform.transform, tf);           // path_frame -> global_frame
+    nav2::fromMsg(transform.transform, tf);           // path_frame -> global_frame
     const tf2::Transform inv = tf.inverse();         // global_frame -> path_frame
 
     win_min_x = win_min_y = std::numeric_limits<double>::max();

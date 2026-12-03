@@ -228,7 +228,7 @@ void KeepoutFilter::updateBounds(
         const double cost = FootprintCollisionChecker<Costmap2D *>(
           filter_mask_costmap_.get(), true).footprintCostAtPose(
             mask_pose.position.x, mask_pose.position.y,
-            tf2::getYaw(mask_pose.orientation),
+            nav2::getYaw(mask_pose.orientation),
             footprint);
         is_pose_lethal_ = (cost == INSCRIBED_INFLATED_OBSTACLE || cost == LETHAL_OBSTACLE);
       }
@@ -298,7 +298,7 @@ void KeepoutFilter::process(
       return;
     }
 
-    tf2::fromMsg(mask_transform->transform, tf2_transform);
+    nav2::fromMsg(mask_transform->transform, tf2_transform);
 
     mg_min_x = min_i;
     mg_min_y = min_j;

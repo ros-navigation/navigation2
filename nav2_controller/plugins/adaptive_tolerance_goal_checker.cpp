@@ -22,6 +22,7 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2/utils.hpp"
 
@@ -151,8 +152,8 @@ bool AdaptiveToleranceGoalChecker::isGoalReached(
   std::lock_guard<std::mutex> lock_reinit(mutex_);
 
   // XY is satisfied — check yaw
-  const double query_yaw = tf2::getYaw(query_pose.orientation);
-  const double goal_yaw = tf2::getYaw(goal_pose.orientation);
+  const double query_yaw = nav2::getYaw(query_pose.orientation);
+  const double goal_yaw = nav2::getYaw(goal_pose.orientation);
   bool yaw_reached = false;
 
   if (symmetric_yaw_tolerance_) {

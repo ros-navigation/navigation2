@@ -17,6 +17,7 @@
 
 #include "nav2_route/plugins/edge_cost_functions/goal_orientation_scorer.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_route
 {
@@ -53,7 +54,7 @@ bool GoalOrientationScorer::score(
     double edge_orientation = std::atan2(
       edge->end->coords.y - edge->start->coords.y,
       edge->end->coords.x - edge->start->coords.x);
-    double goal_orientation = tf2::getYaw(route_request.goal_pose.pose.orientation);
+    double goal_orientation = nav2::getYaw(route_request.goal_pose.pose.orientation);
     double d_yaw = std::abs(angles::shortest_angular_distance(edge_orientation, goal_orientation));
 
     if (use_orientation_threshold_) {
