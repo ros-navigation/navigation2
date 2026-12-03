@@ -57,6 +57,12 @@ struct PrunablePath
   size_t size() const {return path.poses.size() - start_index;}
 
   /**
+   * @brief Check whether all poses have been pruned
+   * @return True if no poses are left
+   */
+  bool empty() const {return size() == 0u;}
+
+  /**
    * @brief Prune the poses before new_begin
    * @param new_begin Iterator to the new first pose of the path
    */

@@ -140,7 +140,7 @@ void FeasiblePathHandler::setPlan(const nav_msgs::msg::Path & path)
 geometry_msgs::msg::PoseStamped FeasiblePathHandler::transformToGlobalPlanFrame(
   const geometry_msgs::msg::PoseStamped & pose)
 {
-  if (global_plan_up_to_constraint_.size() == 0u) {
+  if (global_plan_up_to_constraint_.empty()) {
     throw nav2_core::InvalidPath("Received plan with zero length");
   }
 
