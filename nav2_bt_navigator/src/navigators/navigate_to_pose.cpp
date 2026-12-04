@@ -56,7 +56,7 @@ NavigateToPoseNavigator::configure(
   bool enable_groot_monitoring =
     node->declare_or_get_parameter(getName() + ".enable_groot_monitoring", false);
   int groot_server_port =
-    node->declare_or_get_parameter(getName() + ".groot_server_port", 1669);
+    node->declare_or_get_parameter(getName() + ".groot_server_port", 1667);
 
   bt_action_server_->setGrootMonitoring(
     enable_groot_monitoring,
