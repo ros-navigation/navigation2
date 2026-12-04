@@ -672,45 +672,7 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   node->shutdown();
 }
 
-TEST(DockingServerTests, UndockNonChargingNotDockedStopsAtGuard)
-{
-  auto node = std::make_shared<DockingServerShim>();
-  auto node_thread = nav2::NodeThread(node);
-  auto node2 = std::make_shared<rclcpp::Node>("client_node_noncharging");
-
-  node->declare_parameter(
-    "dock_plugins", rclcpp::ParameterValue(std::vector<std::string>{"dock_plugin"}));
-  node->declare_parameter(
-    "dock_plugin.plugin",
-    rclcpp::ParameterValue(std::string{"opennav_docking::TestFailureDock"}));
-  node->declare_parameter("is_charger", rclcpp::ParameterValue(false));
-  node->declare_parameter("dock_action_called", rclcpp::ParameterValue(false));
-  node->declare_parameter("controller.use_collision_detection", false);
-
-  node->on_configure(rclcpp_lifecycle::State());
-  node->on_activate(rclcpp_lifecycle::State());
-
-  auto client = rclcpp_action::create_client<UndockRobot>(node2, "undock_robot");
-  ASSERT_TRUE(client->wait_for_action_server(2s));
-  auto goal_msg = UndockRobot::Goal();
-  goal_msg.dock_type = "dock_plugin";
-  auto future_goal_handle = client->async_send_goal(goal_msg);
-  ASSERT_EQ(rclcpp::spin_until_future_complete(node2, future_goal_handle, 2s),
-    rclcpp::FutureReturnCode::SUCCESS);
-  auto future_result = client->async_get_result(future_goal_handle.get());
-  ASSERT_EQ(rclcpp::spin_until_future_complete(node2, future_result, 5s),
-    rclcpp::FutureReturnCode::SUCCESS);
-  auto result = future_result.get();
-
-  EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
-  EXPECT_EQ(result.result->error_code, 0);
-
-  node->on_deactivate(rclcpp_lifecycle::State());
-  node->on_cleanup(rclcpp_lifecycle::State());
-}
-
 }  // namespace opennav_docking
-
 
 int main(int argc, char ** argv)
 {

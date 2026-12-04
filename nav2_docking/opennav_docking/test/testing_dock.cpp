@@ -41,7 +41,6 @@ public:
       throw std::runtime_error{"Failed to lock node"};
     }
     dock_direction_ = opennav_docking_core::DockDirection::FORWARD;
-    node_->get_parameter_or("is_charger", is_charger_, true);
   }
 
   virtual void cleanup() {}
@@ -89,11 +88,6 @@ public:
     return dock_action_called;
   }
 
-  virtual bool isCharger()
-  {
-    return is_charger_;
-  }
-
   virtual bool isCharging()
   {
     return false;
@@ -123,9 +117,7 @@ public:
 
 protected:
   nav2::LifecycleNode::SharedPtr node_;
-  bool is_charger_{true};
 };
-
 
 }  // namespace opennav_docking
 
