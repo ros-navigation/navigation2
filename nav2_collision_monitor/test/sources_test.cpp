@@ -802,7 +802,7 @@ TEST_F(Tester, testPolygonZeroTimeout)
 {
   // A source_timeout of zero turns off the data timeout
   auto polygon = std::make_shared<PolygonWrapper>(
-    test_node_, POLYGON_NAME, tf_manager_,
+    test_node_, POLYGON_NAME, tf_buffer_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, rclcpp::Duration(0s), false);
   polygon->configure();
