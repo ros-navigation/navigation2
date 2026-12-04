@@ -29,6 +29,9 @@
 #include "nav2_msgs/msg/voxel_grid.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "map_msgs/msg/occupancy_grid_update.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
+#include "sensor_msgs/msg/point_cloud2.hpp"
+#include "sensor_msgs/msg/point_field.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
 
@@ -315,6 +318,43 @@ inline bool validateMsg(const nav2_msgs::msg::VoxelGrid & msg)
 {
   if (msg.size_z > 16) {return false;}
   return msg.data.size() == static_cast<uint64_t>(msg.size_x) * msg.size_y;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::LaserScan & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (!std::isfinite(msg.angle_min) || !std::isfinite(msg.angle_increment)) {return false;}
+  // Infinite limits are allowed, NaN or inverted limits are not
+  return msg.range_min <= msg.range_max;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::PointCloud2 & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (msg.point_step == 0) {return false;}
+
+  // data holds exactly height * width points, with no row padding
+  const uint64_t row_size = static_cast<uint64_t>(msg.width) * msg.point_step;
+  if (msg.height > 1 && msg.row_step != row_size) {return false;}
+  if (msg.data.size() % msg.point_step != 0 ||
+    msg.data.size() / msg.point_step != static_cast<uint64_t>(msg.height) * msg.width)
+  {
+    return false;
+  }
+
+  // x, y and z are floats that fit inside a point
+  int xyz_found = 0;
+  for (const auto & field : msg.fields) {
+    if (field.name == "x" || field.name == "y" || field.name == "z") {
+      if (field.datatype != sensor_msgs::msg::PointField::FLOAT32 ||
+        static_cast<uint64_t>(field.offset) + sizeof(float) > msg.point_step)
+      {
+        return false;
+      }
+      ++xyz_found;
+    }
+  }
+  return xyz_found == 3;
 }
 
 }  //  namespace nav2
