@@ -19,7 +19,6 @@
 #include <stdexcept>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 namespace nav2_util
@@ -124,7 +123,7 @@ bool transformPathInTargetFrame(
     source_pose.header.stamp = input_path.header.stamp;
     source_pose.pose = input_pose.pose;
 
-    nav2::doTransform(source_pose, transformed_pose, *transform_result);
+    nav2::TransformManager::doTransform(source_pose, transformed_pose, *transform_result);
     transformed_pose.pose.position.z = 0.0;
     transformed_path.poses.push_back(std::move(transformed_pose));
   }
@@ -183,8 +182,9 @@ unsigned int findFirstPathConstraint(
       // Continue checking while translation remains small
       // until accumulated rotation is larger than threshold
       while (end_idx < path.poses.size() - 1) {
-        float current_yaw = nav2::getYaw(path.poses[end_idx].pose.orientation);
-        float next_yaw = nav2::getYaw(path.poses[end_idx + 1].pose.orientation);
+        float current_yaw = nav2_util::geometry_utils::getYaw(path.poses[end_idx].pose.orientation);
+        float next_yaw =
+          nav2_util::geometry_utils::getYaw(path.poses[end_idx + 1].pose.orientation);
         accumulated_rotation += fabs(angles::shortest_angular_distance(current_yaw, next_yaw));
         if (accumulated_rotation > rotation_threshold) {
           rotation_idx = end_idx + 1;

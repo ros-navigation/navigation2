@@ -235,7 +235,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   // Transform the goal pose from the path frame to the costmap frame (e.g., map -> odom)
   geometry_msgs::msg::PoseStamped goal_pose = current_path.poses.back();
   if (need_transform) {
-    nav2::doTransform(goal_pose, goal_pose, transform);
+    nav2::TransformManager::doTransform(goal_pose, goal_pose, transform);
   }
 
   // Disable asymmetry near the goal to prevent target oscillations
@@ -298,8 +298,8 @@ AsymmetricInflationLayer::extractLocalPathSegments(
     if (need_transform) {
       geometry_msgs::msg::PoseStamped transformed_start;
       geometry_msgs::msg::PoseStamped transformed_end;
-      nav2::doTransform(current_path.poses[i - 1], transformed_start, transform);
-      nav2::doTransform(current_path.poses[i], transformed_end, transform);
+      nav2::TransformManager::doTransform(current_path.poses[i - 1], transformed_start, transform);
+      nav2::TransformManager::doTransform(current_path.poses[i], transformed_end, transform);
       ax = transformed_start.pose.position.x;
       ay = transformed_start.pose.position.y;
       bx = transformed_end.pose.position.x;

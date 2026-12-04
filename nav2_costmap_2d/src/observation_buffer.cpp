@@ -43,7 +43,6 @@
 #include <chrono>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2/convert.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 using namespace std::chrono_literals;
@@ -108,7 +107,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
       sensor_frame_.c_str(), cloud.header.frame_id.c_str(), tf_error_details.c_str());
     return;
   }
-  nav2::doTransform(local_origin, global_origin, *global_origin_transform);
+  nav2::TransformManager::doTransform(local_origin, global_origin, *global_origin_transform);
   observation->origin_ = global_origin.point;
 
   // make sure to pass on the raytrace/obstacle range
@@ -132,7 +131,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
         tf_error_details.c_str());
     return;
   }
-  nav2::doTransform(cloud, global_frame_cloud, *global_frame_cloud_transform);
+  nav2::TransformManager::doTransform(cloud, global_frame_cloud, *global_frame_cloud_transform);
   global_frame_cloud.header.stamp = cloud.header.stamp;
 
   // now we need to remove observations from the cloud that are below

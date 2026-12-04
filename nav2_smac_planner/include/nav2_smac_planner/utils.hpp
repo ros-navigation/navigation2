@@ -33,6 +33,7 @@
 #include "rclcpp/logging.hpp"
 #include "rclcpp/time.hpp"
 #include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_smac_planner
 {
@@ -187,7 +188,7 @@ inline std::vector<geometry_msgs::msg::Point> transformFootprintToEdges(
 {
   const double & x = pose.position.x;
   const double & y = pose.position.y;
-  const double & yaw = nav2::getYaw(pose.orientation);
+  const double & yaw = nav2_util::geometry_utils::getYaw(pose.orientation);
   const double sin_yaw = sin(yaw);
   const double cos_yaw = cos(yaw);
 

@@ -113,7 +113,7 @@ bool PolygonSource::getSourceData(
     tf.transform = nav2::toMsg(tf_transform);
     polygon_stamped.header = polygon_instance.header;
     polygon_stamped.polygon = polygon_instance.polygon.polygon;
-    nav2::doTransform(polygon_stamped, poly_out, tf);
+    nav2::TransformManager::doTransform(polygon_stamped, poly_out, tf);
     convertPolygonStampedToPoints(poly_out, data);
   }
   return true;

@@ -44,7 +44,6 @@
 #include <string>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
 
@@ -260,7 +259,7 @@ bool SpeedFilter::getSpeedLimitAtPose(
   // All samples in this process call use the same global-to-mask transform.
   auto planar_pose = pose;
   planar_pose.position.z = 0.0;
-  nav2::doTransform(planar_pose, mask_pose, mask_transform);
+  nav2::TransformManager::doTransform(planar_pose, mask_pose, mask_transform);
 
   // Converting mask_pose robot position to filter_mask_ indexes (mask_robot_i, mask_robot_j)
   unsigned int mask_robot_i, mask_robot_j;

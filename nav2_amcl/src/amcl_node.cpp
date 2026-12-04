@@ -263,7 +263,8 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
     set_parameter(
       rclcpp::Parameter(
         "initial_pose.yaw",
-        rclcpp::ParameterValue(nav2::getYaw(last_published_pose_.pose.pose.orientation))));
+        rclcpp::ParameterValue(nav2_util::geometry_utils::getYaw(
+          last_published_pose_.pose.pose.orientation))));
   }
 
   return nav2::CallbackReturn::SUCCESS;
@@ -314,7 +315,7 @@ AmclNode::getOdomPose(
   scan_error_count_ = 0;  // reset since we got a good transform
   x = odom_pose.pose.position.x;
   y = odom_pose.pose.position.y;
-  yaw = nav2::getYaw(odom_pose.pose.orientation);
+  yaw = nav2_util::geometry_utils::getYaw(odom_pose.pose.orientation);
 
   return true;
 }
@@ -488,13 +489,13 @@ AmclNode::handleInitialPose(geometry_msgs::msg::PoseWithCovarianceStamped & msg)
     now().nanoseconds() * 1e-9,
     pose_new.getOrigin().x(),
     pose_new.getOrigin().y(),
-    nav2::getYaw(pose_new.getRotation()));
+    tf2::getYaw(pose_new.getRotation()));
 
   // Re-initialize the filter
   pf_vector_t pf_init_pose_mean = pf_vector_zero();
   pf_init_pose_mean.v[0] = pose_new.getOrigin().x();
   pf_init_pose_mean.v[1] = pose_new.getOrigin().y();
-  pf_init_pose_mean.v[2] = nav2::getYaw(pose_new.getRotation());
+  pf_init_pose_mean.v[2] = tf2::getYaw(pose_new.getRotation());
 
   pf_matrix_t pf_init_pose_cov = pf_matrix_zero();
   // Copy in the covariance, converting from 6-D to 3-D
@@ -705,10 +706,10 @@ bool AmclNode::updateFilter(
         tf_error_details.c_str());
     return false;
   }
-  nav2::doTransform(min_q, min_q, *min_q_transform);
-  nav2::doTransform(inc_q, inc_q, *min_q_transform);
-  double angle_min = nav2::getYaw(min_q.quaternion);
-  double angle_increment = nav2::getYaw(inc_q.quaternion) - angle_min;
+  nav2::TransformManager::doTransform(min_q, min_q, *min_q_transform);
+  nav2::TransformManager::doTransform(inc_q, inc_q, *min_q_transform);
+  double angle_min = nav2_util::geometry_utils::getYaw(min_q.quaternion);
+  double angle_increment = nav2_util::geometry_utils::getYaw(inc_q.quaternion) - angle_min;
 
   // wrapping angle to [-pi .. pi]
   angle_increment = fmod(angle_increment + 5 * M_PI, 2 * M_PI) - M_PI;
@@ -1478,7 +1479,7 @@ AmclNode::initOdometry()
   // When pausing and resuming, remember the last robot pose so we don't start at 0:0 again
   init_pose_[0] = last_published_pose_.pose.pose.position.x;
   init_pose_[1] = last_published_pose_.pose.pose.position.y;
-  init_pose_[2] = nav2::getYaw(last_published_pose_.pose.pose.orientation);
+  init_pose_[2] = nav2_util::geometry_utils::getYaw(last_published_pose_.pose.pose.orientation);
 
   if (!initial_pose_is_known_) {
     init_cov_[0] = 0.5 * 0.5;
@@ -1574,7 +1575,7 @@ AmclNode::savePoseToFile()
     file << "x: " << pose.pose.pose.position.x << "\n";
     file << "y: " << pose.pose.pose.position.y << "\n";
     file << "z: " << pose.pose.pose.position.z << "\n";
-    file << "yaw: " << nav2::getYaw(pose.pose.pose.orientation) << "\n";
+    file << "yaw: " << nav2_util::geometry_utils::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
 
     // Atomic rename

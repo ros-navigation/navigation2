@@ -14,6 +14,7 @@
 // limitations under the License.
 
 #include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav_msgs/msg/path.hpp"
@@ -194,4 +195,37 @@ TEST(GeometryUtils, cross_product_2d_basic)
   // Cross product: (2*0) - (0*1) = 0
   result = nav2_util::geometry_utils::cross_product_2d(point, start, end);
   EXPECT_NEAR(result, 0.0, 1e-6);
+}
+
+TEST(GeometryUtils, getYawMatchesTf2)
+{
+  // Includes non-unit quaternions and both pitched straight up and down
+  const std::vector<double> values{-1.3, -std::sqrt(0.5), -0.2, 0.0, 0.4, std::sqrt(0.5), 1.0};
+  for (const double x : values) {
+    for (const double y : values) {
+      for (const double z : values) {
+        for (const double w : values) {
+          geometry_msgs::msg::Quaternion q;
+          q.x = x;
+          q.y = y;
+          q.z = z;
+          q.w = w;
+          EXPECT_NEAR(nav2_util::geometry_utils::getYaw(q), tf2::getYaw(q), 1e-9)
+            << x << " " << y << " " << z << " " << w;
+        }
+      }
+    }
+  }
+}
+
+TEST(GeometryUtils, orientationAroundZAxis)
+{
+  for (const double yaw : {0.0, 0.5, -2.0, 3.0}) {
+    const auto q = nav2_util::geometry_utils::orientationAroundZAxis(yaw);
+    EXPECT_NEAR(q.x, 0.0, 1e-9);
+    EXPECT_NEAR(q.y, 0.0, 1e-9);
+    EXPECT_NEAR(q.z, std::sin(yaw / 2.0), 1e-9);
+    EXPECT_NEAR(q.w, std::cos(yaw / 2.0), 1e-9);
+    EXPECT_NEAR(nav2_util::geometry_utils::getYaw(q), yaw, 1e-9);
+  }
 }

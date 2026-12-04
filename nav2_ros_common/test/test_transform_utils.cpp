@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include "gtest/gtest.h"
+#include "nav2_ros_common/tf_manager.hpp"
 #include "nav2_ros_common/transform_utils.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 
@@ -52,13 +53,13 @@ TEST(TransformUtils, PointAndPose)
 
   geometry_msgs::msg::Point point;
   point.x = 1.0;
-  nav2::doTransform(point, point, transform);  // in place
+  nav2::TransformManager::doTransform(point, point, transform);  // in place
   expectPoint(point, 1.0, 3.0, 3.0);
 
   geometry_msgs::msg::Pose pose, pose_out;
   pose.position.x = 1.0;
   pose.orientation.w = 1.0;
-  nav2::doTransform(pose, pose_out, transform);
+  nav2::TransformManager::doTransform(pose, pose_out, transform);
   expectPoint(pose_out.position, 1.0, 3.0, 3.0);
   expectYaw90(pose_out.orientation);
 }
@@ -69,28 +70,28 @@ TEST(TransformUtils, StampedTypesTakeTransformHeader)
 
   geometry_msgs::msg::PointStamped point;
   point.point.x = 1.0;
-  nav2::doTransform(point, point, transform);
+  nav2::TransformManager::doTransform(point, point, transform);
   expectPoint(point.point, 1.0, 3.0, 3.0);
   EXPECT_EQ(point.header, transform.header);
 
   geometry_msgs::msg::PoseStamped pose;
   pose.pose.position.x = 1.0;
   pose.pose.orientation.w = 1.0;
-  nav2::doTransform(pose, pose, transform);
+  nav2::TransformManager::doTransform(pose, pose, transform);
   expectPoint(pose.pose.position, 1.0, 3.0, 3.0);
   expectYaw90(pose.pose.orientation);
   EXPECT_EQ(pose.header, transform.header);
 
   geometry_msgs::msg::QuaternionStamped quaternion;
   quaternion.quaternion.w = 1.0;
-  nav2::doTransform(quaternion, quaternion, transform);
+  nav2::TransformManager::doTransform(quaternion, quaternion, transform);
   expectYaw90(quaternion.quaternion);
   EXPECT_EQ(quaternion.header, transform.header);
 
   geometry_msgs::msg::PolygonStamped polygon, polygon_out;
   polygon.polygon.points.resize(1);
   polygon.polygon.points[0].x = 1.0f;
-  nav2::doTransform(polygon, polygon_out, transform);
+  nav2::TransformManager::doTransform(polygon, polygon_out, transform);
   ASSERT_EQ(polygon_out.polygon.points.size(), 1u);
   EXPECT_NEAR(polygon_out.polygon.points[0].x, 1.0f, 1e-6);
   EXPECT_NEAR(polygon_out.polygon.points[0].y, 3.0f, 1e-6);
@@ -110,35 +111,11 @@ TEST(TransformUtils, PointCloud)
   *sensor_msgs::PointCloud2Iterator<float>(cloud, "y") = 0.0f;
   *sensor_msgs::PointCloud2Iterator<float>(cloud, "z") = 0.0f;
 
-  nav2::doTransform(cloud, cloud_out, transform);
+  nav2::TransformManager::doTransform(cloud, cloud_out, transform);
   EXPECT_NEAR(*sensor_msgs::PointCloud2Iterator<float>(cloud_out, "x"), 1.0f, 1e-6);
   EXPECT_NEAR(*sensor_msgs::PointCloud2Iterator<float>(cloud_out, "y"), 3.0f, 1e-6);
   EXPECT_NEAR(*sensor_msgs::PointCloud2Iterator<float>(cloud_out, "z"), 3.0f, 1e-6);
   EXPECT_EQ(cloud_out.header, transform.header);
-}
-
-TEST(TransformUtils, GetYaw)
-{
-  geometry_msgs::msg::Quaternion orientation;
-  orientation.w = 1.0;
-  EXPECT_NEAR(nav2::getYaw(orientation), 0.0, 1e-9);
-
-  orientation.z = std::sqrt(0.5);
-  orientation.w = std::sqrt(0.5);
-  EXPECT_NEAR(nav2::getYaw(orientation), M_PI_2, 1e-9);
-
-  orientation.z = -std::sqrt(0.5);
-  EXPECT_NEAR(nav2::getYaw(orientation), -M_PI_2, 1e-9);
-}
-
-TEST(TransformUtils, OrientationAroundZAxis)
-{
-  for (const double yaw : {0.0, 0.5, -2.0, 3.0}) {
-    const auto orientation = nav2::orientationAroundZAxis(yaw);
-    EXPECT_NEAR(orientation.x, 0.0, 1e-9);
-    EXPECT_NEAR(orientation.y, 0.0, 1e-9);
-    EXPECT_NEAR(nav2::getYaw(orientation), yaw, 1e-9);
-  }
 }
 
 TEST(TransformUtils, MessageConversionsRoundTrip)
@@ -172,8 +149,6 @@ TEST(TransformUtils, Tf2Helpers)
 
   tf2::Quaternion quaternion;
   nav2::fromMsg(transform.transform.rotation, quaternion);
-  EXPECT_NEAR(nav2::getYaw(quaternion), M_PI_2, 1e-9);
-
   EXPECT_EQ(nav2::getIdentityTransform(), tf2::Transform::getIdentity());
   EXPECT_EQ(nav2::durationFromSec(1.5), std::chrono::milliseconds(1500));
 

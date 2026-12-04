@@ -16,7 +16,6 @@
 
 #include "nav2_behaviors/plugins/assisted_teleop.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_behaviors
@@ -162,7 +161,7 @@ geometry_msgs::msg::Pose AssistedTeleop::projectPose(
 {
   geometry_msgs::msg::Pose projected_pose = pose;
 
-  double theta = nav2::getYaw(pose.orientation);
+  double theta = nav2_util::geometry_utils::getYaw(pose.orientation);
 
   projected_pose.position.x += projection_time * (
     twist.linear.x * cos(theta) -

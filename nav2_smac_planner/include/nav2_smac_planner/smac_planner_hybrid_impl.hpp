@@ -26,7 +26,7 @@
 
 #include "nav2_smac_planner/smac_planner_hybrid.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 // #define BENCHMARK_TESTING
 
@@ -445,7 +445,8 @@ nav_msgs::msg::Path SmacPlannerHybridT<NodeT>::createPlan(
             std::to_string(start.pose.position.y) + ") was outside bounds");
   }
 
-  double start_orientation_bin = std::round(nav2::getYaw(start.pose.orientation) / _angle_bin_size);
+  double start_orientation_bin =
+    std::round(nav2_util::geometry_utils::getYaw(start.pose.orientation) / _angle_bin_size);
   while (start_orientation_bin < 0.0) {
     start_orientation_bin += static_cast<float>(_angle_quantizations);
   }
@@ -468,7 +469,8 @@ nav_msgs::msg::Path SmacPlannerHybridT<NodeT>::createPlan(
             "Goal Coordinates of(" + std::to_string(goal.pose.position.x) + ", " +
             std::to_string(goal.pose.position.y) + ") was outside bounds");
   }
-  double goal_orientation_bin = std::round(nav2::getYaw(goal.pose.orientation) / _angle_bin_size);
+  double goal_orientation_bin =
+    std::round(nav2_util::geometry_utils::getYaw(goal.pose.orientation) / _angle_bin_size);
   while (goal_orientation_bin < 0.0) {
     goal_orientation_bin += static_cast<float>(_angle_quantizations);
   }

@@ -16,115 +16,19 @@
 #define NAV2_ROS_COMMON__TRANSFORM_UTILS_HPP_
 
 #include "builtin_interfaces/msg/time.hpp"
-#include "geometry_msgs/msg/point.hpp"
-#include "geometry_msgs/msg/point_stamped.hpp"
-#include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
-#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/quaternion.hpp"
-#include "geometry_msgs/msg/quaternion_stamped.hpp"
 #include "geometry_msgs/msg/transform.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
-#include "sensor_msgs/msg/point_cloud2.hpp"
 #include "tf2/LinearMath/Quaternion.hpp"
 #include "tf2/LinearMath/Transform.hpp"
 #include "tf2/time.hpp"
 #include "tf2/transform_datatypes.hpp"
-#include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2_ros/buffer_interface.hpp"
-#include "tf2_sensor_msgs/tf2_sensor_msgs.hpp"
 
 namespace nav2
 {
-
-/**
- * @brief Apply a transform to a message. data_in and data_out may be the same object.
- *
- * For stamped types and point clouds, the output header is taken from the transform.
- * Each supported type has its own overload, so this lists what the implementation must provide.
- *
- * @param data_in Data to transform
- * @param data_out Transformed data
- * @param transform Transform to apply
- */
-inline void doTransform(
-  const geometry_msgs::msg::Point & data_in, geometry_msgs::msg::Point & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const geometry_msgs::msg::PointStamped & data_in, geometry_msgs::msg::PointStamped & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const geometry_msgs::msg::Pose & data_in, geometry_msgs::msg::Pose & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const geometry_msgs::msg::PoseStamped & data_in, geometry_msgs::msg::PoseStamped & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const geometry_msgs::msg::QuaternionStamped & data_in,
-  geometry_msgs::msg::QuaternionStamped & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const geometry_msgs::msg::PolygonStamped & data_in,
-  geometry_msgs::msg::PolygonStamped & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-inline void doTransform(
-  const sensor_msgs::msg::PointCloud2 & data_in, sensor_msgs::msg::PointCloud2 & data_out,
-  const geometry_msgs::msg::TransformStamped & transform)
-{
-  tf2::doTransform(data_in, data_out, transform);
-}
-
-/**
- * @brief Get the yaw (rotation about z) of an orientation
- * @param orientation Orientation to read
- * @return Yaw in radians
- */
-inline double getYaw(const geometry_msgs::msg::Quaternion & orientation)
-{
-  return tf2::getYaw(orientation);
-}
-
-/**
- * @brief Get a geometry_msgs Quaternion from a yaw angle
- * @param angle Yaw angle in radians
- * @return Orientation rotated by the angle about the z axis
- */
-inline geometry_msgs::msg::Quaternion orientationAroundZAxis(double angle)
-{
-  tf2::Quaternion q;
-  q.setRPY(0, 0, angle);  // void returning function
-  return tf2::toMsg(q);
-}
-
-inline double getYaw(const tf2::Quaternion & orientation)
-{
-  return tf2::getYaw(orientation);
-}
 
 inline tf2::Transform getIdentityTransform()
 {

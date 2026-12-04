@@ -27,7 +27,6 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_util/costmap.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/costmap_layer.hpp"
@@ -700,13 +699,13 @@ void PlannerServer::exceptionWarning(
      << ") [q: "
      << start.pose.orientation.x << ", " << start.pose.orientation.y << ", "
      << start.pose.orientation.z << ", " << start.pose.orientation.w
-     << "] (yaw: " << nav2::getYaw(start.pose.orientation)
+     << "] (yaw: " << nav2_util::geometry_utils::getYaw(start.pose.orientation)
      << ") to ("
      << goal.pose.position.x << ", " << goal.pose.position.y << ")"
      << " [q: "
      << goal.pose.orientation.x << ", " << goal.pose.orientation.y << ", "
      << goal.pose.orientation.z << ", " << goal.pose.orientation.w
-     << "] (yaw: " << nav2::getYaw(goal.pose.orientation)
+     << "] (yaw: " << nav2_util::geometry_utils::getYaw(goal.pose.orientation)
      << ")"
      << ": \"" << ex.what() << "\"";
 

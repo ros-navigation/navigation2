@@ -217,7 +217,7 @@ void KeepoutFilter::updateBounds(
       filter_mask_frame_, global_frame_, transform_staleness_threshold_,
         &mask_transform_error);
     if (mask_transform) {
-      nav2::doTransform(pose, mask_pose, *mask_transform);
+      nav2::TransformManager::doTransform(pose, mask_pose, *mask_transform);
       const auto & footprint = layered_costmap_->getFootprint();
       unsigned int mask_x, mask_y;
       if (filter_mask_costmap_->worldToMap(
@@ -228,7 +228,7 @@ void KeepoutFilter::updateBounds(
         const double cost = FootprintCollisionChecker<Costmap2D *>(
           filter_mask_costmap_.get(), true).footprintCostAtPose(
             mask_pose.position.x, mask_pose.position.y,
-            nav2::getYaw(mask_pose.orientation),
+            nav2_util::geometry_utils::getYaw(mask_pose.orientation),
             footprint);
         is_pose_lethal_ = (cost == INSCRIBED_INFLATED_OBSTACLE || cost == LETHAL_OBSTACLE);
       }

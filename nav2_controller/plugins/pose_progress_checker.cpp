@@ -21,7 +21,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -91,8 +91,8 @@ double PoseProgressChecker::poseAngleDistance(
   const geometry_msgs::msg::Pose & pose1,
   const geometry_msgs::msg::Pose & pose2)
 {
-  double theta1 = nav2::getYaw(pose1.orientation);
-  double theta2 = nav2::getYaw(pose2.orientation);
+  double theta1 = nav2_util::geometry_utils::getYaw(pose1.orientation);
+  double theta2 = nav2_util::geometry_utils::getYaw(pose2.orientation);
   return std::abs(angles::shortest_angular_distance(theta1, theta2));
 }
 

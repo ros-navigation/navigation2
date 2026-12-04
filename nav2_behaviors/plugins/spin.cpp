@@ -20,7 +20,6 @@
 
 #include "nav2_behaviors/plugins/spin.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 using namespace std::chrono_literals;
@@ -70,7 +69,7 @@ ResultStatus Spin::onRun(const std::shared_ptr<const SpinActionGoal> command)
     return ResultStatus{Status::FAILED, SpinActionResult::TF_ERROR, error_msg};
   }
 
-  prev_yaw_ = nav2::getYaw(current_pose.pose.orientation);
+  prev_yaw_ = nav2_util::geometry_utils::getYaw(current_pose.pose.orientation);
   relative_yaw_ = 0.0;
 
   cmd_yaw_ = command->target_yaw;
@@ -102,7 +101,7 @@ ResultStatus Spin::onCycleUpdate()
     return ResultStatus{Status::FAILED, SpinActionResult::TF_ERROR, error_msg};
   }
 
-  const double current_yaw = nav2::getYaw(current_pose.pose.orientation);
+  const double current_yaw = nav2_util::geometry_utils::getYaw(current_pose.pose.orientation);
 
   double delta_yaw = current_yaw - prev_yaw_;
   if (abs(delta_yaw) > M_PI) {
@@ -156,7 +155,7 @@ bool Spin::isCollisionFree(
   double sim_position_change;
   const int max_cycle_count = static_cast<int>(cycle_frequency_ * simulate_ahead_time_);
   geometry_msgs::msg::Pose init_pose = pose;
-  double init_theta = nav2::getYaw(init_pose.orientation);
+  double init_theta = nav2_util::geometry_utils::getYaw(init_pose.orientation);
   bool fetch_data = true;
 
   while (cycle_count < max_cycle_count) {

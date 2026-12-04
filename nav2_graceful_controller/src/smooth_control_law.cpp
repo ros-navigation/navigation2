@@ -16,7 +16,6 @@
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_graceful_controller/ego_polar_coords.hpp"
 #include "nav2_graceful_controller/smooth_control_law.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_graceful_controller
 {
@@ -114,7 +113,7 @@ geometry_msgs::msg::Pose SmoothControlLaw::calculateNextPose(
 {
   geometry_msgs::msg::Twist vel = calculateRegularVelocity(target, current, backward);
   geometry_msgs::msg::Pose next;
-  double yaw = nav2::getYaw(current.orientation);
+  double yaw = nav2_util::geometry_utils::getYaw(current.orientation);
   next.position.x = current.position.x + vel.linear.x * dt * cos(yaw);
   next.position.y = current.position.y + vel.linear.x * dt * sin(yaw);
   yaw += vel.angular.z * dt;

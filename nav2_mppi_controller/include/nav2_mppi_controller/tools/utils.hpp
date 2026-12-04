@@ -42,6 +42,7 @@
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "nav2_core/goal_checker.hpp"
 
 #include "nav2_mppi_controller/models/optimizer_settings.hpp"
@@ -216,7 +217,7 @@ inline models::Path toTensor(const nav_msgs::msg::Path & path)
   for (size_t i = 0; i < path.poses.size(); ++i) {
     result.x(i) = path.poses[i].pose.position.x;
     result.y(i) = path.poses[i].pose.position.y;
-    result.yaws(i) = nav2::getYaw(path.poses[i].pose.orientation);
+    result.yaws(i) = nav2_util::geometry_utils::getYaw(path.poses[i].pose.orientation);
   }
 
   return result;
@@ -415,7 +416,7 @@ inline float posePointAngle(
 {
   float pose_x = pose.position.x;
   float pose_y = pose.position.y;
-  float pose_yaw = nav2::getYaw(pose.orientation);
+  float pose_yaw = nav2_util::geometry_utils::getYaw(pose.orientation);
 
   float yaw = atan2f(point_y - pose_y, point_x - pose_x);
 
@@ -443,7 +444,7 @@ inline float posePointAngle(
 {
   float pose_x = static_cast<float>(pose.position.x);
   float pose_y = static_cast<float>(pose.position.y);
-  float pose_yaw = static_cast<float>(nav2::getYaw(pose.orientation));
+  float pose_yaw = static_cast<float>(nav2_util::geometry_utils::getYaw(pose.orientation));
 
   float yaw = atan2f(static_cast<float>(point_y) - pose_y, static_cast<float>(point_x) - pose_x);
 

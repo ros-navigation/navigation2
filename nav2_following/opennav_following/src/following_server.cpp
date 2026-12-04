@@ -16,7 +16,6 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
@@ -379,7 +378,7 @@ bool FollowingServer::approachObject(
     target_pose = getPoseAtDistance(robot_pose, object_pose, effective_distance);
 
     // ... and transform the target_pose into base_frame using the same transform
-    nav2::doTransform(
+    nav2::TransformManager::doTransform(
       target_pose, target_pose, tf_manager_->invertTransform(base_to_fixed_transform));
 
     // Compute and publish controls
@@ -404,7 +403,7 @@ bool FollowingServer::rotateToObject(
 
   // Compute initial robot heading
   auto robot_pose = getRobotPose();
-  double initial_yaw = nav2::getYaw(robot_pose.pose.orientation);
+  double initial_yaw = nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation);
 
   // Search angles: left offset, then right offset from initial heading
   std::vector<double> angles = {initial_yaw + params_->search_angle,
@@ -436,7 +435,7 @@ bool FollowingServer::rotateToObject(
       }
 
       double angular_distance_to_heading = angles::shortest_angular_distance(
-        nav2::getYaw(robot_pose.pose.orientation), target_angle);
+        nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation), target_angle);
 
       // If we are close enough to the target orientation, break and try next angle
       if (fabs(angular_distance_to_heading) < params_->angular_tolerance) {
@@ -638,7 +637,8 @@ bool FollowingServer::isGoalReached(
     robot_pose.pose.position.x - goal_pose.pose.position.x,
     robot_pose.pose.position.y - goal_pose.pose.position.y);
   const double yaw = angles::shortest_angular_distance(
-    nav2::getYaw(robot_pose.pose.orientation), nav2::getYaw(goal_pose.pose.orientation));
+    nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation),
+      nav2_util::geometry_utils::getYaw(goal_pose.pose.orientation));
   return dist < params_->linear_tolerance && abs(yaw) < params_->angular_tolerance;
 }
 

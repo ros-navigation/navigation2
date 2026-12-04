@@ -25,7 +25,7 @@
 
 #include "nav2_smac_planner/smoother.hpp"
 #include "nav2_util/smoother_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_smac_planner
 {
@@ -196,7 +196,7 @@ bool Smoother::smoothImpl(
           static_cast<float>(footprint_checker_.footprintCostAtPose(
             new_path.poses[i].pose.position.x,
             new_path.poses[i].pose.position.y,
-            nav2::getYaw(new_path.poses[i].pose.orientation),
+            nav2_util::geometry_utils::getYaw(new_path.poses[i].pose.orientation),
             footprint));
 
         if ((cost > MAX_NON_OBSTACLE_COST && cost != UNKNOWN_COST) ||
@@ -284,10 +284,10 @@ void Smoother::findBoundaryExpansion(
 
   from[0] = start.position.x;
   from[1] = start.position.y;
-  from[2] = nav2::getYaw(start.orientation);
+  from[2] = nav2_util::geometry_utils::getYaw(start.orientation);
   to[0] = end.position.x;
   to[1] = end.position.y;
-  to[2] = nav2::getYaw(end.orientation);
+  to[2] = nav2_util::geometry_utils::getYaw(end.orientation);
 
   double d = state_space_->distance(from(), to());
   // If this path is too long compared to the original, then this is probably
