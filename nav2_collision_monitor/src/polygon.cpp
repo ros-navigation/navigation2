@@ -24,6 +24,7 @@
 #include "tf2/transform_datatypes.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_collision_monitor/kinematics.hpp"
@@ -281,7 +282,7 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
         transform_error.c_str());
       return;
     }
-    tf2::fromMsg(*transform, tf_transform);
+    nav2::fromMsg(*transform, tf_transform);
 
     // Correct main poly_ vertices
     poly_.resize(new_size);
@@ -629,7 +630,7 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
       transform_error.c_str());
     return;
   }
-  tf2::fromMsg(*transform, tf_transform);
+  nav2::fromMsg(*transform, tf_transform);
 
   // Set main poly_ vertices first time
   poly_.resize(new_size);

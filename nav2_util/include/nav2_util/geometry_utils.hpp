@@ -32,15 +32,46 @@ namespace geometry_utils
 {
 
 /**
+ * @brief Get the yaw (rotation about z) of an orientation
+ *
+ * Implementation taken from tf2/impl/utils.hpp
+ * (Copyright 2014 Open Source Robotics Foundation, Inc., Apache License 2.0),
+ * adapted to read the message directly.
+ *
+ * @param q Orientation to read, which does not need to be unit length
+ * @return Yaw in radians
+ */
+inline double getYaw(const geometry_msgs::msg::Quaternion & q)
+{
+  const double sqx = q.x * q.x;
+  const double sqy = q.y * q.y;
+  const double sqz = q.z * q.z;
+  const double sqw = q.w * q.w;
+
+  // Sine of pitch, normalized so q does not need to be unit length
+  const double sarg = -2.0 * (q.x * q.z - q.w * q.y) / (sqx + sqy + sqz + sqw);
+
+  // Pitched straight up or down, where yaw and roll are not separable
+  if (sarg <= -0.99999) {
+    return -2.0 * std::atan2(q.y, q.x);
+  }
+  if (sarg >= 0.99999) {
+    return 2.0 * std::atan2(q.y, q.x);
+  }
+  return std::atan2(2.0 * (q.x * q.y + q.w * q.z), sqw + sqx - sqy - sqz);
+}
+
+/**
  * @brief Get a geometry_msgs Quaternion from a yaw angle
- * @param angle Yaw angle to generate a quaternion from
- * @return geometry_msgs Quaternion
+ * @param angle Yaw angle in radians
+ * @return Orientation rotated by the angle about the z axis
  */
 inline geometry_msgs::msg::Quaternion orientationAroundZAxis(double angle)
 {
-  tf2::Quaternion q;
-  q.setRPY(0, 0, angle);  // void returning function
-  return tf2::toMsg(q);
+  geometry_msgs::msg::Quaternion q;
+  q.z = std::sin(angle * 0.5);
+  q.w = std::cos(angle * 0.5);
+  return q;
 }
 
 /**

@@ -24,6 +24,7 @@
 #include <chrono>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
@@ -235,7 +236,7 @@ void LoopbackSimulator::getBaseToLaserTf()
     RCLCPP_ERROR(get_logger(), "Transform lookup failed: %s", transform_error.c_str());
     return;
   }
-  tf2::fromMsg(transform->transform, tf_base_to_laser_);
+  nav2::fromMsg(transform->transform, tf_base_to_laser_);
   has_base_to_laser_ = true;
 }
 
@@ -321,10 +322,10 @@ void LoopbackSimulator::initialPoseCallback(
       initial_pose_.orientation.z, initial_pose_.orientation.w));
 
   tf2::Transform tf_odom_to_base;
-  tf2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
+  nav2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
 
   tf2::Transform tf_map_to_odom = tf_map_to_base * tf_odom_to_base.inverse();
-  t_map_to_odom_.transform = tf2::toMsg(tf_map_to_odom);
+  t_map_to_odom_.transform = nav2::toMsg(tf_map_to_odom);
 }
 
 void LoopbackSimulator::timerCallback()
@@ -426,16 +427,16 @@ geometry_msgs::msg::Quaternion LoopbackSimulator::addYawToQuat(
   q_yaw.setRPY(0.0, 0.0, yaw_to_add);
   q = q * q_yaw;
   q.normalize();
-  return tf2::toMsg(q);
+  return nav2::toMsg(q);
 }
 
 std::tuple<double, double, double> LoopbackSimulator::getLaserPose()
 {
   tf2::Transform tf_map_to_odom;
-  tf2::fromMsg(t_map_to_odom_.transform, tf_map_to_odom);
+  nav2::fromMsg(t_map_to_odom_.transform, tf_map_to_odom);
 
   tf2::Transform tf_odom_to_base;
-  tf2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
+  nav2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
 
   tf2::Transform tf_map_to_laser = tf_map_to_odom * tf_odom_to_base * tf_base_to_laser_;
 

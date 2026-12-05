@@ -90,7 +90,7 @@ bool RotateToGoalCritic::prepare(
     (dxy_sq <= xy_goal_tolerance_sq_ && path_length <= path_length_tolerance_);
   current_xy_speed_sq_ = hypot_sq(vel.x, vel.y);
   rotating_ = rotating_ || (in_window_ && current_xy_speed_sq_ <= stopped_xy_velocity_sq_);
-  goal_yaw_ = tf2::getYaw(goal.orientation);
+  goal_yaw_ = nav2_util::geometry_utils::getYaw(goal.orientation);
   return true;
 }
 
@@ -125,9 +125,9 @@ double RotateToGoalCritic::scoreRotation(const dwb_msgs::msg::Trajectory2D & tra
   double end_yaw;
   if (lookahead_time_ >= 0.0) {
     geometry_msgs::msg::Pose eval_pose = dwb_core::projectPose(traj, lookahead_time_);
-    end_yaw = tf2::getYaw(eval_pose.orientation);
+    end_yaw = nav2_util::geometry_utils::getYaw(eval_pose.orientation);
   } else {
-    end_yaw = tf2::getYaw(traj.poses.back().orientation);
+    end_yaw = nav2_util::geometry_utils::getYaw(traj.poses.back().orientation);
   }
   return fabs(angles::shortest_angular_distance(end_yaw, goal_yaw_));
 }

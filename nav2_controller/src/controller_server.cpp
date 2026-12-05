@@ -829,7 +829,8 @@ void ControllerServer::computeAndPublishVelocity(
       double path_yaw = std::atan2(
         path_segment_end.position.y - path_segment_start.position.y,
         path_segment_end.position.x - path_segment_start.position.x);
-      double robot_yaw = tf2::getYaw(robot_pose_in_path_frame->pose.orientation);
+      double robot_yaw =
+        nav2_util::geometry_utils::getYaw(robot_pose_in_path_frame->pose.orientation);
       heading_tracking_error = angles::shortest_angular_distance(
         robot_yaw, path_yaw);
     }

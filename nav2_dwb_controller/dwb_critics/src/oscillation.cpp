@@ -40,6 +40,7 @@
 #include "dwb_core/exceptions.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "angles/angles.h"
+#include "nav2_util/geometry_utils.hpp"
 
 PLUGINLIB_EXPORT_CLASS(dwb_critics::OscillationCritic, dwb_core::TrajectoryCritic)
 
@@ -149,12 +150,9 @@ bool OscillationCritic::resetAvailable()
     }
   }
   if (oscillation_reset_angle_ >= 0.0) {
-    tf2::Quaternion pose_q, prev_stationary_pose_q;
-    tf2::fromMsg(pose_.orientation, pose_q);
-    tf2::fromMsg(prev_stationary_pose_.orientation, prev_stationary_pose_q);
-
     double th_diff = angles::shortest_angular_distance(
-      tf2::getYaw(pose_q), tf2::getYaw(prev_stationary_pose_q));
+      nav2_util::geometry_utils::getYaw(pose_.orientation),
+        nav2_util::geometry_utils::getYaw(prev_stationary_pose_.orientation));
 
     if (fabs(th_diff) > oscillation_reset_angle_) {
       return true;

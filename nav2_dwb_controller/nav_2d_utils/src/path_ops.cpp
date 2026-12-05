@@ -70,8 +70,8 @@ nav_msgs::msg::Path adjustPlanResolution(
       int steps = static_cast<int>(diff / resolution) - 1;
       double steps_double = static_cast<double>(steps);
 
-      double theta_last = tf2::getYaw(last.pose.orientation);
-      double theta_loop = tf2::getYaw(loop.pose.orientation);
+      double theta_last = nav2_util::geometry_utils::getYaw(last.pose.orientation);
+      double theta_loop = nav2_util::geometry_utils::getYaw(loop.pose.orientation);
       double delta_x = (loop.pose.position.x - last.pose.position.x) / steps_double;
       double delta_y = (loop.pose.position.y - last.pose.position.y) / steps_double;
       double delta_t = (theta_loop - theta_last) / steps_double;

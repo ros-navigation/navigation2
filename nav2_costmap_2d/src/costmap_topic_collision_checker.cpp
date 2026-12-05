@@ -30,6 +30,7 @@
 #include "nav2_costmap_2d/exceptions.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
 #include "nav2_util/line_iterator.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 using namespace std::chrono_literals;
 
@@ -120,7 +121,7 @@ Footprint CostmapTopicCollisionChecker::getFootprint(
   Footprint footprint;
   double x = pose.position.x;
   double y = pose.position.y;
-  double theta = tf2::getYaw(pose.orientation);
+  double theta = nav2_util::geometry_utils::getYaw(pose.orientation);
   transformFootprint(x, y, theta, footprint_, footprint);
 
   return footprint;

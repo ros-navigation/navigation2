@@ -24,6 +24,7 @@
 #include "nav2_ros_common/tf_manager.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 
 namespace nav2_collision_monitor
@@ -109,10 +110,10 @@ bool PolygonSource::getSourceData(
     }
     geometry_msgs::msg::PolygonStamped poly_out, polygon_stamped;
     geometry_msgs::msg::TransformStamped tf;
-    tf.transform = tf2::toMsg(tf_transform);
+    tf.transform = nav2::toMsg(tf_transform);
     polygon_stamped.header = polygon_instance.header;
     polygon_stamped.polygon = polygon_instance.polygon.polygon;
-    tf2::doTransform(polygon_stamped, poly_out, tf);
+    nav2::TransformManager::doTransform(polygon_stamped, poly_out, tf);
     convertPolygonStampedToPoints(poly_out, data);
   }
   return true;

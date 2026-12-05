@@ -23,6 +23,7 @@
 #include "geometry_msgs/msg/transform_stamped.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -339,7 +340,7 @@ bool Source::getTransform(
         transform_error.c_str());
       return false;
     }
-    tf2::fromMsg(transform->transform, tf_transform);
+    nav2::fromMsg(transform->transform, tf_transform);
   } else {
     std::string transform_msg_error;
     const auto transform_msg = tf_manager_->getLatestTransform(
@@ -350,7 +351,7 @@ bool Source::getTransform(
       return false;
     }
 
-    tf2::fromMsg(transform_msg->transform, tf_transform);
+    nav2::fromMsg(transform_msg->transform, tf_transform);
   }
   return true;
 }

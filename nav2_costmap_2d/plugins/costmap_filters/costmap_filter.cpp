@@ -174,7 +174,7 @@ bool CostmapFilter::transformPose(
       return false;
     }
 
-    tf2::doTransform(in, out, *global_to_mask_transform);
+    nav2::TransformManager::doTransform(in, out, *global_to_mask_transform);
 
     mask_pose = global_pose;
     mask_pose.position.x = out.x;

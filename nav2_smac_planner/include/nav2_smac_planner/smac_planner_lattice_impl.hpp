@@ -27,6 +27,7 @@
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_smac_planner/smac_planner_lattice.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 // #define BENCHMARK_TESTING
 
@@ -380,7 +381,8 @@ nav_msgs::msg::Path SmacPlannerLatticeT<NodeT>::createPlan(
             std::to_string(start.pose.position.y) + ") was outside bounds");
   }
   unsigned int start_bin =
-    _a_star->getContext()->motion_table.getClosestAngularBin(tf2::getYaw(start.pose.orientation));
+    _a_star->getContext()->motion_table.getClosestAngularBin(nav2_util::geometry_utils::getYaw(
+      start.pose.orientation));
   _a_star->setStart(mx_start, my_start, start_bin);
 
   // Set goal point, in A* bin search coordinates
@@ -395,7 +397,8 @@ nav_msgs::msg::Path SmacPlannerLatticeT<NodeT>::createPlan(
             std::to_string(goal.pose.position.y) + ") was outside bounds");
   }
   unsigned int goal_bin =
-    _a_star->getContext()->motion_table.getClosestAngularBin(tf2::getYaw(goal.pose.orientation));
+    _a_star->getContext()->motion_table.getClosestAngularBin(nav2_util::geometry_utils::getYaw(
+      goal.pose.orientation));
   _a_star->setGoal(
     mx_goal, my_goal, goal_bin,
     _goal_heading_mode, _coarse_search_resolution);
@@ -479,7 +482,8 @@ nav_msgs::msg::Path SmacPlannerLatticeT<NodeT>::createPlan(
     pose.pose.orientation = getWorldOrientation(path[i].theta);
     if (fabs(pose.pose.position.x - last_pose.pose.position.x) < 1e-4 &&
       fabs(pose.pose.position.y - last_pose.pose.position.y) < 1e-4 &&
-      fabs(tf2::getYaw(pose.pose.orientation) - tf2::getYaw(last_pose.pose.orientation)) < 1e-4)
+      fabs(nav2_util::geometry_utils::getYaw(pose.pose.orientation) -
+        nav2_util::geometry_utils::getYaw(last_pose.pose.orientation)) < 1e-4)
     {
       RCLCPP_DEBUG(
         _logger,

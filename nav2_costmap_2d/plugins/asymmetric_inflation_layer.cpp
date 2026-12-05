@@ -28,6 +28,7 @@
 
 #include "nav2_ros_common/tf_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -234,7 +235,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   // Transform the goal pose from the path frame to the costmap frame (e.g., map -> odom)
   geometry_msgs::msg::PoseStamped goal_pose = current_path.poses.back();
   if (need_transform) {
-    tf2::doTransform(goal_pose, goal_pose, transform);
+    nav2::TransformManager::doTransform(goal_pose, goal_pose, transform);
   }
 
   // Disable asymmetry near the goal to prevent target oscillations
@@ -259,7 +260,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   double win_min_y = map_min_y, win_max_y = map_max_y;
   if (need_transform) {
     tf2::Transform tf;
-    tf2::fromMsg(transform.transform, tf);           // path_frame -> global_frame
+    nav2::fromMsg(transform.transform, tf);           // path_frame -> global_frame
     const tf2::Transform inv = tf.inverse();         // global_frame -> path_frame
 
     win_min_x = win_min_y = std::numeric_limits<double>::max();
@@ -297,8 +298,8 @@ AsymmetricInflationLayer::extractLocalPathSegments(
     if (need_transform) {
       geometry_msgs::msg::PoseStamped transformed_start;
       geometry_msgs::msg::PoseStamped transformed_end;
-      tf2::doTransform(current_path.poses[i - 1], transformed_start, transform);
-      tf2::doTransform(current_path.poses[i], transformed_end, transform);
+      nav2::TransformManager::doTransform(current_path.poses[i - 1], transformed_start, transform);
+      nav2::TransformManager::doTransform(current_path.poses[i], transformed_end, transform);
       ax = transformed_start.pose.position.x;
       ay = transformed_start.pose.position.y;
       bx = transformed_end.pose.position.x;

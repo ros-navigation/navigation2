@@ -28,6 +28,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_util
 {
@@ -75,7 +76,7 @@ public:
 
         // Remove Roll and Pitch
         tf2::Quaternion q;
-        q.setRPY(0, 0, tf2::getYaw(t.transform.rotation));
+        q.setRPY(0, 0, nav2_util::geometry_utils::getYaw(t.transform.rotation));
         q.normalize();
         transform.transform.rotation.x = q.x();
         transform.transform.rotation.y = q.y();

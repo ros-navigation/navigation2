@@ -24,6 +24,8 @@ target_link_libraries(test_node_utils
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  sensor_msgs::sensor_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
 )
 
@@ -44,6 +46,8 @@ target_link_libraries(test_service_client
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  sensor_msgs::sensor_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
   std_srvs::std_srvs
 )
@@ -65,6 +69,8 @@ target_link_libraries(test_service_server
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  sensor_msgs::sensor_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
   std_srvs::std_srvs
 )
@@ -86,6 +92,8 @@ target_link_libraries(test_actions
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  sensor_msgs::sensor_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
   test_msgs::test_msgs
 )
@@ -107,6 +115,8 @@ target_link_libraries(test_lifecycle_node
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  sensor_msgs::sensor_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
 )
 
@@ -128,8 +138,12 @@ target_link_libraries(test_validation_messages
   tf2_ros::tf2_ros
   tf2::tf2
   tf2_geometry_msgs::tf2_geometry_msgs
+  tf2_sensor_msgs::tf2_sensor_msgs
   pluginlib::pluginlib
   builtin_interfaces::builtin_interfaces
   sensor_msgs::sensor_msgs
   std_msgs::std_msgs
 )
+
+nav2_add_gtest(test_transform_utils test_transform_utils.cpp)
+target_link_libraries(test_transform_utils ${PROJECT_NAME})

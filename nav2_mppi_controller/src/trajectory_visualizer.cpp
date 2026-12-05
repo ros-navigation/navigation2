@@ -17,6 +17,7 @@
 #include <cmath>
 #include <limits>
 #include "nav2_mppi_controller/tools/trajectory_visualizer.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 
 namespace mppi
 {
@@ -95,7 +96,7 @@ void TrajectoryVisualizer::add(
 
       tf2::Quaternion quaternion_tf2;
       quaternion_tf2.setRPY(0., 0., trajectory(i, 2));
-      pose_stamped.pose.orientation = tf2::toMsg(quaternion_tf2);
+      pose_stamped.pose.orientation = nav2::toMsg(quaternion_tf2);
 
       optimal_path_->poses.push_back(pose_stamped);
     };

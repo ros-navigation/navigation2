@@ -41,6 +41,8 @@
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "nav2_core/goal_checker.hpp"
 
 #include "nav2_mppi_controller/models/optimizer_settings.hpp"
@@ -191,7 +193,7 @@ inline std::unique_ptr<nav_msgs::msg::Trajectory> toTrajectoryMsg(
     curr_pt.pose.position.y = trajectory(i, 1);
     tf2::Quaternion quat;
     quat.setRPY(0.0, 0.0, trajectory(i, 2));
-    curr_pt.pose.orientation = tf2::toMsg(quat);
+    curr_pt.pose.orientation = nav2::toMsg(quat);
     curr_pt.velocity.linear.x = control_sequence.vx(i);
     curr_pt.velocity.angular.z = control_sequence.wz(i);
     if (control_sequence.vy.size() > 0) {
@@ -215,7 +217,7 @@ inline models::Path toTensor(const nav_msgs::msg::Path & path)
   for (size_t i = 0; i < path.poses.size(); ++i) {
     result.x(i) = path.poses[i].pose.position.x;
     result.y(i) = path.poses[i].pose.position.y;
-    result.yaws(i) = tf2::getYaw(path.poses[i].pose.orientation);
+    result.yaws(i) = nav2_util::geometry_utils::getYaw(path.poses[i].pose.orientation);
   }
 
   return result;
@@ -414,7 +416,7 @@ inline float posePointAngle(
 {
   float pose_x = pose.position.x;
   float pose_y = pose.position.y;
-  float pose_yaw = tf2::getYaw(pose.orientation);
+  float pose_yaw = nav2_util::geometry_utils::getYaw(pose.orientation);
 
   float yaw = atan2f(point_y - pose_y, point_x - pose_x);
 
@@ -442,7 +444,7 @@ inline float posePointAngle(
 {
   float pose_x = static_cast<float>(pose.position.x);
   float pose_y = static_cast<float>(pose.position.y);
-  float pose_yaw = static_cast<float>(tf2::getYaw(pose.orientation));
+  float pose_yaw = static_cast<float>(nav2_util::geometry_utils::getYaw(pose.orientation));
 
   float yaw = atan2f(static_cast<float>(point_y) - pose_y, static_cast<float>(point_x) - pose_x);
 

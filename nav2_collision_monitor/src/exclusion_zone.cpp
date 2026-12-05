@@ -25,6 +25,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
@@ -294,7 +295,7 @@ bool ExclusionZone::getZoneToBaseTransform(
     }
     // Freeze the pose in the smooth global frame so a held zone remains fixed
     // in the world while the robot continues moving.
-    tf2::fromMsg(zone_to_global_msg->transform, tf_zone_to_global);
+    nav2::fromMsg(zone_to_global_msg->transform, tf_zone_to_global);
   }
 
   // Re-project the world pose into the current base frame.
@@ -314,7 +315,7 @@ bool ExclusionZone::getZoneToBaseTransform(
     return false;
   }
 
-  tf2::fromMsg(global_to_base->transform, tf_global_to_base);
+  nav2::fromMsg(global_to_base->transform, tf_global_to_base);
   tf_zone_to_base = tf_global_to_base * tf_zone_to_global;
   return true;
 }

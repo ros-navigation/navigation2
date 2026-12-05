@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_route/graph_loader.hpp"
 
 namespace nav2_route
@@ -137,7 +138,7 @@ bool GraphLoader::transformGraph(Graph & graph)
         return false;
       }
 
-      tf2::fromMsg(transform->transform, tf_transform);
+      nav2::fromMsg(transform->transform, tf_transform);
       cached_transforms.insert({node_frame, tf_transform});
     }
 

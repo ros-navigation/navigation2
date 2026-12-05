@@ -41,6 +41,7 @@
 #include <memory>
 #include <algorithm>
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_utils.hpp"
 #include "tf2/convert.hpp"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -216,7 +217,7 @@ void KeepoutFilter::updateBounds(
       filter_mask_frame_, global_frame_, transform_staleness_threshold_,
         &mask_transform_error);
     if (mask_transform) {
-      tf2::doTransform(pose, mask_pose, *mask_transform);
+      nav2::TransformManager::doTransform(pose, mask_pose, *mask_transform);
       const auto & footprint = layered_costmap_->getFootprint();
       unsigned int mask_x, mask_y;
       if (filter_mask_costmap_->worldToMap(
@@ -227,7 +228,7 @@ void KeepoutFilter::updateBounds(
         const double cost = FootprintCollisionChecker<Costmap2D *>(
           filter_mask_costmap_.get(), true).footprintCostAtPose(
             mask_pose.position.x, mask_pose.position.y,
-            tf2::getYaw(mask_pose.orientation),
+            nav2_util::geometry_utils::getYaw(mask_pose.orientation),
             footprint);
         is_pose_lethal_ = (cost == INSCRIBED_INFLATED_OBSTACLE || cost == LETHAL_OBSTACLE);
       }
@@ -297,7 +298,7 @@ void KeepoutFilter::process(
       return;
     }
 
-    tf2::fromMsg(mask_transform->transform, tf2_transform);
+    nav2::fromMsg(mask_transform->transform, tf2_transform);
 
     mg_min_x = min_i;
     mg_min_y = min_j;
