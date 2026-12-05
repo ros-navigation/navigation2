@@ -179,8 +179,12 @@ public:
   {
     const bool is_holo = isHolonomic();
     auto initial_yaw = static_cast<float>(tf2::getYaw(pose.orientation));
-    auto yaw_cos = cosf(initial_yaw);
-    auto yaw_sin = sinf(initial_yaw);
+    const auto yaw_delta = static_cast<float>(speed.angular.z * pred_dt);
+
+    // central rollout
+    const auto midpoint_yaw = initial_yaw + 0.5f * yaw_delta;
+    auto yaw_cos = cosf(midpoint_yaw);
+    auto yaw_sin = sinf(midpoint_yaw);
     auto dx = static_cast<float>(speed.linear.x) * yaw_cos;
     auto dy = static_cast<float>(speed.linear.x) * yaw_sin;
     if (is_holo) {
@@ -189,7 +193,7 @@ public:
     }
     pose.position.x += dx * pred_dt;
     pose.position.y += dy * pred_dt;
-    initial_yaw += speed.angular.z * pred_dt;
+    initial_yaw += yaw_delta;
     pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(initial_yaw);
   }
   /**
@@ -203,6 +207,17 @@ public:
    * @param control_sequence Control sequence to apply constraints to
    */
   virtual void applyConstraints(models::ControlSequence & /*control_sequence*/) {}
+
+  /**
+   * @brief Apply hard vehicle constraints to interval-averaged velocities used by the
+   *        central difference rollout
+   *
+   * @param vx_dt Averaged vx multiplied by dt
+   * @param wz_ave Averaged wz, constrained in place
+   * @param dt Duration of the interval
+   */
+  virtual void constrainAveragedVelocities(
+    const Eigen::ArrayXf & /*vx_dt*/, Eigen::ArrayXf & /*wz_ave*/, float /*dt*/) const {}
 
 protected:
   /**
@@ -322,6 +337,21 @@ public:
       .max((-wz_constrained))
       .min(wz_constrained);
   }
+
+  /**
+   * @brief Limit averaged wz to the minimum turning radius: |wz_ave| <= |vx_ave| / R.
+   *
+   * @param vx_dt Averaged vx multiplied by dt
+   * @param wz_ave Averaged wz, constrained in place
+   * @param dt Duration of the interval
+   */
+  void constrainAveragedVelocities(
+    const Eigen::ArrayXf & vx_dt, Eigen::ArrayXf & wz_ave, float dt) const override
+  {
+    const float k = 1.0f / (dt * min_turning_r_);
+    wz_ave = wz_ave.max(-k * vx_dt.abs()).min(k * vx_dt.abs());
+  }
+
   /**
    * @brief Get minimum turning radius of ackermann drive
    * @return Minimum turning radius

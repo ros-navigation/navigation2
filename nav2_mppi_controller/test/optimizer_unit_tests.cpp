@@ -264,6 +264,13 @@ public:
   {
     return integrateStateVelocities(traj, state);
   }
+
+  void integrateStateVelocitiesWrapper(
+    Eigen::Array<float, Eigen::Dynamic, 3> & traj,
+    const Eigen::ArrayXXf & sequence)
+  {
+    return integrateStateVelocities(traj, sequence);
+  }
 };
 
 TEST(OptimizerTests, DefaultInvalidInitialSize)
@@ -928,7 +935,7 @@ TEST(OptimizerTests, integrateStateVelocitiesTests)
   EXPECT_TRUE(traj.y.isApproxToConstant(0.0f));
   EXPECT_TRUE(traj.yaws.isApproxToConstant(0.0f));
   for (unsigned int i = 0; i != traj.x.cols(); i++) {
-    EXPECT_NEAR(traj.x(1, i), i * 0.1 /*vel*/ * 0.1 /*dt*/, 1e-3);
+    EXPECT_NEAR(traj.x(1, i), (i + 0.5) * 0.1 /*vel*/ * 0.1 /*dt*/, 1e-3);
   }
 
   // Give it a bit of a more complex trajectory to crunch
@@ -938,8 +945,8 @@ TEST(OptimizerTests, integrateStateVelocitiesTests)
 
   EXPECT_TRUE(traj.yaws.isApproxToConstant(0.0f));
   for (unsigned int i = 0; i != traj.x.cols(); i++) {
-    EXPECT_NEAR(traj.x(1, i), i * 0.1 /*vel*/ * 0.1 /*dt*/, 1e-3);
-    EXPECT_NEAR(traj.y(1, i), i * 0.2 /*vel*/ * 0.1 /*dt*/, 1e-3);
+    EXPECT_NEAR(traj.x(1, i), (i + 0.5) * 0.1 /*vel*/ * 0.1 /*dt*/, 1e-3);
+    EXPECT_NEAR(traj.y(1, i), (i + 0.5) * 0.2 /*vel*/ * 0.1 /*dt*/, 1e-3);
   }
 
   // Let's add some angular motion to the mix
@@ -948,14 +955,77 @@ TEST(OptimizerTests, integrateStateVelocitiesTests)
   state.wz.col(0) = Eigen::ArrayXf::Zero(1000);
   optimizer_tester.integrateStateVelocitiesWrapper(traj, state);
 
-  float x = 0;
-  float y = 0;
+  float x = (0.05 /*vx*/ * cosf(0.1 /*wz*/ * 0.1 /*model_dt*/ * 0.5)) * 0.1 /*model_dt*/;
+  float y = (0.05 /*vx*/ * sinf(0.1 /*wz*/ * 0.1 /*model_dt*/ * 0.5)) * 0.1 /*model_dt*/;
   for (unsigned int i = 1; i != traj.x.cols(); i++) {
-    x += (0.1 /*vx*/ * cosf(0.2 /*wz*/ * 0.1 /*model_dt*/ * (i - 1))) * 0.1 /*model_dt*/;
-    y += (0.1 /*vx*/ * sinf(0.2 /*wz*/ * 0.1 /*model_dt*/ * (i - 1))) * 0.1 /*model_dt*/;
+    x += (0.1 /*vx*/ * cosf(0.2 /*wz*/ * 0.1 /*model_dt*/ * i)) * 0.1 /*model_dt*/;
+    y += (0.1 /*vx*/ * sinf(0.2 /*wz*/ * 0.1 /*model_dt*/ * i)) * 0.1 /*model_dt*/;
 
     EXPECT_NEAR(traj.x(1, i), x, 1e-6);
     EXPECT_NEAR(traj.y(1, i), y, 1e-6);
+  }
+}
+
+TEST(OptimizerTests, integrateStateVelocitiesAckermannTests)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter("mppic.batch_size", rclcpp::ParameterValue(100));
+  node->declare_parameter("mppic.model_dt", rclcpp::ParameterValue(0.05));
+  node->declare_parameter("mppic.time_steps", rclcpp::ParameterValue(56));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  node->declare_parameter(
+    "mppic.ackermann.plugin", rclcpp::ParameterValue("mppi::AckermannMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "test";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto tf_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_manager, &param_handler);
+  optimizer_tester.resetMotionModel();
+  optimizer_tester.testSetAckModel();
+
+  const int batch = 100;
+  const int steps = 56;
+  const float min_r = 0.2f;
+
+  // Each raw pair is feasible (|wz| = |vx| / R), but vx flips sign every step, so the
+  // unconstrained averages would turn in place (vx_ave = 0, wz_ave = 1.5)
+  models::State state;
+  state.reset(batch, steps);
+  models::Trajectories traj;
+  traj.reset(batch, steps);
+  for (int i = 0; i != steps; i++) {
+    const float vx = (i % 2 == 0) ? 0.4f : -0.2f;
+    state.vx.col(i).setConstant(vx);
+    state.wz.col(i).setConstant(std::abs(vx) / min_r);
+  }
+  optimizer_tester.integrateStateVelocitiesWrapper(traj, state);
+
+  // Each step's yaw change is bounded by the distance travelled over R
+  float prev_yaw = 0.0f, prev_x = 0.0f, prev_y = 0.0f;
+  for (int i = 0; i != steps; i++) {
+    const float dist = std::hypot(traj.x(0, i) - prev_x, traj.y(0, i) - prev_y);
+    EXPECT_LE(std::abs(traj.yaws(0, i) - prev_yaw), dist / min_r + 1e-5f) << "step " << i;
+    prev_yaw = traj.yaws(0, i);
+    prev_x = traj.x(0, i);
+    prev_y = traj.y(0, i);
+  }
+
+  // Single-trajectory overload gives the same rollout as the batch one
+  Eigen::ArrayXXf sequence(steps, 2);
+  sequence.col(0) = state.vx.row(0).transpose();
+  sequence.col(1) = state.wz.row(0).transpose();
+  Eigen::Array<float, Eigen::Dynamic, 3> single(steps, 3);
+  optimizer_tester.integrateStateVelocitiesWrapper(single, sequence);
+  for (int i = 0; i != steps; i++) {
+    EXPECT_NEAR(single(i, 0), traj.x(0, i), 1e-5);
+    EXPECT_NEAR(single(i, 1), traj.y(0, i), 1e-5);
+    EXPECT_NEAR(single(i, 2), traj.yaws(0, i), 1e-5);
   }
 }
 
