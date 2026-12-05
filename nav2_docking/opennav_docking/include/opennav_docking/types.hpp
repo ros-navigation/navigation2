@@ -21,7 +21,7 @@
 #include "nav2_msgs/action/dock_robot.hpp"
 #include "nav2_msgs/action/undock_robot.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 
 typedef nav2_msgs::action::DockRobot DockRobot;
 typedef nav2_msgs::action::UndockRobot UndockRobot;

@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
 #include "rclcpp/time.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
-namespace opennav_docking
+namespace nav2_util
 {
 
 PoseFilter::PoseFilter(double coef, double timeout)
@@ -63,4 +63,4 @@ void PoseFilter::filter(double & filt, double meas)
   filt = (1 - coef_) * filt + coef_ * meas;
 }
 
-}  // namespace opennav_docking
+}  // namespace nav2_util

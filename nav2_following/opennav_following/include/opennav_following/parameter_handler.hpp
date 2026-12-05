@@ -63,7 +63,6 @@ struct Parameters
   // Parameters for OdomSmoother
   std::string odom_topic;
   double odom_duration;
-  bool use_collision_detection;
   double filter_coef;
 };
 

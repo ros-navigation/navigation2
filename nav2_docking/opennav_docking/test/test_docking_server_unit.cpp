@@ -80,7 +80,7 @@ TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
 
-  EXPECT_THROW(node->getRobotPoseInFrame("odom"), opennav_docking_core::DockingTFError);
+  EXPECT_THROW(node->getRobotPoseInFrame("odom"), nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -187,7 +187,7 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
 
   EXPECT_THROW(
     node->getCommandToPose(command, target, 0.1, 0.1, false, false),
-    opennav_docking_core::DockingTFError);
+    nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -383,13 +383,13 @@ TEST(DockingServerTests, generateGoalDockNoPlugin)
   // Empty dock_type with >1 plugin registered: findDockPlugin returns nullptr
   auto empty_type_goal = std::make_shared<const DockRobot::Goal>();
   EXPECT_THROW(
-    node->generateGoalDock(empty_type_goal), opennav_docking_core::DockNotValid);
+    node->generateGoalDock(empty_type_goal), nav2_core::DockNotValid);
 
   // Unknown dock_type: findDockPlugin returns nullptr
   auto unknown_goal = std::make_shared<DockRobot::Goal>();
   unknown_goal->dock_type = "not_a_registered_dock_type";
   EXPECT_THROW(
-    node->generateGoalDock(unknown_goal), opennav_docking_core::DockNotValid);
+    node->generateGoalDock(unknown_goal), nav2_core::DockNotValid);
 
   node->on_cleanup(rclcpp_lifecycle::State());
   node->on_shutdown(rclcpp_lifecycle::State());

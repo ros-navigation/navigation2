@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef OPENNAV_DOCKING_CORE__DOCKING_EXCEPTIONS_HPP_
-#define OPENNAV_DOCKING_CORE__DOCKING_EXCEPTIONS_HPP_
+#ifndef NAV2_CORE__DOCKING_EXCEPTIONS_HPP_
+#define NAV2_CORE__DOCKING_EXCEPTIONS_HPP_
 
 #include <stdexcept>
 #include <string>
 #include <memory>
 
-namespace opennav_docking_core
+namespace nav2_core
 {
 
 /**
@@ -110,6 +110,6 @@ public:
   : DockingException(description) {}
 };
 
-}  // namespace opennav_docking_core
+}  // namespace nav2_core
 
-#endif  // OPENNAV_DOCKING_CORE__DOCKING_EXCEPTIONS_HPP_
+#endif  // NAV2_CORE__DOCKING_EXCEPTIONS_HPP_

@@ -28,7 +28,7 @@
 #include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "tf2/utils.hpp"
@@ -63,13 +63,13 @@ public:
     if (exception == "TransformException") {
       throw tf2::TransformException("TransformException");
     } else if (exception == "DockingTFError") {
-      throw opennav_docking_core::DockingTFError("DockingTFError");
+      throw nav2_core::DockingTFError("DockingTFError");
     } else if (exception == "FailedToDetectObject") {
-      throw opennav_docking_core::FailedToDetectDock("FailedToDetectObject");
+      throw nav2_core::FailedToDetectDock("FailedToDetectObject");
     } else if (exception == "FailedToControl") {
-      throw opennav_docking_core::FailedToControl("FailedToControl");
+      throw nav2_core::FailedToControl("FailedToControl");
     } else if (exception == "DockingException") {
-      throw opennav_docking_core::DockingException("DockingException");
+      throw nav2_core::DockingException("DockingException");
     } else if (exception == "exception") {
       throw std::exception();
     }
@@ -411,7 +411,7 @@ TEST(FollowingServerTests, GetFramePose)
     {rclcpp::Parameter("fixed_frame", rclcpp::ParameterValue("fixed_frame_test"))});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_FALSE(node->getFramePose(pose, frame_test));
-  EXPECT_THROW(node->getRobotPose(), opennav_docking_core::DockingTFError);
+  EXPECT_THROW(node->getRobotPose(), nav2_core::DockingTFError);
 
   // Set transform between my_frame and fixed_frame_test
   geometry_msgs::msg::TransformStamped frame_to_fixed;

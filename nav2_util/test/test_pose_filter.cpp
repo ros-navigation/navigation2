@@ -16,13 +16,13 @@
 
 #include "gtest/gtest.h"
 #include "rclcpp/time.hpp"
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
 // Testing the pose filter
 
-namespace opennav_docking
+namespace nav2_util
 {
 
 TEST(PoseFilterTests, FilterTests)
@@ -96,4 +96,4 @@ TEST(PoseFilterTests, FilterTests)
   EXPECT_EQ(pose.pose.orientation.w, 1.0);
 }
 
-}  // namespace opennav_docking
+}  // namespace nav2_util
