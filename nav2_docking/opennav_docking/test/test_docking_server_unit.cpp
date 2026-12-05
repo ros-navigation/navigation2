@@ -26,6 +26,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "opennav_docking/docking_server.hpp"
+#include "opennav_docking/parameter_handler.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
@@ -670,6 +671,37 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
   node->shutdown();
+}
+
+TEST(DockingServerTests, testDynamicParamsApplied)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("docking_param_test");
+  auto param_handler = std::make_unique<opennav_docking::ParameterHandler>(
+    node, node->get_logger());
+  param_handler->activate();
+  auto params = param_handler->getParams();
+
+  auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(),
+    node->get_node_services_interface());
+
+  auto results = rec_param->set_parameters_atomically(
+    {rclcpp::Parameter("dock_approach_timeout", 12.0),
+      rclcpp::Parameter("rotate_to_dock_timeout", 4.0),
+      rclcpp::Parameter("dock_prestaging_tolerance", 0.75)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+
+  EXPECT_EQ(params->dock_approach_timeout, 12.0);
+  EXPECT_EQ(params->rotate_to_dock_timeout, 4.0);
+  EXPECT_EQ(params->dock_prestaging_tolerance, 0.75);
+
+  results = rec_param->set_parameters_atomically(
+    {rclcpp::Parameter("dock_approach_timeout", -1.0)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+  EXPECT_EQ(params->dock_approach_timeout, 12.0);
+
+  param_handler->deactivate();
 }
 
 }  // namespace opennav_docking

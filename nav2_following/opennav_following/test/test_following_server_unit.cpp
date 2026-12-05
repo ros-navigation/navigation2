@@ -30,6 +30,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
+#include "opennav_following/parameter_handler.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
@@ -507,6 +508,28 @@ TEST(FollowingServerTests, DynamicParams)
     {rclcpp::Parameter("transform_staleness_threshold", -1.0)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_EQ(node->get_parameter("transform_staleness_threshold").as_double(), 10.0);
+}
+
+TEST(FollowingServerTests, DynamicMaxRetriesApplied)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("following_param_test");
+  auto param_handler = std::make_unique<opennav_following::ParameterHandler>(
+    node, node->get_logger());
+  param_handler->activate();
+  auto params = param_handler->getParams();
+
+  auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(),
+    node->get_node_services_interface());
+
+  auto results = rec_param->set_parameters_atomically(
+    {rclcpp::Parameter("max_retries", 7)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+
+  EXPECT_EQ(params->max_retries, 7);
+
+  param_handler->deactivate();
 }
 
 }  // namespace opennav_following
