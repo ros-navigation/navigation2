@@ -49,6 +49,7 @@
 #include "nav2_costmap_2d/costmap_math.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "rclcpp/version.h"
 
 PLUGINLIB_EXPORT_CLASS(nav2_costmap_2d::ObstacleLayer, nav2_costmap_2d::Layer)
@@ -389,6 +390,11 @@ ObstacleLayer::laserScanCallback(
   sensor_msgs::msg::LaserScan::ConstSharedPtr message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*message)) {
+    RCLCPP_ERROR(logger_, "Malformed laser scan message. Rejecting...");
+    return;
+  }
+
   // project the laser into a point cloud
   sensor_msgs::msg::PointCloud2 cloud;
   cloud.header = message->header;
@@ -424,6 +430,11 @@ ObstacleLayer::laserScanValidInfCallback(
   sensor_msgs::msg::LaserScan::ConstSharedPtr raw_message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*raw_message)) {
+    RCLCPP_ERROR(logger_, "Malformed laser scan message. Rejecting...");
+    return;
+  }
+
   // Filter positive infinities ("Inf"s) to max_range.
   float epsilon = 0.0001;  // a tenth of a millimeter
   sensor_msgs::msg::LaserScan message = *raw_message;
@@ -468,6 +479,11 @@ ObstacleLayer::pointCloud2Callback(
   sensor_msgs::msg::PointCloud2::ConstSharedPtr message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*message)) {
+    RCLCPP_ERROR(logger_, "Malformed point cloud message. Rejecting...");
+    return;
+  }
+
   // buffer the point cloud
   buffer->lock();
   buffer->bufferCloud(*message);

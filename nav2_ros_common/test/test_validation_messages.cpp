@@ -573,5 +573,66 @@ TEST(ValidateMessagesTest, CostmapCheck)
   EXPECT_FALSE(nav2::validateMsg(invalid_costmap));
 }
 
+TEST(ValidateMessagesTest, LaserScanCheck)
+{
+  sensor_msgs::msg::LaserScan valid;
+  valid.header.frame_id = "laser";
+  valid.angle_increment = 0.1f;
+  valid.range_max = std::numeric_limits<float>::infinity();
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.angle_min = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_increment = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = 2.0f;
+  invalid.range_max = 1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PointCloud2Check)
+{
+  sensor_msgs::msg::PointCloud2 valid;
+  valid.header.frame_id = "laser";
+  valid.height = 2;
+  valid.width = 3;
+  valid.point_step = 12;
+  valid.row_step = 36;
+  valid.data.resize(72);
+  for (const auto & name : {"x", "y", "z"}) {
+    sensor_msgs::msg::PointField field;
+    field.name = name;
+    field.offset = static_cast<uint32_t>(valid.fields.size() * 4);
+    field.datatype = sensor_msgs::msg::PointField::FLOAT32;
+    field.count = 1;
+    valid.fields.push_back(field);
+  }
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.point_step = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(84);  // more data than height * width points
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.row_step = 40;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].offset = 10;  // runs past the end of the point
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields.pop_back();  // no z
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
 
 // Add more test cases for other validateMsg functions if needed

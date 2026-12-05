@@ -49,6 +49,7 @@
 #include "rclcpp/utilities.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 #include "nav2_msgs/msg/voxel_grid.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_voxel_grid/voxel_grid.hpp"
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -75,6 +76,11 @@ void voxelCallback(const nav2_msgs::msg::VoxelGrid::ConstSharedPtr grid)
 {
   if (grid->data.empty()) {
     RCLCPP_ERROR(g_node->get_logger(), "Received voxel grid");
+    return;
+  }
+
+  if (!nav2::validateMsg(*grid)) {
+    RCLCPP_ERROR(g_node->get_logger(), "Received malformed voxel grid. Rejecting.");
     return;
   }
 
