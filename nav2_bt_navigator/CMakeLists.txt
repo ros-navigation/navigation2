@@ -16,6 +16,7 @@ find_package(behaviortree_cpp_v3 REQUIRED)
 find_package(std_srvs REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(nav2_core REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
 find_package(tf2_ros REQUIRED)
 
 nav2_package()
@@ -46,6 +47,7 @@ set(dependencies
   std_srvs
   nav2_util
   nav2_core
+  nav2_costmap_2d
   tf2_ros
 )
 
