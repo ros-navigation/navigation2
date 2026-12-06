@@ -70,7 +70,7 @@ public:
     };
   }
 
-private:
+protected:
   /**
    * @brief Function to perform some user-defined operation on tick
    * @return BT::NodeStatus Status of tick execution
