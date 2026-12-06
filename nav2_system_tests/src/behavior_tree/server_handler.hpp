@@ -201,7 +201,8 @@ public:
   std::unique_ptr<DummyActionServer<nav2_msgs::action::Wait>> wait_server;
   std::unique_ptr<DummyActionServer<nav2_msgs::action::BackUp>> backup_server;
   std::unique_ptr<DummyActionServer<nav2_msgs::action::ComputeRoute>> compute_route_server;
-  std::unique_ptr<DummyActionServer<nav2_msgs::action::ComputeAndTrackRoute>> compute_and_track_route_server;
+  std::unique_ptr<DummyActionServer<nav2_msgs::action::ComputeAndTrackRoute>>
+  compute_and_track_route_server;
   std::unique_ptr<DummyActionServer<nav2_msgs::action::SmoothPath>> smoother_server;
   std::unique_ptr<DummyActionServer<nav2_msgs::action::DriveOnHeading>> drive_on_heading_server;
   std::unique_ptr<DummyActionServer<nav2_msgs::action::ComputePathThroughPoses>> ntp_server;

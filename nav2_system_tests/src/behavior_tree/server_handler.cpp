@@ -54,7 +54,8 @@ ServerHandler::ServerHandler()
     node_, "backup");
   compute_route_server = std::make_unique<DummyActionServer<nav2_msgs::action::ComputeRoute>>(
     node_, "compute_route");
-  compute_and_track_route_server = std::make_unique<DummyActionServer<nav2_msgs::action::ComputeAndTrackRoute>>(
+  compute_and_track_route_server =
+    std::make_unique<DummyActionServer<nav2_msgs::action::ComputeAndTrackRoute>>(
     node_, "compute_and_track_route");
   smoother_server = std::make_unique<DummyActionServer<nav2_msgs::action::SmoothPath>>(
     node_, "smooth_path");
