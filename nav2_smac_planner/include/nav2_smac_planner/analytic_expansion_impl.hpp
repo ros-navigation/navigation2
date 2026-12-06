@@ -375,16 +375,25 @@ float AnalyticExpansion<NodeT>::refineAnalyticPath(
     // higher than the minimum turning radius and use the best solution based on
     // a scoring function similar to that used in traversal cost estimation.
     auto scoringFn = [&](const AnalyticExpansionNodes & expansion) {
-        if (expansion.nodes.size() < 2) {
+        if (expansion.nodes.empty()) {
           return std::numeric_limits<float>::max();
         }
 
         float score = 0.0;
         float normalized_cost = 0.0;
         // Analytic expansions are consistently spaced
-        const float distance = hypotf(
+        float distance = 0.0;
+
+        if (expansion.nodes.size() == 1) {
+          distance = hypotf(
+          expansion.nodes[0].proposed_coords.x - node->pose.x,
+          expansion.nodes[0].proposed_coords.y - node->pose.y);
+        } else {
+          distance = hypotf(
           expansion.nodes[1].proposed_coords.x - expansion.nodes[0].proposed_coords.x,
           expansion.nodes[1].proposed_coords.y - expansion.nodes[0].proposed_coords.y);
+        }
+
         const float & weight = _ctx->motion_table.cost_penalty;
         for (auto iter = expansion.nodes.begin(); iter != expansion.nodes.end(); ++iter) {
           normalized_cost = iter->node->getCost() / 252.0f;
