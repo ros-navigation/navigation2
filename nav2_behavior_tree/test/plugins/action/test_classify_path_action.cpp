@@ -467,22 +467,6 @@ TEST_F(ClassifyPathTestFixture, FilterSuppressesShortBlip)
   EXPECT_EQ(classifyOnceReady(), Classes(11, FREE));
 }
 
-TEST_F(ClassifyPathTestFixture, NoClassifiedMarkersWhenFilterDisabled)
-{
-  createTree(
-    R"(use_confined_space="false" use_classification_filter="false" )"
-    R"(publish_classified_path="true")");
-
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (node_->count_publishers("raw_classified_path_markers") == 0 &&
-    std::chrono::steady_clock::now() < deadline)
-  {
-    std::this_thread::sleep_for(20ms);
-  }
-  EXPECT_GT(node_->count_publishers("raw_classified_path_markers"), 0u);
-  EXPECT_EQ(node_->count_publishers("classified_path_markers"), 0u);
-}
-
 TEST_F(ClassifyPathTestFixture, PublishesRawAndClassifiedMarkers)
 {
   std::mutex mutex;
@@ -502,7 +486,7 @@ TEST_F(ClassifyPathTestFixture, PublishesRawAndClassifiedMarkers)
 
   createTree(
     R"(use_confined_space="false" last_mile_ratio="0.5" last_mile_distance="0" )"
-    R"(hysteresis_window="1" publish_classified_path="true")");
+    R"(hysteresis_window="1")");
 
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while ((raw_sub->get_publisher_count() == 0 || classified_sub->get_publisher_count() == 0) &&
@@ -515,17 +499,15 @@ TEST_F(ClassifyPathTestFixture, PublishesRawAndClassifiedMarkers)
   const auto path = makePath(alongX({0.0, 1.0, 2.0, 3.0}));
   const Classes expected{FREE, FREE, LAST_MILE, LAST_MILE};
   setPath(path);
-  ASSERT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::SUCCESS);
 
   deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (!raw.empty() && !classified.empty()) {
-        break;
-      }
-    }
+    ASSERT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::SUCCESS);
     std::this_thread::sleep_for(20ms);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!raw.empty() && !classified.empty()) {
+      break;
+    }
   }
 
   std::lock_guard<std::mutex> lock(mutex);

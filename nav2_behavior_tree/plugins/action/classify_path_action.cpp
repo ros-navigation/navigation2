@@ -47,7 +47,6 @@ ClassifyPath::ClassifyPath(
 
   std::string costmap_topic = "global_costmap/costmap_raw";
   std::string footprint_topic = "global_costmap/published_footprint";
-  bool publish_classified_path = false;
   getInput("costmap_topic", costmap_topic);
   getInput("footprint_topic", footprint_topic);
   getInput("robot_base_frame", robot_base_frame_);
@@ -59,7 +58,6 @@ ClassifyPath::ClassifyPath(
   getInput("last_mile_distance", last_mile_distance_);
   getInput("use_classification_filter", use_classification_filter_);
   getInput("hysteresis_window", hysteresis_window_);
-  getInput("publish_classified_path", publish_classified_path);
 
   // Only enabled steps are validated, as the server only validated loaded plugins
   if (use_confined_space_ && inflation_resolution_ <= 0.0) {
@@ -92,14 +90,10 @@ ClassifyPath::ClassifyPath(
     [this](geometry_msgs::msg::PolygonStamped::SharedPtr msg) {footprint_msg_ = msg;},
     sub_option);
 
-  if (publish_classified_path) {
-    raw_markers_pub_ = node_->create_publisher<visualization_msgs::msg::MarkerArray>(
-      "raw_classified_path_markers", 1);
-    if (use_classification_filter_) {
-      classified_markers_pub_ = node_->create_publisher<visualization_msgs::msg::MarkerArray>(
-        "classified_path_markers", 1);
-    }
-  }
+  raw_markers_pub_ = node_->create_publisher<visualization_msgs::msg::MarkerArray>(
+    "raw_classified_path_markers", 1);
+  classified_markers_pub_ = node_->create_publisher<visualization_msgs::msg::MarkerArray>(
+    "classified_path_markers", 1);
 }
 
 BT::NodeStatus ClassifyPath::tick()
@@ -148,17 +142,18 @@ BT::NodeStatus ClassifyPath::tick()
     classifyConfinedSpace(path, classified_path);
   }
 
-  if (raw_markers_pub_) {
+  if (raw_markers_pub_->get_subscription_count() > 0) {
     raw_markers_pub_->publish(
       utils::createClassifiedPathMarkers(classified_path, path.header, "raw_classified_path"));
   }
 
   if (use_classification_filter_) {
     filterClasses(classified_path, hysteresis_window_);
-    if (classified_markers_pub_) {
-      classified_markers_pub_->publish(
-        utils::createClassifiedPathMarkers(classified_path, path.header, "classified_path"));
-    }
+  }
+
+  if (classified_markers_pub_->get_subscription_count() > 0) {
+    classified_markers_pub_->publish(
+      utils::createClassifiedPathMarkers(classified_path, path.header, "classified_path"));
   }
 
   setOutput("classified_path", classified_path);

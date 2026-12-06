@@ -80,8 +80,6 @@ public:
         "use_classification_filter", true, "Filter classes with hysteresis"),
       BT::InputPort<int>(
         "hysteresis_window", 4, "Consecutive poses of a new class needed to confirm it"),
-      BT::InputPort<bool>(
-        "publish_classified_path", false, "Publish raw and classified path markers"),
       BT::OutputPort<std::vector<nav2_msgs::msg::ClassifiedPose>>(
         "classified_path", "Classified poses of the path"),
     };
