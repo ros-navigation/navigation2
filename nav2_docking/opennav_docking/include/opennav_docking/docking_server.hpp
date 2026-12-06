@@ -102,7 +102,9 @@ public:
    * @brief Perform a pure rotation to dock orientation.
    * @param dock_pose The target pose that will be used to rotate.
    */
-  void rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose);
+  bool rotateToDock(
+    const geometry_msgs::msg::PoseStamped & dock_pose,
+    const std::function<bool()> & is_cancelled);
 
   /**
    * @brief Wait for charging to begin.

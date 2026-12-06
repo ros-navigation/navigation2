@@ -267,7 +267,20 @@ void DockingServer::dockRobot()
       try {
         // Perform a 180º to face away from the dock if needed
         if (dock->plugin->shouldRotateToDock()) {
-          rotateToDock(dock_pose);
+          if (!rotateToDock(
+              dock_pose,
+              [this]() {
+                return
+                  checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
+                  checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
+              }))
+          {
+            publishZeroVelocity();
+            dock->plugin->stopDetectionProcess();
+            stashDockData(goal->use_dock_id, dock, false);
+            docking_action_server_->terminate_all(result);
+            return;
+          }
         }
         // Approach the dock using control law
         if (approachDock(dock, dock_pose, dock_backward)) {
@@ -427,7 +440,9 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   }
 }
 
-void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose)
+bool DockingServer::rotateToDock(
+  const geometry_msgs::msg::PoseStamped & dock_pose,
+  const std::function<bool()> & is_cancelled)
 {
   const double dt = 1.0 / params_->controller_frequency;
   auto target_pose = dock_pose;
@@ -439,6 +454,10 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
   auto timeout = rclcpp::Duration::from_seconds(params_->rotate_to_dock_timeout);
 
   while (rclcpp::ok()) {
+    if (is_cancelled()) {
+      return false;
+    }
+
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
     auto angular_distance_to_heading = angles::shortest_angular_distance(
       tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(target_pose.pose.orientation));
@@ -462,6 +481,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 
     loop_rate.sleep();
   }
+  return true;
 }
 
 bool DockingServer::approachDock(
@@ -760,7 +780,18 @@ void DockingServer::undockRobot()
       {
         // Perform a 180º to the original staging pose
         if (dock->shouldRotateToDock()) {
-          rotateToDock(staging_pose);
+          if (!rotateToDock(
+              staging_pose,
+              [this]() {
+                return
+                  checkAndWarnIfCancelled<UndockRobot>(undocking_action_server_, "undock_robot") ||
+                  checkAndWarnIfPreempted<UndockRobot>(undocking_action_server_, "undock_robot");
+              }))
+          {
+            publishZeroVelocity();
+            undocking_action_server_->terminate_all(result);
+            return;
+          }
         }
 
         // Have reached staging_pose
