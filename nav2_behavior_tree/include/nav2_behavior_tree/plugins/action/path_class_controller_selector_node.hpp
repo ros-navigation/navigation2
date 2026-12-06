@@ -22,10 +22,10 @@
 
 #include "behaviortree_cpp_v3/action_node.h"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_msgs/msg/classified_pose.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "tf2_ros/buffer.h"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -54,8 +54,7 @@ public:
   {
     return {
       BT::InputPort<nav_msgs::msg::Path>("path", "Path being followed"),
-      BT::InputPort<std::vector<nav2_msgs::msg::ClassifiedPose>>(
-        "classified_path", "Classified poses of the path"),
+      BT::InputPort<std::vector<uint16_t>>("pose_classes", "Pose classes of the path"),
       BT::InputPort<std::string>(
         "class_controller_map", "'class:controller' pairs separated by ';'"),
       BT::InputPort<std::string>(
@@ -124,6 +123,8 @@ protected:
   nav_msgs::msg::Path last_path_;
   size_t closest_idx_{0};
   std::string selected_controller_;
+
+  rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr markers_pub_;
 };
 
 }  // namespace nav2_behavior_tree

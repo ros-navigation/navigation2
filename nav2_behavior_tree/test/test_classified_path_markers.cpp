@@ -16,13 +16,12 @@
 #include <cmath>
 #include <vector>
 
-#include "nav2_msgs/msg/classified_pose.hpp"
+#include "nav_msgs/msg/path.hpp"
 #include "nav2_behavior_tree/utils/classified_path_markers.hpp"
 
 namespace nav2_behavior_tree::utils
 {
 
-using nav2_msgs::msg::ClassifiedPose;
 using visualization_msgs::msg::Marker;
 
 // Check that a color has the expected RGB components
@@ -33,24 +32,17 @@ static void expectRgb(const std_msgs::msg::ColorRGBA & color, float r, float g, 
   EXPECT_NEAR(color.b, b, 1e-6);
 }
 
-// Classified path with one pose per class, where pose i is at x = i
-static std::vector<ClassifiedPose> makePath(const std::vector<uint16_t> & classes)
+// Path in the map frame where pose i is at x = i
+static nav_msgs::msg::Path makePath(size_t num_poses)
 {
-  std::vector<ClassifiedPose> path(classes.size());
-  for (size_t i = 0; i < classes.size(); ++i) {
-    path[i].pose.pose.position.x = static_cast<double>(i);
-    path[i].pose.pose.orientation.w = 1.0;
-    path[i].class_type = classes[i];
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
+  path.poses.resize(num_poses);
+  for (size_t i = 0; i < num_poses; ++i) {
+    path.poses[i].pose.position.x = static_cast<double>(i);
+    path.poses[i].pose.orientation.w = 1.0;
   }
   return path;
-}
-
-// Marker header in the map frame
-static std_msgs::msg::Header makeHeader()
-{
-  std_msgs::msg::Header header;
-  header.frame_id = "map";
-  return header;
 }
 
 TEST(ClassifiedPathMarkersTest, ColorForClassUsesPaletteForFirstSixClasses)
@@ -84,37 +76,28 @@ TEST(ClassifiedPathMarkersTest, ColorForClassIsDeterministicAndDistinct)
   }
 }
 
-TEST(ClassifiedPathMarkersTest, ClassifiedPathMarkersUseGivenNamespace)
-{
-  const auto markers = createClassifiedPathMarkers(
-    makePath({1, 2, 3}), makeHeader(), "raw_classified_path");
-
-  ASSERT_EQ(markers.markers.size(), 2u);
-  EXPECT_EQ(markers.markers[0].ns, "raw_classified_path");
-  EXPECT_EQ(markers.markers[1].ns, "raw_classified_path");
-}
-
 TEST(ClassifiedPathMarkersTest, ClassifiedPathMarkersOneColoredStrip)
 {
-  const auto path = makePath({1, 1, 2, 2, 3});
-  const auto markers = createClassifiedPathMarkers(path, makeHeader(), "classified_path");
+  const std::vector<uint16_t> classes = {1, 1, 2, 2, 3};
+  const auto path = makePath(classes.size());
+  const auto markers = createClassifiedPathMarkers(path, classes, "custom_ns");
 
   ASSERT_EQ(markers.markers.size(), 2u);
   EXPECT_EQ(markers.markers[0].action, Marker::DELETEALL);
-  EXPECT_EQ(markers.markers[0].ns, "classified_path");
+  EXPECT_EQ(markers.markers[0].ns, "custom_ns");
 
   const auto & strip = markers.markers[1];
   EXPECT_EQ(strip.header.frame_id, "map");
-  EXPECT_EQ(strip.ns, "classified_path");
+  EXPECT_EQ(strip.ns, "custom_ns");
   EXPECT_EQ(strip.id, 0);
   EXPECT_EQ(strip.type, Marker::LINE_STRIP);
   EXPECT_EQ(strip.action, Marker::ADD);
   EXPECT_DOUBLE_EQ(strip.scale.x, 0.05);
-  ASSERT_EQ(strip.points.size(), path.size());
-  ASSERT_EQ(strip.colors.size(), path.size());
-  for (size_t i = 0; i < path.size(); ++i) {
-    EXPECT_DOUBLE_EQ(strip.points[i].x, path[i].pose.pose.position.x);
-    const auto expected = colorForClass(path[i].class_type);
+  ASSERT_EQ(strip.points.size(), classes.size());
+  ASSERT_EQ(strip.colors.size(), classes.size());
+  for (size_t i = 0; i < classes.size(); ++i) {
+    EXPECT_DOUBLE_EQ(strip.points[i].x, path.poses[i].pose.position.x);
+    const auto expected = colorForClass(classes[i]);
     expectRgb(strip.colors[i], expected.r, expected.g, expected.b);
     EXPECT_FLOAT_EQ(strip.colors[i].a, 0.9f);
   }

@@ -12,13 +12,18 @@
               <ComputePathToPose goal="{goal}"
                                  planner_id="GridBased"
                                  path="{path}"/>
-              <ClassifyPath path="{path}"
-                            last_mile_ratio="0.0"
-                            last_mile_distance="0.75"
-                            inflation_resolution="0.05"
-                            max_constraint_clearance="0.5"
-                            hysteresis_window="4"
-                            classified_path="{classified_path}"/>
+              <ClassifyConfinedSpace path="{path}"
+                                     inflation_resolution="0.05"
+                                     max_constraint_clearance="0.5"
+                                     output_pose_classes="{pose_classes}"/>
+              <FilterPoseClasses path="{path}"
+                                 input_pose_classes="{pose_classes}"
+                                 hysteresis_window="4"
+                                 output_pose_classes="{pose_classes}"/>
+              <ClassifyLastMile path="{path}"
+                                input_pose_classes="{pose_classes}"
+                                last_mile_distance="0.75"
+                                output_pose_classes="{pose_classes}"/>
             </Sequence>
             <ClearEntireCostmap name="ClearGlobalCostmap-Context"
                                 service_name="global_costmap/clear_entirely_global_costmap"/>
@@ -28,8 +33,8 @@
                       number_of_retries="1">
           <PipelineSequence name="FollowPathWithCorrectController">
             <PathClassControllerSelector path="{path}"
-                                         classified_path="{classified_path}"
-                                         class_controller_map="1:FollowPath;2:ConfinedFollowPath;3:ConfinedFollowPath"
+                                         pose_classes="{pose_classes}"
+                                         class_controller_map="2:ConfinedFollowPath;3:ConfinedFollowPath"
                                          default_controller="FollowPath"
                                          lookahead_arc_dist="0.01"
                                          max_robot_pose_search_dist="1.0"

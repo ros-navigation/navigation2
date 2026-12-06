@@ -19,22 +19,24 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_msgs/msg/classified_pose.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "nav_msgs/msg/path.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 #include "../../test_behavior_tree_fixture.hpp"
 #include "nav2_behavior_tree/plugins/action/path_class_controller_selector_node.hpp"
+#include "nav2_behavior_tree/utils/classified_path_markers.hpp"
+#include "nav2_behavior_tree/utils/pose_class_values.hpp"
 
-using nav2_msgs::msg::ClassifiedPose;
-
-static constexpr uint16_t FREE = ClassifiedPose::FREE_SPACE;
-static constexpr uint16_t CONFINED = ClassifiedPose::CONFINED_SPACE;
+static constexpr uint16_t FREE = nav2_behavior_tree::pose_class::FREE_SPACE;
+static constexpr uint16_t CONFINED = nav2_behavior_tree::pose_class::CONFINED_SPACE;
 static constexpr double kSpacing = 0.1;
 static const char kPorts[] =
   R"(class_controller_map="1:FollowPath;2:ConfinedFollowPath" lookahead_arc_dist="1.0")";
@@ -53,7 +55,7 @@ public:
   void SetUp() override
   {
     config_->blackboard->set<nav_msgs::msg::Path>("path", nav_msgs::msg::Path());
-    config_->blackboard->set<std::vector<ClassifiedPose>>("classified_path", {});
+    config_->blackboard->set<std::vector<uint16_t>>("pose_classes", {});
     config_->blackboard->set<std::string>("selected_controller", "");
   }
 
@@ -68,7 +70,7 @@ protected:
     const std::string xml_txt =
       R"(<root main_tree_to_execute="MainTree">
            <BehaviorTree ID="MainTree">
-             <PathClassControllerSelector path="{path}" classified_path="{classified_path}"
+             <PathClassControllerSelector path="{path}" pose_classes="{pose_classes}"
                selected_controller="{selected_controller}" )" + attributes +
       R"(/>
            </BehaviorTree>
@@ -111,13 +113,8 @@ protected:
 
   void setPath(const nav_msgs::msg::Path & path, const std::vector<uint16_t> & classes)
   {
-    std::vector<ClassifiedPose> classified_path(classes.size());
-    for (size_t i = 0; i < classes.size(); ++i) {
-      classified_path[i].pose = path.poses[i];
-      classified_path[i].class_type = classes[i];
-    }
     config_->blackboard->set<nav_msgs::msg::Path>("path", path);
-    config_->blackboard->set<std::vector<ClassifiedPose>>("classified_path", classified_path);
+    config_->blackboard->set<std::vector<uint16_t>>("pose_classes", classes);
   }
 
   bool setRobotPose(double x, double y)
@@ -244,6 +241,49 @@ TEST_F(PathClassControllerSelectorTestFixture, resets_cursor_on_new_path)
   // cursor at index 20 would land in the FREE part
   setPath(makeStraightPath(2.0, 50), makeClasses(50, 0, 15));
   EXPECT_EQ(tickAndGetController(), "ConfinedFollowPath");
+}
+
+TEST_F(PathClassControllerSelectorTestFixture, publishes_received_classified_path_once_per_path)
+{
+  using visualization_msgs::msg::MarkerArray;
+  std::mutex mutex;
+  std::vector<MarkerArray> received;
+  auto sub = node_->create_subscription<MarkerArray>(
+    "received_classified_path", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+    [&](MarkerArray::SharedPtr msg) {
+      std::lock_guard<std::mutex> lock(mutex);
+      received.push_back(*msg);
+    });
+  const auto received_count = [&]() {
+      std::lock_guard<std::mutex> lock(mutex);
+      return received.size();
+    };
+
+  createTree(kPorts);
+  ASSERT_TRUE(setRobotPose(0.02, 0.0));
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (sub->get_publisher_count() == 0 && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(20ms);
+  }
+
+  // Published on the first tick of a new path only
+  const auto classes = makeClasses(30, 10, 20);
+  setPath(makeStraightPath(0.0, 30), classes);
+  for (int i = 0; i < 5; ++i) {
+    tickAndGetController();
+  }
+  std::this_thread::sleep_for(200ms);
+  ASSERT_EQ(received_count(), 1u);
+
+  std::lock_guard<std::mutex> lock(mutex);
+  const auto & strip = received.front().markers[1];
+  ASSERT_EQ(strip.colors.size(), classes.size());
+  for (size_t i = 0; i < classes.size(); ++i) {
+    const auto color = nav2_behavior_tree::utils::colorForClass(classes[i]);
+    EXPECT_FLOAT_EQ(strip.colors[i].r, color.r) << "pose " << i;
+    EXPECT_FLOAT_EQ(strip.colors[i].g, color.g) << "pose " << i;
+    EXPECT_FLOAT_EQ(strip.colors[i].b, color.b) << "pose " << i;
+  }
 }
 
 int main(int argc, char ** argv)

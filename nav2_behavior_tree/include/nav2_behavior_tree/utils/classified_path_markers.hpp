@@ -21,9 +21,8 @@
 #include <string>
 #include <vector>
 
-#include "nav2_msgs/msg/classified_pose.hpp"
+#include "nav_msgs/msg/path.hpp"
 #include "std_msgs/msg/color_rgba.hpp"
-#include "std_msgs/msg/header.hpp"
 #include "visualization_msgs/msg/marker.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
@@ -67,14 +66,14 @@ inline std_msgs::msg::ColorRGBA colorForClass(uint16_t class_type)
 
 /**
  * @brief Line strip of the path colored by each pose's class
- * @param classified_path Classified poses in path order
- * @param header Header for the markers
+ * @param path Path whose poses are classified
+ * @param pose_classes Class of each pose of the path
  * @param ns Marker namespace
  * @return Marker array to publish
  */
 inline visualization_msgs::msg::MarkerArray createClassifiedPathMarkers(
-  const std::vector<nav2_msgs::msg::ClassifiedPose> & classified_path,
-  const std_msgs::msg::Header & header,
+  const nav_msgs::msg::Path & path,
+  const std::vector<uint16_t> & pose_classes,
   const std::string & ns)
 {
   visualization_msgs::msg::MarkerArray markers;
@@ -82,21 +81,21 @@ inline visualization_msgs::msg::MarkerArray createClassifiedPathMarkers(
   // Delete previous markers
   visualization_msgs::msg::Marker del;
   del.action = visualization_msgs::msg::Marker::DELETEALL;
-  del.header = header;
+  del.header = path.header;
   del.ns = ns;
   markers.markers.push_back(del);
 
   visualization_msgs::msg::Marker m;
-  m.header = header;
+  m.header = path.header;
   m.ns = ns;
   m.id = 0;
   m.type = visualization_msgs::msg::Marker::LINE_STRIP;
   m.action = visualization_msgs::msg::Marker::ADD;
   m.scale.x = 0.05;
   m.pose.orientation.w = 1.0;
-  for (const auto & classified_pose : classified_path) {
-    m.points.push_back(classified_pose.pose.pose.position);
-    auto color = colorForClass(classified_pose.class_type);
+  for (size_t i = 0; i < path.poses.size(); ++i) {
+    m.points.push_back(path.poses[i].pose.position);
+    auto color = colorForClass(pose_classes[i]);
     color.a = 0.9;
     m.colors.push_back(color);
   }

@@ -22,6 +22,7 @@
 #include "nav2_util/robot_utils.hpp"
 
 #include "nav2_behavior_tree/plugins/action/path_class_controller_selector_node.hpp"
+#include "nav2_behavior_tree/utils/classified_path_markers.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -52,6 +53,9 @@ PathClassControllerSelector::PathClassControllerSelector(
   std::string map_str;
   getInput("class_controller_map", map_str);
   parseClassControllerMap(map_str);
+
+  markers_pub_ = node_->create_publisher<visualization_msgs::msg::MarkerArray>(
+    "received_classified_path", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 }
 
 void PathClassControllerSelector::parseClassControllerMap(const std::string & map_str)
@@ -81,9 +85,9 @@ void PathClassControllerSelector::parseClassControllerMap(const std::string & ma
 BT::NodeStatus PathClassControllerSelector::tick()
 {
   nav_msgs::msg::Path path;
-  std::vector<nav2_msgs::msg::ClassifiedPose> classified_path;
+  std::vector<uint16_t> pose_classes;
   getInput("path", path);
-  getInput("classified_path", classified_path);
+  getInput("pose_classes", pose_classes);
 
   if (path.poses.empty()) {
     if (default_controller_.empty()) {
@@ -94,7 +98,7 @@ BT::NodeStatus PathClassControllerSelector::tick()
   }
 
   // The path is replanned before it is classified, so they can briefly differ
-  if (classified_path.size() != path.poses.size()) {
+  if (pose_classes.size() != path.poses.size()) {
     return keepSelectedController();
   }
 
@@ -109,11 +113,13 @@ BT::NodeStatus PathClassControllerSelector::tick()
   if (path != last_path_) {
     closest_idx_ = 0;
     last_path_ = path;
+    if (markers_pub_->get_subscription_count() > 0) {
+      markers_pub_->publish(utils::createClassifiedPathMarkers(path, pose_classes, name()));
+    }
   }
   closest_idx_ = findClosestPoseIdx(path, robot_pose, closest_idx_);
 
-  const uint16_t lookahead_class =
-    classified_path[findLookaheadPoseIdx(path, closest_idx_)].class_type;
+  const uint16_t lookahead_class = pose_classes[findLookaheadPoseIdx(path, closest_idx_)];
   const auto it = class_to_controller_.find(lookahead_class);
   const std::string & controller =
     it != class_to_controller_.end() ? it->second : default_controller_;
