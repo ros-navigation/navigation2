@@ -149,14 +149,15 @@ BT::NodeStatus ClassifyPath::tick()
   }
 
   if (raw_markers_pub_) {
-    raw_markers_pub_->publish(utils::createRawPathMarkers(classified_path, path.header));
+    raw_markers_pub_->publish(
+      utils::createClassifiedPathMarkers(classified_path, path.header, "raw_classified_path"));
   }
 
   if (use_classification_filter_) {
     filterClasses(classified_path, hysteresis_window_);
     if (classified_markers_pub_) {
       classified_markers_pub_->publish(
-        utils::createClassifiedPathMarkers(classified_path, path.header));
+        utils::createClassifiedPathMarkers(classified_path, path.header, "classified_path"));
     }
   }
 

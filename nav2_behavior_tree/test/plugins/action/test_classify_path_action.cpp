@@ -532,8 +532,9 @@ TEST_F(ClassifyPathTestFixture, PublishesRawAndClassifiedMarkers)
   ASSERT_FALSE(raw.empty());
   ASSERT_FALSE(classified.empty());
 
-  // Raw: DELETEALL plus one sphere per pose
-  ASSERT_EQ(raw.front().markers.size(), path.poses.size() + 1);
+  // Raw: DELETEALL plus one line strip in its own namespace
+  ASSERT_EQ(raw.front().markers.size(), 2u);
+  EXPECT_EQ(raw.front().markers[1].ns, "raw_classified_path");
 
   // Classified: DELETEALL plus one line strip colored per pose
   ASSERT_EQ(classified.front().markers.size(), 2u);

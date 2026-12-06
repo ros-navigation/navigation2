@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <random>
+#include <string>
 #include <vector>
 
 #include "nav2_msgs/msg/classified_pose.hpp"
@@ -65,52 +66,16 @@ inline std_msgs::msg::ColorRGBA colorForClass(uint16_t class_type)
 }
 
 /**
- * @brief Per-pose spheres colored by each pose's raw class
- * @param classified_path Classified poses in path order, before filtering
- * @param header Header for the markers
- * @return Marker array to publish
- */
-inline visualization_msgs::msg::MarkerArray createRawPathMarkers(
-  const std::vector<nav2_msgs::msg::ClassifiedPose> & classified_path,
-  const std_msgs::msg::Header & header)
-{
-  visualization_msgs::msg::MarkerArray markers;
-
-  // Delete previous markers
-  visualization_msgs::msg::Marker del;
-  del.action = visualization_msgs::msg::Marker::DELETEALL;
-  del.header = header;
-  del.ns = "raw_classified_path";
-  markers.markers.push_back(del);
-
-  for (size_t i = 0; i < classified_path.size(); ++i) {
-    visualization_msgs::msg::Marker m;
-    m.header = header;
-    m.ns = "raw_classified_path";
-    m.id = static_cast<int>(i);
-    m.type = visualization_msgs::msg::Marker::SPHERE;
-    m.action = visualization_msgs::msg::Marker::ADD;
-    m.scale.x = 0.06;
-    m.scale.y = 0.06;
-    m.scale.z = 0.06;
-    m.color = colorForClass(classified_path[i].class_type);
-    m.color.a = 0.8;
-    m.pose = classified_path[i].pose.pose;
-    markers.markers.push_back(m);
-  }
-
-  return markers;
-}
-
-/**
  * @brief Line strip of the path colored by each pose's class
- * @param classified_path Classified poses in path order, after filtering
+ * @param classified_path Classified poses in path order
  * @param header Header for the markers
+ * @param ns Marker namespace
  * @return Marker array to publish
  */
 inline visualization_msgs::msg::MarkerArray createClassifiedPathMarkers(
   const std::vector<nav2_msgs::msg::ClassifiedPose> & classified_path,
-  const std_msgs::msg::Header & header)
+  const std_msgs::msg::Header & header,
+  const std::string & ns)
 {
   visualization_msgs::msg::MarkerArray markers;
 
@@ -118,12 +83,12 @@ inline visualization_msgs::msg::MarkerArray createClassifiedPathMarkers(
   visualization_msgs::msg::Marker del;
   del.action = visualization_msgs::msg::Marker::DELETEALL;
   del.header = header;
-  del.ns = "classified_path";
+  del.ns = ns;
   markers.markers.push_back(del);
 
   visualization_msgs::msg::Marker m;
   m.header = header;
-  m.ns = "classified_path";
+  m.ns = ns;
   m.id = 0;
   m.type = visualization_msgs::msg::Marker::LINE_STRIP;
   m.action = visualization_msgs::msg::Marker::ADD;

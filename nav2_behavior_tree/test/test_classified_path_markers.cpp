@@ -84,34 +84,20 @@ TEST(ClassifiedPathMarkersTest, ColorForClassIsDeterministicAndDistinct)
   }
 }
 
-TEST(ClassifiedPathMarkersTest, RawPathMarkersOneSpherePerPose)
+TEST(ClassifiedPathMarkersTest, ClassifiedPathMarkersUseGivenNamespace)
 {
-  const auto path = makePath({1, 2, 3});
-  const auto markers = createRawPathMarkers(path, makeHeader());
+  const auto markers = createClassifiedPathMarkers(
+    makePath({1, 2, 3}), makeHeader(), "raw_classified_path");
 
-  ASSERT_EQ(markers.markers.size(), path.size() + 1);
-  EXPECT_EQ(markers.markers[0].action, Marker::DELETEALL);
-  for (size_t i = 0; i < path.size(); ++i) {
-    const auto & m = markers.markers[i + 1];
-    EXPECT_EQ(m.header.frame_id, "map");
-    EXPECT_EQ(m.ns, "raw_classified_path");
-    EXPECT_EQ(m.id, static_cast<int>(i));
-    EXPECT_EQ(m.type, Marker::SPHERE);
-    EXPECT_EQ(m.action, Marker::ADD);
-    EXPECT_DOUBLE_EQ(m.scale.x, 0.06);
-    EXPECT_DOUBLE_EQ(m.scale.y, 0.06);
-    EXPECT_DOUBLE_EQ(m.scale.z, 0.06);
-    EXPECT_DOUBLE_EQ(m.pose.position.x, path[i].pose.pose.position.x);
-    const auto expected = colorForClass(path[i].class_type);
-    expectRgb(m.color, expected.r, expected.g, expected.b);
-    EXPECT_FLOAT_EQ(m.color.a, 0.8f);
-  }
+  ASSERT_EQ(markers.markers.size(), 2u);
+  EXPECT_EQ(markers.markers[0].ns, "raw_classified_path");
+  EXPECT_EQ(markers.markers[1].ns, "raw_classified_path");
 }
 
 TEST(ClassifiedPathMarkersTest, ClassifiedPathMarkersOneColoredStrip)
 {
   const auto path = makePath({1, 1, 2, 2, 3});
-  const auto markers = createClassifiedPathMarkers(path, makeHeader());
+  const auto markers = createClassifiedPathMarkers(path, makeHeader(), "classified_path");
 
   ASSERT_EQ(markers.markers.size(), 2u);
   EXPECT_EQ(markers.markers[0].action, Marker::DELETEALL);
