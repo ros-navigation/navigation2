@@ -29,6 +29,7 @@ namespace nav2_behavior_tree
 
 using nav2_util::geometry_utils::euclidean_distance;
 using nav2_util::geometry_utils::first_after_integrated_distance;
+using nav2_util::geometry_utils::min_by;
 
 PathClassControllerSelector::PathClassControllerSelector(
   const std::string & name,
@@ -148,21 +149,15 @@ size_t PathClassControllerSelector::findClosestPoseIdx(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   size_t start_idx) const
 {
-  size_t closest_idx = start_idx;
-  double closest_dist = euclidean_distance(robot_pose, path.poses[start_idx]);
-  double arc_dist = 0.0;
-  for (size_t i = start_idx + 1; i < path.poses.size(); ++i) {
-    arc_dist += euclidean_distance(path.poses[i - 1], path.poses[i]);
-    if (arc_dist > max_robot_pose_search_dist_) {
-      break;
-    }
-    const double dist = euclidean_distance(robot_pose, path.poses[i]);
-    if (dist < closest_dist) {
-      closest_dist = dist;
-      closest_idx = i;
-    }
-  }
-  return closest_idx;
+  const auto search_begin = path.poses.begin() + start_idx;
+  const auto search_end = first_after_integrated_distance(
+    search_begin, path.poses.end(), max_robot_pose_search_dist_);
+  const auto closest = min_by(
+    search_begin, search_end,
+    [&robot_pose](const geometry_msgs::msg::PoseStamped & ps) {
+      return euclidean_distance(robot_pose, ps);
+    });
+  return closest - path.poses.begin();
 }
 
 size_t PathClassControllerSelector::findLookaheadPoseIdx(
