@@ -662,24 +662,25 @@ TEST(DockingServerTests, RejectDynamicParamsWhenLocked)
   {
     std::lock_guard<std::mutex> lock(node->getParamMutex());
 
-    // Server parameter updates are rejected without deadlocking while locked
+    // All dynamic parameter updates (server and plugin) are rejected while locked
     auto res = node->set_parameters_atomically(
       {rclcpp::Parameter("controller_frequency", 25.0)});
     EXPECT_FALSE(res.successful);
     EXPECT_DOUBLE_EQ(node->get_parameter("controller_frequency").as_double(), 50.0);
 
-    // Dotted plugin parameters bypass the server lock
     auto plugin_res = node->set_parameters_atomically(
       {rclcpp::Parameter("controller.k_phi", 2.0)});
-    EXPECT_TRUE(plugin_res.successful);
-    EXPECT_DOUBLE_EQ(node->get_parameter("controller.k_phi").as_double(), 2.0);
+    EXPECT_FALSE(plugin_res.successful);
+    EXPECT_DOUBLE_EQ(node->get_parameter("controller.k_phi").as_double(), 3.0);
   }
 
-  // Server parameter updates succeed once unlocked
+  // Parameter updates succeed once unlocked
   auto res_after = node->set_parameters_atomically(
-    {rclcpp::Parameter("controller_frequency", 25.0)});
+    {rclcpp::Parameter("controller_frequency", 25.0),
+      rclcpp::Parameter("controller.k_phi", 2.0)});
   EXPECT_TRUE(res_after.successful);
   EXPECT_DOUBLE_EQ(node->get_parameter("controller_frequency").as_double(), 25.0);
+  EXPECT_DOUBLE_EQ(node->get_parameter("controller.k_phi").as_double(), 2.0);
 
   // Post-set callback also skips cleanly when lock is held
   TestableParameterHandler handler(node, node->get_logger());

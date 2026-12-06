@@ -13,28 +13,16 @@
 // limitations under the License.
 
 #include <algorithm>
+#include <string>
 #include <limits>
 #include <memory>
-#include <string>
-#include <utility>
 #include <vector>
+#include <utility>
 
 #include "opennav_docking/parameter_handler.hpp"
 
 namespace opennav_docking
 {
-
-namespace
-{
-
-bool hasServerParameter(const std::vector<rclcpp::Parameter> & parameters)
-{
-  return std::any_of(
-    parameters.begin(), parameters.end(),
-    [](const auto & p) {return p.get_name().find('.') == std::string::npos;});
-}
-
-}  // namespace
 
 using nav2::declare_parameter_if_not_declared;
 using rcl_interfaces::msg::ParameterType;
@@ -82,18 +70,14 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-  if (!hasServerParameter(parameters)) {
-    return result;
-  }
-
   std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
   if (!param_lock.owns_lock()) {
     RCLCPP_WARN(
       logger_,
-      "Unable to change docking server parameters while the docking action is running.");
+      "Unable to dynamically change parameters while a docking action is running.");
     result.successful = false;
     result.reason =
-      "Unable to change docking server parameters while the docking action is running.";
+      "Unable to dynamically change parameters while a docking action is running.";
     return result;
   }
 
@@ -128,15 +112,11 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  if (!hasServerParameter(parameters)) {
-    return;
-  }
-
   std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
   if (!param_lock.owns_lock()) {
     RCLCPP_WARN(
       logger_,
-      "Unable to change docking server parameters while the docking action is running.");
+      "Unable to dynamically change parameters while a docking action is running.");
     return;
   }
 
