@@ -389,6 +389,22 @@
       <output_port name="goals" type="nav_msgs::msg::Goals">Goals comparing the route's `nodes`.</output_port>
     </Action>
 
+    <Action ID="PopNextRouteEdge">
+      <input_port name="route" type="nav2_msgs::msg::Route">Route to split into edges.</input_port>
+      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
+      <input_port name="path_density" type="double" default="0.05">Distance between poses of the output path (m).</input_port>
+      <input_port name="node_tolerance" type="double" default="0.1">Distance from the route's first node within which the robot is considered on it (m).</input_port>
+      <output_port name="edge_path" type="nav_msgs::msg::Path">Straight-line path along the next edge.</output_port>
+      <output_port name="edge_heading" type="double">Heading of the next edge (rad).</output_port>
+      <output_port name="route_complete" type="bool">Whether all edges of the route have been output.</output_port>
+    </Action>
+
+    <Action ID="ComputeRelativeHeading">
+      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
+      <input_port name="target_heading" type="double">Heading to turn to (rad).</input_port>
+      <output_port name="spin_dist" type="double">Shortest signed angle from the robot's heading to the target heading (rad).</output_port>
+    </Action>
+
     <Action ID="GetNextFewGoals">
       <input_port name="num_goals" type="int">How many of the goals to take from the input goals.</input_port>
       <input_port name="input_goals" type="nav_msgs::msg::Goals">Input goals list.</input_port>

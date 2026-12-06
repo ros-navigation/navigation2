@@ -75,6 +75,16 @@ plugin_add_test(
   test_extract_route_nodes_as_goals_action.cpp
   nav2_extract_route_nodes_as_goals_action_bt_node)
 
+plugin_add_test(
+  test_pop_next_route_edge_action
+  test_pop_next_route_edge_action.cpp
+  nav2_pop_next_route_edge_action_bt_node)
+
+plugin_add_test(
+  test_compute_relative_heading_action
+  test_compute_relative_heading_action.cpp
+  nav2_compute_relative_heading_action_bt_node)
+
 plugin_add_test(test_remove_in_collision_goals_action
   test_remove_in_collision_goals_action.cpp
   nav2_remove_in_collision_goals_action_bt_node)

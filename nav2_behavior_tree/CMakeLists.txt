@@ -205,6 +205,12 @@ list(APPEND plugin_libs nav2_get_pose_from_path_action_bt_node)
 add_library(nav2_extract_route_nodes_as_goals_action_bt_node SHARED plugins/action/extract_route_nodes_as_goals_action.cpp)
 list(APPEND plugin_libs nav2_extract_route_nodes_as_goals_action_bt_node)
 
+add_library(nav2_pop_next_route_edge_action_bt_node SHARED plugins/action/pop_next_route_edge_action.cpp)
+list(APPEND plugin_libs nav2_pop_next_route_edge_action_bt_node)
+
+add_library(nav2_compute_relative_heading_action_bt_node SHARED plugins/action/compute_relative_heading_action.cpp)
+list(APPEND plugin_libs nav2_compute_relative_heading_action_bt_node)
+
 add_library(nav2_get_next_few_goals_action_bt_node SHARED plugins/action/get_next_few_goals_action.cpp)
 list(APPEND plugin_libs nav2_get_next_few_goals_action_bt_node)
 
