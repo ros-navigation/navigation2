@@ -85,6 +85,11 @@ void PathClassControllerSelector::parseClassControllerMap(const std::string & ma
 
 BT::NodeStatus PathClassControllerSelector::tick()
 {
+  // Fall back to the default controller after a halt
+  if (status() == BT::NodeStatus::IDLE) {
+    selected_controller_.clear();
+  }
+
   nav_msgs::msg::Path path;
   std::vector<uint16_t> pose_classes;
   getInput("path", path);

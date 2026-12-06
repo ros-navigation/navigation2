@@ -182,6 +182,10 @@ TEST_F(PathClassControllerSelectorTestFixture, keeps_selection_when_paths_mismat
   // Path replanned but not yet classified
   setPath(path, makeClasses(10, 0, 0));
   EXPECT_EQ(tickAndGetController(), "ConfinedFollowPath");
+
+  // A halt drops the selection
+  tree_->haltTree();
+  EXPECT_EQ(tickAndGetController(), "Default");
 }
 
 TEST_F(PathClassControllerSelectorTestFixture, selects_class_at_lookahead)
