@@ -20,6 +20,8 @@
 #include <vector>
 #include <mutex>
 
+#include "nav2_costmap_2d/costmap_subscriber.hpp"
+#include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_util/odometry_utils.hpp"
 #include "tf2_ros/buffer.h"
 #include "rclcpp/rclcpp.hpp"
@@ -176,6 +178,10 @@ public:
     blackboard->set<bool>("initial_pose_received", false);  // NOLINT
     blackboard->set<int>("number_recoveries", 0);  // NOLINT
     blackboard->set<std::shared_ptr<nav2_util::OdomSmoother>>("odom_smoother", odom_smoother);  // NOLINT
+    blackboard->set<std::shared_ptr<nav2_costmap_2d::CostmapSubscriber>>(
+      "global_costmap_subscriber", nullptr);
+    blackboard->set<std::shared_ptr<nav2_costmap_2d::FootprintSubscriber>>(
+      "global_footprint_subscriber", nullptr);
 
     return configure(parent_node, odom_smoother) && ok;
   }
