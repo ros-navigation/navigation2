@@ -13,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef OPENNAV_DOCKING__CONTROLLER_HPP_
-#define OPENNAV_DOCKING__CONTROLLER_HPP_
+#ifndef OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_
+#define OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_
 
 #include <memory>
 #include <string>
@@ -161,4 +161,4 @@ protected:
 
 }  // namespace opennav_docking
 
-#endif  // OPENNAV_DOCKING__CONTROLLER_HPP_
+#endif  // OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_

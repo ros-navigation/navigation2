@@ -33,7 +33,7 @@ set(executable_name opennav_docking)
 set(library_name ${executable_name}_core)
 
 add_library(controller SHARED
-  src/controller.cpp
+  src/controller_manager.cpp
 )
 target_include_directories(controller
   PUBLIC

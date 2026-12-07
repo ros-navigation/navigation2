@@ -24,7 +24,7 @@
 #include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/pose.hpp"
-#include "opennav_docking/controller.hpp"
+#include "opennav_docking/controller_manager.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
