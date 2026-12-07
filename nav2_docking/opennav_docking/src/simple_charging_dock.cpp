@@ -130,7 +130,7 @@ void SimpleChargingDock::configure(
 
   // Setup filter
   external_detection_rotation_.setRPY(roll, pitch, yaw);
-  filter_ = std::make_unique<PoseFilter>(filter_coef, external_detection_timeout_);
+  filter_ = std::make_unique<nav2_util::PoseFilter>(filter_coef, external_detection_timeout_);
 
   if (!detector_service_name_.empty()) {
     detector_client_ = node_->create_client<std_srvs::srv::Trigger>(

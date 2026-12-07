@@ -28,7 +28,7 @@
 #include "angles/angles.h"
 #include "opennav_docking/types.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -188,7 +188,7 @@ inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
   const auto transform = tf_manager.getLatestTransform(
     target_frame, pose.header.frame_id, transform_staleness_threshold, &transform_error);
   if (!transform) {
-    throw opennav_docking_core::DockingTFError(
+    throw nav2_core::DockingTFError(
             "Transform error: failed to get a fresh transform from " +
             pose.header.frame_id + " to " + target_frame + ": " + transform_error);
   }
