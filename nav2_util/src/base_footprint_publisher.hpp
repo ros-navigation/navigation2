@@ -25,8 +25,6 @@
 #include "tf2_ros/transform_listener.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "tf2/utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
@@ -75,13 +73,8 @@ public:
         transform.transform.translation.z = 0.0;
 
         // Remove Roll and Pitch
-        tf2::Quaternion q;
-        q.setRPY(0, 0, nav2_util::geometry_utils::getYaw(t.transform.rotation));
-        q.normalize();
-        transform.transform.rotation.x = q.x();
-        transform.transform.rotation.y = q.y();
-        transform.transform.rotation.z = q.z();
-        transform.transform.rotation.w = q.w();
+        transform.transform.rotation = nav2_util::geometry_utils::orientationAroundZAxis(
+          nav2_util::geometry_utils::getYaw(t.transform.rotation));
 
         tf_manager_.sendTransform(transform);
         return;

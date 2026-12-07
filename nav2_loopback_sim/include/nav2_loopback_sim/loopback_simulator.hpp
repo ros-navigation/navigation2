@@ -33,6 +33,7 @@
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "geometry_msgs/msg/quaternion.hpp"
+#include "geometry_msgs/msg/transform.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
@@ -42,9 +43,6 @@
 #include "nav_msgs/srv/get_map.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "tf2/LinearMath/Transform.hpp"
-#include "tf2/LinearMath/Quaternion.hpp"
-#include "tf2/LinearMath/Matrix3x3.hpp"
 
 namespace nav2_loopback_sim
 {
@@ -196,7 +194,7 @@ protected:
   bool has_map_{false};
   nav_msgs::msg::OccupancyGrid map_;
   bool has_base_to_laser_{false};
-  tf2::Transform tf_base_to_laser_;
+  geometry_msgs::msg::Transform tf_base_to_laser_;
   std::mt19937 rng_{std::random_device{}()};
   geometry_msgs::msg::TransformStamped t_map_to_odom_;
   geometry_msgs::msg::TransformStamped t_odom_to_base_link_;

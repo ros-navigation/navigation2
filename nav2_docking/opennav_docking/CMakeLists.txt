@@ -93,6 +93,7 @@ target_link_libraries(pose_filter PUBLIC
   nav2_ros_common::nav2_ros_common
 )
 target_link_libraries(pose_filter PRIVATE
+  nav2_util::nav2_util_core
   rclcpp::rclcpp
   tf2_geometry_msgs::tf2_geometry_msgs
 )

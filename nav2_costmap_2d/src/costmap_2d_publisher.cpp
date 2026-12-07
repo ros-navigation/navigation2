@@ -44,7 +44,7 @@
 #include <utility>
 
 #include "nav2_costmap_2d/cost_values.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_costmap_2d
 {
@@ -280,10 +280,6 @@ Costmap2DPublisher::costmap_service_callback(
 {
   RCLCPP_DEBUG(logger_, "Received costmap service request");
 
-  // TODO(bpwilcox): Grab correct orientation information
-  tf2::Quaternion quaternion;
-  quaternion.setRPY(0.0, 0.0, 0.0);
-
   std::unique_lock<Costmap2D::mutex_t> lock(*(costmap_->getMutex()));
 
   auto size_x = costmap_->getSizeInCellsX();
@@ -303,7 +299,9 @@ Costmap2DPublisher::costmap_service_callback(
   response->map.metadata.origin.position.x = costmap_->getOriginX();
   response->map.metadata.origin.position.y = costmap_->getOriginY();
   response->map.metadata.origin.position.z = 0.0;
-  response->map.metadata.origin.orientation = nav2::toMsg(quaternion);
+  // TODO(bpwilcox): Grab correct orientation information
+  response->map.metadata.origin.orientation =
+    nav2_util::geometry_utils::orientationAroundZAxis(0.0);
   response->map.data.resize(data_length);
   response->map.data.assign(data, data + data_length);
 }

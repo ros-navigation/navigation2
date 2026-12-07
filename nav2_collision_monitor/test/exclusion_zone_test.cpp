@@ -106,8 +106,7 @@ TEST(PolygonUtilsTest, TransformIdentityLeavesPointsUnchanged)
 {
   std::vector<nav2_collision_monitor::Point> in{{1.0, 2.0, 0.0, ""}, {-3.0, 4.0, 0.0, ""}};
   std::vector<nav2_collision_monitor::Point> out;
-  tf2::Transform identity;
-  identity.setIdentity();
+  const nav2_util::geometry_utils::PointTransformer identity{geometry_msgs::msg::Transform()};
   nav2_collision_monitor::transformPolygonPoints(identity, in, out);
   ASSERT_EQ(out.size(), in.size());
   EXPECT_NEAR(out[0].x, 1.0, EPSILON);
@@ -120,10 +119,11 @@ TEST(PolygonUtilsTest, TransformAppliesTranslation)
 {
   std::vector<nav2_collision_monitor::Point> in{{1.0, 1.0, 0.0, ""}};
   std::vector<nav2_collision_monitor::Point> out;
-  tf2::Transform tf;
-  tf.setIdentity();
-  tf.setOrigin(tf2::Vector3(10.0, -5.0, 0.0));
-  nav2_collision_monitor::transformPolygonPoints(tf, in, out);
+  geometry_msgs::msg::Transform translation;
+  translation.translation.x = 10.0;
+  translation.translation.y = -5.0;
+  nav2_collision_monitor::transformPolygonPoints(
+    nav2_util::geometry_utils::PointTransformer(translation), in, out);
   ASSERT_EQ(out.size(), 1u);
   EXPECT_NEAR(out[0].x, 11.0, EPSILON);
   EXPECT_NEAR(out[0].y, -4.0, EPSILON);

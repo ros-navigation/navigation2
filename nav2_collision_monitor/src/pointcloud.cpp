@@ -17,8 +17,8 @@
 #include <functional>
 
 #include "sensor_msgs/point_cloud2_iterator.hpp"
-#include "tf2/transform_datatypes.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
 
@@ -117,10 +117,11 @@ bool PointCloud::getSourceData(
     return false;
   }
 
-  tf2::Transform tf_transform;
-  if (!getTransform(curr_time, data_->header, tf_transform)) {
+  geometry_msgs::msg::Transform transform;
+  if (!getTransform(curr_time, data_->header, transform)) {
     return false;
   }
+  const nav2_util::geometry_utils::PointTransformer to_base(transform);
 
   sensor_msgs::PointCloud2ConstIterator<float> iter_x(*data_, "x");
   sensor_msgs::PointCloud2ConstIterator<float> iter_y(*data_, "y");
@@ -145,10 +146,12 @@ bool PointCloud::getSourceData(
   }
   sensor_msgs::PointCloud2ConstIterator<float> iter_height(*data_, height_field);
 
+  // Compared against squared distances, to avoid a square root per point
+  const double min_range_sq = min_range_ > 0.0 ? min_range_ * min_range_ : 0.0;
+
   // Refill data array with PointCloud points in base frame
   for (; iter_x != iter_x.end(); ++iter_x, ++iter_y, ++iter_z) {
-    // Transform point coordinates from source frame -> to base frame
-    tf2::Vector3 p_v3_s(*iter_x, *iter_y, *iter_z);
+    const double x = *iter_x, y = *iter_y, z = *iter_z;
 
     double data_height = *iter_z;
     if (use_global_height_) {
@@ -157,21 +160,21 @@ bool PointCloud::getSourceData(
     }
 
     // Check range from sensor origin before transformation
-    double range = p_v3_s.length();
-    if (range < min_range_) {
+    if (x * x + y * y + z * z < min_range_sq) {
       continue;
     }
 
-    tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
+    // Transform point coordinates from source frame -> to base frame
+    const auto p = to_base(x, y, z);
 
     // Still need to transfer height from "z" field if not using global height
     if (!use_global_height_) {
-      data_height = p_v3_b.z();
+      data_height = p.z;
     }
 
     // Refill data array
     if (data_height >= min_height_ && data_height <= max_height_) {
-      data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
+      data.push_back({p.x, p.y, p.z, source_name_});
     }
   }
   return true;

@@ -145,5 +145,5 @@ target_link_libraries(test_validation_messages
   std_msgs::std_msgs
 )
 
-nav2_add_gtest(test_transform_utils test_transform_utils.cpp)
-target_link_libraries(test_transform_utils ${PROJECT_NAME})
+nav2_add_gtest(test_do_transform test_do_transform.cpp)
+target_link_libraries(test_do_transform ${PROJECT_NAME})

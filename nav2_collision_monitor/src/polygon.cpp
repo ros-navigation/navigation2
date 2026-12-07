@@ -21,10 +21,8 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/point32.hpp"
-#include "tf2/transform_datatypes.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_collision_monitor/kinematics.hpp"
@@ -273,7 +271,6 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
     std::size_t new_size = polygon_.polygon.points.size();
 
     // Get the transform from PolygonStamped frame to base_frame_id_
-    tf2::Stamped<tf2::Transform> tf_transform;
     std::string transform_error;
     const auto transform = tf_manager_->getLatestTransform(
       base_frame_id_, polygon_.header.frame_id, transform_staleness_threshold_, &transform_error);
@@ -282,17 +279,16 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
         transform_error.c_str());
       return;
     }
-    nav2::fromMsg(*transform, tf_transform);
+    const nav2_util::geometry_utils::PointTransformer to_base(transform->transform);
 
     // Correct main poly_ vertices
     poly_.resize(new_size);
     for (std::size_t i = 0; i < new_size; i++) {
       // Transform point coordinates from PolygonStamped frame -> to base frame
-      tf2::Vector3 p_v3_s(polygon_.polygon.points[i].x, polygon_.polygon.points[i].y, 0.0);
-      tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
+      const auto p = to_base(polygon_.polygon.points[i].x, polygon_.polygon.points[i].y);
 
       // Fill poly_ array
-      poly_[i] = {p_v3_b.x(), p_v3_b.y()};
+      poly_[i] = {p.x, p.y};
     }
   }
 }
@@ -621,7 +617,6 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
   }
 
   // Get the transform from PolygonStamped frame to base_frame_id_
-  tf2::Stamped<tf2::Transform> tf_transform;
   std::string transform_error;
   const auto transform = tf_manager_->getLatestTransform(
     base_frame_id_, msg->header.frame_id, transform_staleness_threshold_, &transform_error);
@@ -630,17 +625,16 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
       transform_error.c_str());
     return;
   }
-  nav2::fromMsg(*transform, tf_transform);
+  const nav2_util::geometry_utils::PointTransformer to_base(transform->transform);
 
   // Set main poly_ vertices first time
   poly_.resize(new_size);
   for (std::size_t i = 0; i < new_size; i++) {
     // Transform point coordinates from PolygonStamped frame -> to base frame
-    tf2::Vector3 p_v3_s(msg->polygon.points[i].x, msg->polygon.points[i].y, 0.0);
-    tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
+    const auto p = to_base(msg->polygon.points[i].x, msg->polygon.points[i].y);
 
     // Fill poly_ array
-    poly_[i] = {p_v3_b.x(), p_v3_b.y()};
+    poly_[i] = {p.x, p.y};
   }
 
   // Store incoming polygon for further (possible) poly_ vertices corrections

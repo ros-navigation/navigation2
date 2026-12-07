@@ -15,6 +15,7 @@
 #ifndef NAV2_BEHAVIOR_TREE__ROS_TOPIC_LOGGER_HPP_
 #define NAV2_BEHAVIOR_TREE__ROS_TOPIC_LOGGER_HPP_
 
+#include <chrono>
 #include <vector>
 #include <memory>
 #include <utility>
@@ -26,10 +27,7 @@
 #include "rclcpp/logging.hpp"
 #include "nav2_msgs/msg/behavior_tree_log.hpp"
 #include "nav2_msgs/msg/behavior_tree_status_change.hpp"
-#include "tf2/time.hpp"
-#include "tf2_ros/buffer_interface.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -76,9 +74,9 @@ public:
   {
     nav2_msgs::msg::BehaviorTreeStatusChange event;
 
-    // BT timestamps are a duration since the epoch. Need to convert to a time_point
-    // before converting to a msg.
-    event.timestamp = nav2::toMsg(tf2::TimePoint(timestamp));
+    // BT timestamps are a duration since the epoch
+    event.timestamp = rclcpp::Time(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(timestamp).count());
     event.node_name = node.name();
     event.uid = node.UID();
     event.previous_status = toStr(prev_status, false);

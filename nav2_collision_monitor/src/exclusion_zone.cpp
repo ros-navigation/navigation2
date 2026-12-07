@@ -21,11 +21,8 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
-#include "tf2/transform_datatypes.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
@@ -226,16 +223,15 @@ void ExclusionZone::apply(const rclcpp::Time & curr_time, std::vector<Point> & d
   // Resolve the zone-frame -> base-frame transform for this cycle. A flaky zone
   // frame is held at its last known world pose until the hold timeout expires,
   // after which we fail safe and keep all points.
-  tf2::Transform tf_zone_to_base;
-  if (!getZoneToBaseTransform(curr_time, tf_zone_to_base)) {
+  geometry_msgs::msg::Transform zone_to_base;
+  if (!getZoneToBaseTransform(curr_time, zone_to_base)) {
     return;
   }
 
   if (is_circle_) {
     // Circle center is the origin of the zone frame, expressed in base frame.
-    const tf2::Vector3 center = tf_zone_to_base.getOrigin();
-    const double cx = center.x();
-    const double cy = center.y();
+    const double cx = zone_to_base.translation.x;
+    const double cy = zone_to_base.translation.y;
     data.erase(
       std::remove_if(
         data.begin(), data.end(),
@@ -251,7 +247,8 @@ void ExclusionZone::apply(const rclcpp::Time & curr_time, std::vector<Point> & d
   } else {
     // Transform the polygon vertices into the base frame once.
     std::vector<Point> poly_base;
-    transformPolygonPoints(tf_zone_to_base, poly_, poly_base);
+    const nav2_util::geometry_utils::PointTransformer to_base(zone_to_base);
+    transformPolygonPoints(to_base, poly_, poly_base);
     data.erase(
       std::remove_if(
         data.begin(), data.end(),
@@ -266,11 +263,11 @@ void ExclusionZone::apply(const rclcpp::Time & curr_time, std::vector<Point> & d
 }
 
 bool ExclusionZone::getZoneToBaseTransform(
-  const rclcpp::Time & curr_time, tf2::Transform & tf_zone_to_base) const
+  const rclcpp::Time & curr_time, geometry_msgs::msg::Transform & zone_to_base) const
 {
   // Zone anchored to the robot base: it rides with the robot, nothing to bridge.
   if (frame_id_ == base_frame_id_) {
-    tf_zone_to_base.setIdentity();
+    zone_to_base = geometry_msgs::msg::Transform();  // identity
     return true;
   }
 
@@ -282,8 +279,7 @@ bool ExclusionZone::getZoneToBaseTransform(
 
   // Look up the zone frame at the latest available time using this zone's
   // transform age limit.
-  tf2::Transform tf_zone_to_global;
-  tf_zone_to_global.setIdentity();
+  geometry_msgs::msg::Transform zone_to_global;  // identity unless the frames differ
   if (frame_id_ != global_frame_id_) {
     std::string tf_error_details;
     const auto zone_to_global_msg = tf_manager_->getLatestTransform(
@@ -295,11 +291,10 @@ bool ExclusionZone::getZoneToBaseTransform(
     }
     // Freeze the pose in the smooth global frame so a held zone remains fixed
     // in the world while the robot continues moving.
-    nav2::fromMsg(zone_to_global_msg->transform, tf_zone_to_global);
+    zone_to_global = zone_to_global_msg->transform;
   }
 
   // Re-project the world pose into the current base frame.
-  tf2::Transform tf_global_to_base;
   std::string tf_error;
   const auto global_to_base = base_shift_correction_ ?
     tf_manager_->getStampedTransform(
@@ -315,8 +310,7 @@ bool ExclusionZone::getZoneToBaseTransform(
     return false;
   }
 
-  nav2::fromMsg(global_to_base->transform, tf_global_to_base);
-  tf_zone_to_base = tf_global_to_base * tf_zone_to_global;
+  zone_to_base = nav2_util::geometry_utils::compose(global_to_base->transform, zone_to_global);
   return true;
 }
 
@@ -356,14 +350,15 @@ void ExclusionZone::publish() const
   // publish the polygon in the smooth base frame. Publishing in the raw zone
   // frame_id_ is unreliable during a dropout (it rides with the robot while
   // frozen); failing here also mirrors the mask going inactive.
-  tf2::Transform tf_zone_to_base;
-  if (!getZoneToBaseTransform(node_clock_->now(), tf_zone_to_base)) {
+  geometry_msgs::msg::Transform zone_to_base;
+  if (!getZoneToBaseTransform(node_clock_->now(), zone_to_base)) {
     return;
   }
 
   const std::vector<Point> & vertices = is_circle_ ? circleToPolygon(radius_) : poly_;
   std::vector<Point> vertices_base;
-  transformPolygonPoints(tf_zone_to_base, vertices, vertices_base);
+  const nav2_util::geometry_utils::PointTransformer to_base(zone_to_base);
+  transformPolygonPoints(to_base, vertices, vertices_base);
 
   auto msg = std::make_unique<geometry_msgs::msg::PolygonStamped>();
   msg->header.frame_id = base_frame_id_;

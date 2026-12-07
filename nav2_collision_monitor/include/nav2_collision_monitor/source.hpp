@@ -25,6 +25,7 @@
 #include "rclcpp/parameter.hpp"
 #include "rclcpp/time.hpp"
 
+#include "geometry_msgs/msg/transform.hpp"
 #include "tf2/time.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
@@ -195,13 +196,13 @@ protected:
    * estimation frames.
    * @param curr_time Current node time
    * @param data_header Current header  which contains the frame_id and the stamp
-   * @param tf_transform Output source->base_frame_id_ transform
+   * @param transform_out Output source->base_frame_id_ transform
    * @return True if got correct transform, otherwise false
    */
   bool getTransform(
     const rclcpp::Time & curr_time,
     const std_msgs::msg::Header & data_header,
-    tf2::Transform & tf_transform) const;
+    geometry_msgs::msg::Transform & transform_out) const;
 
   // ----- Variables -----
 

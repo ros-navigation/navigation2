@@ -14,8 +14,7 @@
 
 #include "opennav_docking/pose_filter.hpp"
 #include "rclcpp/time.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace opennav_docking
 {
@@ -49,11 +48,8 @@ PoseFilter::update(const geometry_msgs::msg::PoseStamped & measurement)
     filter(pose_.pose.position.z, measurement.pose.position.z);
 
     // Filter orientation
-    tf2::Quaternion f_quat, m_quat;
-    nav2::fromMsg(measurement.pose.orientation, m_quat);
-    nav2::fromMsg(pose_.pose.orientation, f_quat);
-    f_quat = f_quat.slerp(m_quat, coef_);
-    pose_.pose.orientation = nav2::toMsg(f_quat);
+    pose_.pose.orientation = nav2_util::geometry_utils::slerp(
+      pose_.pose.orientation, measurement.pose.orientation, coef_);
   }
 
   return pose_;

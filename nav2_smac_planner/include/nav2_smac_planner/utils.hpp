@@ -32,7 +32,6 @@
 #include "rclcpp/logger.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/time.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_smac_planner
@@ -65,9 +64,7 @@ inline geometry_msgs::msg::Quaternion getWorldOrientation(
   const float & theta)
 {
   // theta is in radians already
-  tf2::Quaternion q;
-  q.setRPY(0.0, 0.0, theta);
-  return nav2::toMsg(q);
+  return nav2_util::geometry_utils::orientationAroundZAxis(theta);
 }
 
 /**

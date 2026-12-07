@@ -22,6 +22,9 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/quaternion.hpp"
+#include "geometry_msgs/msg/transform.hpp"
+#include "tf2/LinearMath/Quaternion.hpp"
+#include "tf2/LinearMath/Transform.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
@@ -72,6 +75,154 @@ inline geometry_msgs::msg::Quaternion orientationAroundZAxis(double angle)
   q.z = std::sin(angle * 0.5);
   q.w = std::cos(angle * 0.5);
   return q;
+}
+
+/**
+ * @brief Get a geometry_msgs Quaternion from roll, pitch and yaw
+ * @param roll Rotation about the fixed x axis in radians, applied first
+ * @param pitch Rotation about the fixed y axis in radians, applied second
+ * @param yaw Rotation about the fixed z axis in radians, applied last
+ * @return Orientation
+ */
+inline geometry_msgs::msg::Quaternion orientationFromRPY(double roll, double pitch, double yaw)
+{
+  tf2::Quaternion q;
+  q.setRPY(roll, pitch, yaw);
+  return tf2::toMsg(q);
+}
+
+/**
+ * @brief Get the smallest rotation angle between two orientations
+ * @param a First orientation
+ * @param b Second orientation
+ * @return Angle in radians, from 0 to pi
+ */
+inline double angleBetween(
+  const geometry_msgs::msg::Quaternion & a,
+  const geometry_msgs::msg::Quaternion & b)
+{
+  tf2::Quaternion qa, qb;
+  tf2::fromMsg(a, qa);
+  tf2::fromMsg(b, qb);
+  return qa.angleShortestPath(qb);
+}
+
+/**
+ * @brief Combine two orientations into one
+ * @param outer Orientation applied second
+ * @param inner Orientation applied first, in the frame rotated by outer
+ * @return Normalized product of outer and inner
+ */
+inline geometry_msgs::msg::Quaternion composeOrientations(
+  const geometry_msgs::msg::Quaternion & outer,
+  const geometry_msgs::msg::Quaternion & inner)
+{
+  tf2::Quaternion q_outer, q_inner;
+  tf2::fromMsg(outer, q_outer);
+  tf2::fromMsg(inner, q_inner);
+  return tf2::toMsg((q_outer * q_inner).normalized());
+}
+
+/**
+ * @brief Spherical linear interpolation between two orientations
+ * @param a Orientation at a ratio of 0
+ * @param b Orientation at a ratio of 1
+ * @param ratio How far to go from a toward b
+ * @return Interpolated orientation
+ */
+inline geometry_msgs::msg::Quaternion slerp(
+  const geometry_msgs::msg::Quaternion & a,
+  const geometry_msgs::msg::Quaternion & b,
+  double ratio)
+{
+  tf2::Quaternion qa, qb;
+  tf2::fromMsg(a, qa);
+  tf2::fromMsg(b, qb);
+  return tf2::toMsg(qa.slerp(qb, ratio));
+}
+
+/**
+ * @brief Apply one transform to many points
+ *
+ * The transform is converted once, at construction, so this is suited to loops.
+ */
+class PointTransformer
+{
+public:
+  /**
+   * @brief Constructor
+   * @param transform Transform to apply to each point
+   */
+  explicit PointTransformer(const geometry_msgs::msg::Transform & transform)
+  {
+    tf2::fromMsg(transform, transform_);
+  }
+
+  /**
+   * @brief Transform a point
+   * @param x X coordinate of the point
+   * @param y Y coordinate of the point
+   * @param z Z coordinate of the point
+   * @return Transformed point
+   */
+  geometry_msgs::msg::Point operator()(double x, double y, double z = 0.0) const
+  {
+    const tf2::Vector3 out = transform_ * tf2::Vector3(x, y, z);
+    geometry_msgs::msg::Point point;
+    point.x = out.x();
+    point.y = out.y();
+    point.z = out.z();
+    return point;
+  }
+
+private:
+  tf2::Transform transform_;
+};
+
+/**
+ * @brief Get the transform that places a frame at a pose
+ * @param pose Pose of the frame
+ * @return Transform with the pose's position and orientation
+ */
+inline geometry_msgs::msg::Transform poseToTransform(const geometry_msgs::msg::Pose & pose)
+{
+  geometry_msgs::msg::Transform transform;
+  transform.translation.x = pose.position.x;
+  transform.translation.y = pose.position.y;
+  transform.translation.z = pose.position.z;
+  transform.rotation = pose.orientation;
+  return transform;
+}
+
+/**
+ * @brief Get the pose of a frame placed by a transform
+ * @param transform Transform to the frame
+ * @return Pose with the transform's translation and rotation
+ */
+inline geometry_msgs::msg::Pose transformToPose(const geometry_msgs::msg::Transform & transform)
+{
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = transform.translation.x;
+  pose.position.y = transform.translation.y;
+  pose.position.z = transform.translation.z;
+  pose.orientation = transform.rotation;
+  return pose;
+}
+
+/**
+ * @brief Combine two transforms into one
+ * @param outer Transform applied second
+ * @param inner Transform applied first
+ * @return Transform equivalent to applying inner, then outer
+ */
+inline geometry_msgs::msg::Transform compose(
+  const geometry_msgs::msg::Transform & outer,
+  const geometry_msgs::msg::Transform & inner)
+{
+  tf2::Transform tf_outer, tf_inner;
+  tf2::fromMsg(outer, tf_outer);
+  tf2::fromMsg(inner, tf_inner);
+  return tf2::toMsg(tf_outer * tf_inner);
 }
 
 /**

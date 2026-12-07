@@ -24,7 +24,6 @@
 #include "nav2_util/geometry_utils.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/logging.hpp"
-#include "tf2/LinearMath/Quaternion.hpp"
 
 #include "nav2_behavior_tree/plugins/action/truncate_path_local_action.hpp"
 
@@ -151,18 +150,14 @@ TruncatePathLocal::poseDistance(
   double dy = pose1.pose.position.y - pose2.pose.position.y;
   // taking angular distance into account in addition to spatial distance
   // (to improve picking a correct pose near cusps and loops)
-  tf2::Quaternion q1;
-  nav2::fromMsg(pose1.pose.orientation, q1);
-  tf2::Quaternion q2;
-  nav2::fromMsg(pose2.pose.orientation, q2);
-  double da = angular_distance_weight * std::abs(q1.angleShortestPath(q2));
+  double da = angular_distance_weight *
+    nav2_util::geometry_utils::angleBetween(pose1.pose.orientation, pose2.pose.orientation);
   return std::sqrt(dx * dx + dy * dy + da * da);
 }
 
 }  // namespace nav2_behavior_tree
 
 #include "behaviortree_cpp/bt_factory.h"
-#include "nav2_ros_common/transform_utils.hpp"
 BT_REGISTER_NODES(factory) {
   factory.registerNodeType<nav2_behavior_tree::TruncatePathLocal>(
     "TruncatePathLocal");

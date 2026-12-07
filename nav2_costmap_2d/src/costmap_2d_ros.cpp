@@ -52,7 +52,6 @@
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/rate.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
@@ -611,7 +610,7 @@ Costmap2DROS::mapUpdateLoop(double frequency)
 
 #if 0
     // TODO(bpwilcox): find ROS2 equivalent or port for r.cycletime()
-    if (r.period() > nav2::durationFromSec(1 / frequency)) {
+    if (r.period() > rclcpp::Duration::from_seconds(1 / frequency)) {
       RCLCPP_WARN(
         get_logger(),
         "Costmap2DROS: Map update loop missed its desired rate of %.4fHz... "

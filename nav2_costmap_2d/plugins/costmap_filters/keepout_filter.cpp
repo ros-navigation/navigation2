@@ -41,10 +41,6 @@
 #include <memory>
 #include <algorithm>
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
-#include "tf2/convert.hpp"
-#include "tf2/utils.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/geometry_utils.hpp"
@@ -278,8 +274,7 @@ void KeepoutFilter::process(
     return;
   }
 
-  tf2::Transform tf2_transform;
-  tf2_transform.setIdentity();  // initialize by identical transform
+  geometry_msgs::msg::Transform transform;  // identity unless the frames differ
   int mg_min_x, mg_min_y;  // master_grid indexes of bottom-left window corner
   int mg_max_x, mg_max_y;  // master_grid indexes of top-right window corner
 
@@ -298,7 +293,7 @@ void KeepoutFilter::process(
       return;
     }
 
-    nav2::fromMsg(mask_transform->transform, tf2_transform);
+    transform = mask_transform->transform;
 
     mg_min_x = min_i;
     mg_min_y = min_j;
@@ -372,6 +367,8 @@ void KeepoutFilter::process(
   unsigned int mx, my;  // filter_mask_ coordinates
   unsigned char data, old_data;  // master_grid element data
 
+  const nav2_util::geometry_utils::PointTransformer to_mask(transform);
+
   // Main master_grid updating loop
   // Iterate in costmap window by master_grid indexes
   unsigned char * master_array = master_grid.getCharMap();
@@ -384,10 +381,9 @@ void KeepoutFilter::process(
       master_grid.mapToWorld(i, j, gl_wx, gl_wy);
       if (mask_frame != global_frame_) {
         // Transform (i, j) point from global_frame_ to mask_frame
-        tf2::Vector3 point(gl_wx, gl_wy, 0);
-        point = tf2_transform * point;
-        msk_wx = point.x();
-        msk_wy = point.y();
+        const auto point = to_mask(gl_wx, gl_wy);
+        msk_wx = point.x;
+        msk_wy = point.y;
       } else {
         // In this case master_grid and filter-mask are in the same frame
         msk_wx = gl_wx;

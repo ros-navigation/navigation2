@@ -17,7 +17,6 @@
 
 #include "nav2_ros_common/tf_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "opennav_docking/simple_charging_dock.hpp"
 #include "opennav_docking/utils.hpp"
@@ -131,7 +130,8 @@ void SimpleChargingDock::configure(
   }
 
   // Setup filter
-  external_detection_rotation_.setRPY(roll, pitch, yaw);
+  external_detection_rotation_ =
+    nav2_util::geometry_utils::orientationFromRPY(roll, pitch, yaw);
   filter_ = std::make_unique<PoseFilter>(filter_coef, external_detection_timeout_);
 
   if (!detector_service_name_.empty()) {
@@ -185,9 +185,8 @@ geometry_msgs::msg::PoseStamped SimpleChargingDock::getStagingPose(
   staging_pose.pose = pose;
   staging_pose.pose.position.x += cos(yaw) * staging_x_offset_;
   staging_pose.pose.position.y += sin(yaw) * staging_x_offset_;
-  tf2::Quaternion orientation;
-  orientation.setRPY(0.0, 0.0, yaw + staging_yaw_offset_);
-  staging_pose.pose.orientation = nav2::toMsg(orientation);
+  staging_pose.pose.orientation =
+    nav2_util::geometry_utils::orientationAroundZAxis(yaw + staging_yaw_offset_);
 
   // Publish staging pose for debugging purposes
   staging_pose_pub_->publish(std::make_unique<geometry_msgs::msg::PoseStamped>(staging_pose));
@@ -246,16 +245,10 @@ bool SimpleChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, 
   filtered_dock_pose_pub_->publish(std::make_unique<geometry_msgs::msg::PoseStamped>(detected));
 
   // Rotate the just the orientation, then remove roll/pitch
-  geometry_msgs::msg::PoseStamped just_orientation;
-  just_orientation.pose.orientation = nav2::toMsg(external_detection_rotation_);
-  geometry_msgs::msg::TransformStamped transform;
-  transform.transform.rotation = detected.pose.orientation;
-  nav2::TransformManager::doTransform(just_orientation, just_orientation, transform);
-
-  tf2::Quaternion orientation;
-  orientation.setRPY(0.0, 0.0,
-    nav2_util::geometry_utils::getYaw(just_orientation.pose.orientation));
-  dock_pose_.pose.orientation = nav2::toMsg(orientation);
+  const auto rotated = nav2_util::geometry_utils::composeOrientations(
+    detected.pose.orientation, external_detection_rotation_);
+  dock_pose_.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
+    nav2_util::geometry_utils::getYaw(rotated));
 
   // Construct dock_pose_ by applying translation/rotation
   dock_pose_.header = detected.header;

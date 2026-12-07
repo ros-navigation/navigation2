@@ -14,7 +14,6 @@
 
 #include "gtest/gtest.h"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_ros_common/transform_utils.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 
 // A quarter turn about z, then a translation of (1, 2, 3)
@@ -47,7 +46,7 @@ void expectYaw90(const geometry_msgs::msg::Quaternion & q)
   EXPECT_NEAR(q.w, std::sqrt(0.5), 1e-6);
 }
 
-TEST(TransformUtils, PointAndPose)
+TEST(DoTransform, PointAndPose)
 {
   const auto transform = makeTransform();
 
@@ -64,7 +63,7 @@ TEST(TransformUtils, PointAndPose)
   expectYaw90(pose_out.orientation);
 }
 
-TEST(TransformUtils, StampedTypesTakeTransformHeader)
+TEST(DoTransform, StampedTypesTakeTransformHeader)
 {
   const auto transform = makeTransform();
 
@@ -99,7 +98,7 @@ TEST(TransformUtils, StampedTypesTakeTransformHeader)
   EXPECT_EQ(polygon_out.header, transform.header);
 }
 
-TEST(TransformUtils, PointCloud)
+TEST(DoTransform, PointCloud)
 {
   const auto transform = makeTransform();
 
@@ -116,46 +115,4 @@ TEST(TransformUtils, PointCloud)
   EXPECT_NEAR(*sensor_msgs::PointCloud2Iterator<float>(cloud_out, "y"), 3.0f, 1e-6);
   EXPECT_NEAR(*sensor_msgs::PointCloud2Iterator<float>(cloud_out, "z"), 3.0f, 1e-6);
   EXPECT_EQ(cloud_out.header, transform.header);
-}
-
-TEST(TransformUtils, MessageConversionsRoundTrip)
-{
-  const auto transform = makeTransform();
-
-  tf2::Stamped<tf2::Transform> stamped;
-  nav2::fromMsg(transform, stamped);
-  EXPECT_EQ(stamped.frame_id_, transform.header.frame_id);
-
-  tf2::Transform tf_transform;
-  nav2::fromMsg(transform.transform, tf_transform);
-  const auto msg = nav2::toMsg(tf_transform);
-  EXPECT_NEAR(msg.translation.x, 1.0, 1e-9);
-  expectYaw90(msg.rotation);
-
-  geometry_msgs::msg::Pose pose;
-  nav2::toMsg(tf_transform, pose);
-  expectPoint(pose.position, 1.0, 2.0, 3.0);
-
-  tf2::Quaternion quaternion;
-  nav2::fromMsg(transform.transform.rotation, quaternion);
-  expectYaw90(nav2::toMsg(quaternion));
-
-  EXPECT_EQ(nav2::toMsg(nav2::fromMsg(transform.header.stamp)), transform.header.stamp);
-}
-
-TEST(TransformUtils, Tf2Helpers)
-{
-  const auto transform = makeTransform();
-
-  tf2::Quaternion quaternion;
-  nav2::fromMsg(transform.transform.rotation, quaternion);
-  EXPECT_EQ(nav2::getIdentityTransform(), tf2::Transform::getIdentity());
-  EXPECT_EQ(nav2::durationFromSec(1.5), std::chrono::milliseconds(1500));
-
-  geometry_msgs::msg::Pose pose;
-  pose.position.x = 4.0;
-  pose.orientation.w = 1.0;
-  tf2::Transform tf_pose;
-  nav2::fromMsg(pose, tf_pose);
-  EXPECT_NEAR(tf_pose.getOrigin().x(), 4.0, 1e-9);
 }
