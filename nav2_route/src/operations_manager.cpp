@@ -148,10 +148,6 @@ void OperationsManager::processApproachOperations(
   if (route_operations.empty()) {return;}
   ApproachTrackingState & state = approach_state_;
 
-  const auto contains = [](const std::vector<unsigned int> & ids, const unsigned int id) {
-      return std::find(ids.begin(), ids.end(), id) != ids.end();
-    };
-
   // Re-arm a newly achieved node. The last achieved node is kept across routes,
   // as a new route may start at it
   if (node && node != state.last_node) {
@@ -172,6 +168,10 @@ void OperationsManager::processApproachOperations(
     new_route ? route_operations.size() : 0);
   std::vector<std::vector<unsigned int>> & approached =
     new_route ? new_route_approached : state.approached_ids;
+
+  const auto contains = [](const std::vector<unsigned int> & ids, const unsigned int id) {
+      return std::find(ids.begin(), ids.end(), id) != ids.end();
+    };
 
   // Triggers each approach operation once per approach to a node ahead on the route
   const auto approach = [&](const NodePtr ahead, const EdgePtr edge, const float route_dist) {
@@ -197,7 +197,9 @@ void OperationsManager::processApproachOperations(
       pose, edge_entered->start->coords, next_node->coords);
     route_dist = hypotf(next_node->coords.x - closest.x, next_node->coords.y - closest.y);
   }
-  if (edge_entered || next_node != state.last_node) {
+  // A reroute can start at the node just achieved, which must not trigger again
+  const bool already_achieved = !edge_entered && next_node == state.last_node;
+  if (!already_achieved) {
     approach(next_node, edge_entered, route_dist);
   }
 
