@@ -1,6 +1,6 @@
 {
 	"version": 1.0,
-	"date_generated": "2026-01-23",
+	"date_generated": "2026-12-04",
 	"lattice_metadata": {
 		"motion_model": "omni",
 		"turning_radius": 1.0,
@@ -325,9 +325,9 @@
 			"end_angle_index": 0,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 0.9,
+			"trajectory_length": 0.3,
 			"arc_length": 0.0,
-			"straight_length": 0.9,
+			"straight_length": 0.3,
 			"poses": [
 				[
 					0.0,
@@ -766,9 +766,9 @@
 			"end_angle_index": 1,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					0.02143,
@@ -1085,9 +1085,9 @@
 			"end_angle_index": 2,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.27279,
+			"trajectory_length": 0.42426,
 			"arc_length": 0.0,
-			"straight_length": 1.27279,
+			"straight_length": 0.42426,
 			"poses": [
 				[
 					0.0375,
@@ -1404,9 +1404,9 @@
 			"end_angle_index": 3,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					0.04286,
@@ -1845,9 +1845,9 @@
 			"end_angle_index": 4,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 0.9,
+			"trajectory_length": 0.3,
 			"arc_length": 0.0,
-			"straight_length": 0.9,
+			"straight_length": 0.3,
 			"poses": [
 				[
 					0.05,
@@ -2286,9 +2286,9 @@
 			"end_angle_index": 5,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					0.04286,
@@ -2605,9 +2605,9 @@
 			"end_angle_index": 6,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.27279,
+			"trajectory_length": 0.42426,
 			"arc_length": 0.0,
-			"straight_length": 1.27279,
+			"straight_length": 0.42426,
 			"poses": [
 				[
 					0.0375,
@@ -2924,9 +2924,9 @@
 			"end_angle_index": 7,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					0.02143,
@@ -3571,9 +3571,9 @@
 			"end_angle_index": 8,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 0.9,
+			"trajectory_length": 0.3,
 			"arc_length": 0.0,
-			"straight_length": 0.9,
+			"straight_length": 0.3,
 			"poses": [
 				[
 					0.0,
@@ -3707,9 +3707,9 @@
 			"end_angle_index": 9,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					-0.02143,
@@ -4125,9 +4125,9 @@
 			"end_angle_index": 10,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.27279,
+			"trajectory_length": 0.42426,
 			"arc_length": 0.0,
-			"straight_length": 1.27279,
+			"straight_length": 0.42426,
 			"poses": [
 				[
 					-0.0375,
@@ -4444,9 +4444,9 @@
 			"end_angle_index": 11,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					-0.04286,
@@ -4885,9 +4885,9 @@
 			"end_angle_index": 12,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 0.9,
+			"trajectory_length": 0.3,
 			"arc_length": 0.0,
-			"straight_length": 0.9,
+			"straight_length": 0.3,
 			"poses": [
 				[
 					-0.05,
@@ -5326,9 +5326,9 @@
 			"end_angle_index": 13,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					-0.04286,
@@ -5645,9 +5645,9 @@
 			"end_angle_index": 14,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.27279,
+			"trajectory_length": 0.42426,
 			"arc_length": 0.0,
-			"straight_length": 1.27279,
+			"straight_length": 0.42426,
 			"poses": [
 				[
 					-0.0375,
@@ -5964,9 +5964,9 @@
 			"end_angle_index": 15,
 			"left_turn": true,
 			"trajectory_radius": 0.0,
-			"trajectory_length": 1.00623,
+			"trajectory_length": 0.33541,
 			"arc_length": 0.0,
-			"straight_length": 1.00623,
+			"straight_length": 0.33541,
 			"poses": [
 				[
 					-0.02143,
