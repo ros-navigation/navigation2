@@ -19,46 +19,29 @@
 #include <stdexcept>
 
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/path_utils.hpp"
 
 namespace mppi::critics
 {
-
-namespace
-{
-
-nav2_util::PathSearchResult searchNear(
-  const nav_msgs::msg::Path & path, const geometry_msgs::msg::Pose & pose,
-  size_t segment, double margin, double step)
-{
-  using nav2_util::geometry_utils::euclidean_distance;
-  size_t start = segment;
-  double behind = 0.0;
-  while (start > 0 && behind < margin) {
-    behind += euclidean_distance(path.poses[start - 1], path.poses[start]);
-    --start;
-  }
-  const double segment_length = segment + 1 < path.poses.size() ?
-    euclidean_distance(path.poses[segment], path.poses[segment + 1]) : 0.0;
-  return nav2_util::distance_from_path(
-    path, pose, start, behind + segment_length + step + margin);
-}
-
-}  // namespace
 
 void RouteDeviationCritic::initialize()
 {
   auto getParam = parameters_handler_->getParamGetter(name_);
   getParam(filter_dist_, "filter_dist", 0.3f);
   getParam(max_route_deviation_, "max_route_deviation", 1.0f);
-  getParam(route_start_window_, "route_start_window", 1.0f);
-  getParam(projection_margin_, "projection_margin", 0.3f);
   getParam(rejection_cost_, "rejection_cost", 1000.0f);
   getParam(power_, "cost_power", 1);
   getParam(weight_, "cost_weight", 5.0f);
+  getParam(trajectory_point_step_, "trajectory_point_step", 4);
+  getParam(grid_resolution_, "grid_resolution", 0.05f);
   if (filter_dist_ <= 0.0f || max_route_deviation_ <= filter_dist_) {
     throw std::runtime_error{
             "RouteDeviationCritic: requires 0 < filter_dist < max_route_deviation"};
+  }
+  if (trajectory_point_step_ < 1) {
+    throw std::runtime_error{"RouteDeviationCritic: trajectory_point_step must be at least 1"};
+  }
+  if (grid_resolution_ <= 0.0f) {
+    throw std::runtime_error{"RouteDeviationCritic: grid_resolution must be above 0"};
   }
 
   RCLCPP_INFO(
@@ -71,50 +54,98 @@ void RouteDeviationCritic::score(CriticData & data)
     return;
   }
 
-  path_.poses.resize(data.path.x.size());
-  for (Eigen::Index i = 0; i < data.path.x.size(); ++i) {
+  // Copy the path into a Path message for the nav2_util geometry functions.
+  const int path_size = data.path.x.size();
+  path_.poses.resize(path_size);
+  for (int i = 0; i < path_size; i++) {
     path_.poses[i].pose.position.x = data.path.x(i);
     path_.poses[i].pose.position.y = data.path.y(i);
   }
 
-  const auto & robot = data.state.pose.pose;
-  const size_t robot_segment = nav2_util::distance_from_path(
-    path_, robot, 0, route_start_window_).closest_segment_index;
+  // Make a grid covering the path plus max_route_deviation on every side.
+  const float resolution = grid_resolution_;
+  float min_x = data.path.x.minCoeff();
+  float max_x = data.path.x.maxCoeff();
+  float min_y = data.path.y.minCoeff();
+  float max_y = data.path.y.maxCoeff();
+  const float margin = max_route_deviation_ + 2.0f * resolution;
+  const float origin_x = min_x - margin;
+  const float origin_y = min_y - margin;
+  const int width = std::ceil((max_x + margin - origin_x) / resolution);
+  const int height = std::ceil((max_y + margin - origin_y) / resolution);
 
+  // Each grid cell stores the distance from its centre to the closest path segment.
+  distance_grid_.resize(width * height);
+  geometry_msgs::msg::Point cell_center;
+  for (int row = 0; row < height; row++) {
+    cell_center.y = origin_y + (row + 0.5f) * resolution;
+    for (int col = 0; col < width; col++) {
+      cell_center.x = origin_x + (col + 0.5f) * resolution;
+      double closest = nav2_util::geometry_utils::euclidean_distance(
+        cell_center, path_.poses[0].pose.position);
+      for (int s = 0; s + 1 < path_size; s++) {
+        double d = nav2_util::geometry_utils::distance_to_path_segment(
+          cell_center, path_.poses[s].pose, path_.poses[s + 1].pose);
+        if (d < closest) {
+          closest = d;
+        }
+      }
+      distance_grid_[row * width + col] = closest;
+    }
+  }
+
+  // Check every trajectory_point_step-th pose, counting back from the tip so it is always checked.
   const auto & traj_x = data.trajectories.x;
   const auto & traj_y = data.trajectories.y;
-  geometry_msgs::msg::Pose previous, pose;
-  for (Eigen::Index i = 0; i < traj_x.rows(); ++i) {
-    size_t segment = robot_segment;
-    previous = robot;
-    float total = 0.0f;
-    bool inside = true;
-    for (Eigen::Index t = 0; t < traj_x.cols() && inside; ++t) {
-      pose.position.x = traj_x(i, t);
-      pose.position.y = traj_y(i, t);
-      const double step = nav2_util::geometry_utils::euclidean_distance(previous, pose);
-      const auto result = searchNear(path_, pose, segment, projection_margin_, step);
-      const float distance = static_cast<float>(std::abs(result.distance));
-      inside = distance <= max_route_deviation_;
-      segment = result.closest_segment_index;
-      previous = pose;
-      total += cost(distance);
-    }
-    if (!inside) {
-      data.costs(i) += rejection_cost_;
-      continue;
-    }
-    data.costs(i) += std::pow(weight_ * total / static_cast<float>(traj_x.cols()), power_);
-  }
-}
+  for (int i = 0; i < traj_x.rows(); i++) {
+    float total_cost = 0.0f;
+    int checked_poses = 0;
+    bool left_the_band = false;
 
-float RouteDeviationCritic::cost(float distance) const
-{
-  if (distance <= filter_dist_) {
-    const float ratio = distance / filter_dist_;
-    return ratio * ratio;
+    for (int t = traj_x.cols() - 1; t >= 0; t -= trajectory_point_step_) {
+      // Position of the pose in grid cells, measured from the first cell centre.
+      float grid_x = (traj_x(i, t) - origin_x) / resolution - 0.5f;
+      float grid_y = (traj_y(i, t) - origin_y) / resolution - 0.5f;
+      int col = std::floor(grid_x);
+      int row = std::floor(grid_y);
+      if (col < 0 || row < 0 || col + 1 >= width || row + 1 >= height) {
+        left_the_band = true;
+        break;
+      }
+
+      // Blend the four surrounding cells for a smooth distance.
+      float fx = grid_x - col;
+      float fy = grid_y - row;
+      float bottom_left = distance_grid_[row * width + col];
+      float bottom_right = distance_grid_[row * width + col + 1];
+      float top_left = distance_grid_[(row + 1) * width + col];
+      float top_right = distance_grid_[(row + 1) * width + col + 1];
+      float bottom = bottom_left + fx * (bottom_right - bottom_left);
+      float top = top_left + fx * (top_right - top_left);
+      float distance = bottom + fy * (top - bottom);
+
+      if (distance > max_route_deviation_) {
+        left_the_band = true;
+        break;
+      }
+
+      // Quadratic inside the inner band, then a barrier rising towards the outer band.
+      if (distance <= filter_dist_) {
+        float ratio = distance / filter_dist_;
+        total_cost += ratio * ratio;
+      } else {
+        float room_left = std::max(1e-3f, max_route_deviation_ - distance);
+        total_cost += 1.0f + (distance - filter_dist_) / room_left;
+      }
+      checked_poses++;
+    }
+
+    if (left_the_band) {
+      data.costs(i) += rejection_cost_;
+    } else {
+      data.costs(i) += std::pow(weight_ * total_cost / checked_poses, power_);
+    }
   }
-  return 1.0f + (distance - filter_dist_) / std::max(1e-3f, max_route_deviation_ - distance);
 }
 
 }  // namespace mppi::critics

@@ -15,6 +15,8 @@
 #ifndef NAV2_MPPI_CONTROLLER__CRITICS__ROUTE_DEVIATION_CRITIC_HPP_
 #define NAV2_MPPI_CONTROLLER__CRITICS__ROUTE_DEVIATION_CRITIC_HPP_
 
+#include <vector>
+
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_mppi_controller/critic_function.hpp"
 
@@ -25,10 +27,11 @@ namespace mppi::critics
  * @class mppi::critics::RouteDeviationCritic
  * @brief Critic objective function for bounding the cross track error from the path
  *
- * Each pose is projected onto the path near the previous pose's projection, so a looping path
- * cannot pull a pose onto a later lap. Inside filter_dist the cost is (distance / filter_dist)^2,
- * beyond it a barrier rises towards max_route_deviation. A trajectory scores
- * (cost_weight * mean cost)^cost_power, or rejection_cost once any pose is beyond max_route_deviation.
+ * Each cycle builds a grid around the path holding every cell's distance to the path, so a
+ * trajectory pose is scored by one lookup, checking every trajectory_point_step-th pose.
+ * Inside filter_dist the cost is (distance / filter_dist)^2, beyond it a barrier rises towards
+ * max_route_deviation. A trajectory scores (cost_weight * mean cost)^cost_power, or
+ * rejection_cost once any checked pose is beyond max_route_deviation.
  */
 class RouteDeviationCritic : public CriticFunction
 {
@@ -46,17 +49,16 @@ public:
   void score(CriticData & data) override;
 
 protected:
-  float cost(float distance) const;
-
   float filter_dist_{0.3f};
   float max_route_deviation_{1.0f};
-  float route_start_window_{1.0f};
-  float projection_margin_{0.3f};
   float rejection_cost_{1000.0f};
   unsigned int power_{1};
   float weight_{5.0f};
+  int trajectory_point_step_{4};
+  float grid_resolution_{0.05f};
 
   nav_msgs::msg::Path path_;
+  std::vector<float> distance_grid_;
 };
 
 }  // namespace mppi::critics
