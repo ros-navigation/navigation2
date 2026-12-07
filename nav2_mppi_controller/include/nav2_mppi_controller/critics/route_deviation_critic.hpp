@@ -17,6 +17,7 @@
 
 #include <vector>
 
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_mppi_controller/critic_function.hpp"
 
@@ -56,9 +57,11 @@ protected:
   float weight_{5.0f};
   int trajectory_point_step_{4};
   float grid_resolution_{0.05f};
+  bool publish_grid_{false};
 
   nav_msgs::msg::Path path_;
   std::vector<float> distance_grid_;
+  nav2::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr grid_pub_;
 };
 
 }  // namespace mppi::critics

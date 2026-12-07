@@ -33,6 +33,7 @@ void RouteDeviationCritic::initialize()
   getParam(weight_, "cost_weight", 5.0f);
   getParam(trajectory_point_step_, "trajectory_point_step", 4);
   getParam(grid_resolution_, "grid_resolution", 0.05f);
+  getParam(publish_grid_, "publish_grid", false);
   if (filter_dist_ <= 0.0f || max_route_deviation_ <= filter_dist_) {
     throw std::runtime_error{
             "RouteDeviationCritic: requires 0 < filter_dist < max_route_deviation"};
@@ -42,6 +43,12 @@ void RouteDeviationCritic::initialize()
   }
   if (grid_resolution_ <= 0.0f) {
     throw std::runtime_error{"RouteDeviationCritic: grid_resolution must be above 0"};
+  }
+
+  if (publish_grid_) {
+    grid_pub_ = parent_.lock()->create_publisher<nav_msgs::msg::OccupancyGrid>(
+      "~/route_deviation_grid");
+    grid_pub_->on_activate();
   }
 
   RCLCPP_INFO(
@@ -92,6 +99,23 @@ void RouteDeviationCritic::score(CriticData & data)
       }
       distance_grid_[row * width + col] = closest;
     }
+  }
+
+  // Publish the grid as 0 on the path up to 100 at max_route_deviation.
+  if (grid_pub_ && grid_pub_->get_subscription_count() > 0) {
+    nav_msgs::msg::OccupancyGrid grid;
+    grid.header = data.state.pose.header;
+    grid.info.resolution = resolution;
+    grid.info.width = width;
+    grid.info.height = height;
+    grid.info.origin.position.x = origin_x;
+    grid.info.origin.position.y = origin_y;
+    grid.info.origin.orientation.w = 1.0;
+    grid.data.resize(width * height);
+    for (int k = 0; k < width * height; k++) {
+      grid.data[k] = std::min(100.0f, 100.0f * distance_grid_[k] / max_route_deviation_);
+    }
+    grid_pub_->publish(grid);
   }
 
   // Check every trajectory_point_step-th pose, counting back from the tip so it is always checked.
