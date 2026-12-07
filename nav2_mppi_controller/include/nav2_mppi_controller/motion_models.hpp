@@ -96,7 +96,7 @@ public:
       float wz_last = state.wz(i, 0);
       for (unsigned int j = 1; j != state.vx.shape(1); j++) {
         float & cvx_curr = state.cvx(i, j - 1);
-        if (vx_last > 0) {
+        if (vx_last >= 0) {
           cvx_curr = std::clamp(cvx_curr, vx_last + min_delta_vx, vx_last + max_delta_vx);
         } else {
           cvx_curr = std::clamp(cvx_curr, vx_last - max_delta_vx, vx_last - min_delta_vx);
@@ -111,7 +111,7 @@ public:
 
         if (is_holo) {
           float & cvy_curr = state.cvy(i, j - 1);
-          if (vy_last > 0) {
+          if (vy_last >= 0) {
             cvy_curr = std::clamp(cvy_curr, vy_last + min_delta_vy, vy_last + max_delta_vy);
           } else {
             cvy_curr = std::clamp(cvy_curr, vy_last - max_delta_vy, vy_last - min_delta_vy);

@@ -288,7 +288,7 @@ void Optimizer::applyControlSequenceConstraints()
   float wz_last = control_sequence_.wz(0);
   for (unsigned int i = 1; i != control_sequence_.vx.shape(0); i++) {
     float & vx_curr = control_sequence_.vx(i);
-    if (vx_last > 0) {
+    if (vx_last >= 0) {
       vx_curr = std::clamp(vx_curr, vx_last + min_delta_vx, vx_last + max_delta_vx);
     } else {
       vx_curr = std::clamp(vx_curr, vx_last - max_delta_vx, vx_last - min_delta_vx);
@@ -301,7 +301,7 @@ void Optimizer::applyControlSequenceConstraints()
 
     if (isHolonomic()) {
       float & vy_curr = control_sequence_.vy(i);
-      if (vy_last > 0) {
+      if (vy_last >= 0) {
         vy_curr = std::clamp(vy_curr, vy_last + min_delta_vy, vy_last + max_delta_vy);
       } else {
         vy_curr = std::clamp(vy_curr, vy_last - max_delta_vy, vy_last - min_delta_vy);
