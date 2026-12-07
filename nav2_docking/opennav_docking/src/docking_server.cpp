@@ -266,24 +266,10 @@ void DockingServer::dockRobot()
     while (rclcpp::ok()) {
       try {
         // Perform a 180º to face away from the dock if needed
-        if (dock->plugin->shouldRotateToDock()) {
-          if (!rotateToDock(
-              dock_pose,
-              [this]() {
-                return
-                  checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
-                  checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot");
-              }))
-          {
-            publishZeroVelocity();
-            dock->plugin->stopDetectionProcess();
-            stashDockData(goal->use_dock_id, dock, false);
-            docking_action_server_->terminate_all(result);
-            return;
-          }
-        }
+        const bool rotate_ok = !dock->plugin->shouldRotateToDock() ||
+          rotateToDock<DockRobot>(dock_pose, docking_action_server_, "dock_robot");
         // Approach the dock using control law
-        if (approachDock(dock, dock_pose, dock_backward)) {
+        if (rotate_ok && approachDock(dock, dock_pose, dock_backward)) {
           // We are docked, wait for charging to begin
           RCLCPP_INFO(
             get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
@@ -440,9 +426,11 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   }
 }
 
+template<typename ActionT>
 bool DockingServer::rotateToDock(
   const geometry_msgs::msg::PoseStamped & dock_pose,
-  const std::function<bool()> & is_cancelled)
+  typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server,
+  const std::string & action_name)
 {
   const double dt = 1.0 / params_->controller_frequency;
   auto target_pose = dock_pose;
@@ -454,7 +442,9 @@ bool DockingServer::rotateToDock(
   auto timeout = rclcpp::Duration::from_seconds(params_->rotate_to_dock_timeout);
 
   while (rclcpp::ok()) {
-    if (is_cancelled()) {
+    if (checkAndWarnIfCancelled<ActionT>(action_server, action_name) ||
+      checkAndWarnIfPreempted<ActionT>(action_server, action_name))
+    {
       return false;
     }
 
@@ -779,19 +769,11 @@ void DockingServer::undockRobot()
           !dock_backward))
       {
         // Perform a 180º to the original staging pose
-        if (dock->shouldRotateToDock()) {
-          if (!rotateToDock(
-              staging_pose,
-              [this]() {
-                return
-                  checkAndWarnIfCancelled<UndockRobot>(undocking_action_server_, "undock_robot") ||
-                  checkAndWarnIfPreempted<UndockRobot>(undocking_action_server_, "undock_robot");
-              }))
-          {
-            publishZeroVelocity();
-            undocking_action_server_->terminate_all(result);
-            return;
-          }
+        if (dock->shouldRotateToDock() &&
+          !rotateToDock<UndockRobot>(staging_pose, undocking_action_server_, "undock_robot"))
+        {
+          // Cancelled or preempted; the check at the top of the loop ends the action.
+          continue;
         }
 
         // Have reached staging_pose
