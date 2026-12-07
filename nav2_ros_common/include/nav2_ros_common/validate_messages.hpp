@@ -316,16 +316,34 @@ inline bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
 
 inline bool validateMsg(const nav2_msgs::msg::VoxelGrid & msg)
 {
-  if (msg.size_z > 16) {return false;}
+  if (!validateMsg(msg.header)) {return false;}
+
+  if (!validateMsg(msg.origin.x) || !validateMsg(msg.origin.y) || !validateMsg(msg.origin.z)) {
+    return false;
+  }
+
+  for (const double res : {msg.resolutions.x, msg.resolutions.y, msg.resolutions.z}) {
+    if (!validateMsg(res) || res < MIN_MAP_RESOLUTION) {return false;}
+  }
+
+  // each column is packed into a uint32, which holds at most 16 voxels
+  if (msg.size_x == 0 || msg.size_y == 0 || msg.size_z == 0 || msg.size_z > 16) {return false;}
   return msg.data.size() == static_cast<uint64_t>(msg.size_x) * msg.size_y;
 }
 
 inline bool validateMsg(const sensor_msgs::msg::LaserScan & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
-  if (!std::isfinite(msg.angle_min) || !std::isfinite(msg.angle_increment)) {return false;}
-  // Infinite limits are allowed, NaN or inverted limits are not
-  return msg.range_min <= msg.range_max;
+  if (!std::isfinite(msg.angle_min) || !std::isfinite(msg.angle_max)) {return false;}
+  if (!std::isfinite(msg.angle_increment) || msg.angle_increment == 0.0f) {return false;}
+  if (!std::isfinite(msg.time_increment)) {return false;}
+
+  // infinite limits are allowed, NaN, negative or inverted limits are not
+  if (!(msg.range_min >= 0.0f && msg.range_min <= msg.range_max)) {return false;}
+
+  // individual ranges may be NaN or inf, so only the sizes are checked
+  if (msg.ranges.empty()) {return false;}
+  return msg.intensities.empty() || msg.intensities.size() == msg.ranges.size();
 }
 
 inline bool validateMsg(const sensor_msgs::msg::PointCloud2 & msg)

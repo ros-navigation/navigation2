@@ -573,13 +573,82 @@ TEST(ValidateMessagesTest, CostmapCheck)
   EXPECT_FALSE(nav2::validateMsg(invalid_costmap));
 }
 
+TEST(ValidateMessagesTest, VoxelGridCheck)
+{
+  nav2_msgs::msg::VoxelGrid valid;
+  valid.header.frame_id = "map";
+  valid.resolutions.x = 0.1;
+  valid.resolutions.y = 0.1;
+  valid.resolutions.z = 0.2;
+  valid.size_x = 2;
+  valid.size_y = 3;
+  valid.size_z = 16;
+  valid.data.resize(6);
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.origin.x = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.origin.y = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.origin.z = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.resolutions.x = 0.0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.resolutions.y = -0.1;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.resolutions.z = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.size_x = 0;
+  invalid.data.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.size_y = 0;
+  invalid.data.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.size_z = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.size_z = 17;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(5);
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
 TEST(ValidateMessagesTest, LaserScanCheck)
 {
   sensor_msgs::msg::LaserScan valid;
   valid.header.frame_id = "laser";
   valid.angle_increment = 0.1f;
   valid.range_max = std::numeric_limits<float>::infinity();
+  valid.ranges = {1.0f, std::numeric_limits<float>::quiet_NaN()};
   EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto with_intensities = valid;
+  with_intensities.intensities = {1.0f, 2.0f};
+  EXPECT_TRUE(nav2::validateMsg(with_intensities));
 
   auto invalid = valid;
   invalid.angle_min = std::numeric_limits<float>::quiet_NaN();
@@ -592,6 +661,34 @@ TEST(ValidateMessagesTest, LaserScanCheck)
   invalid = valid;
   invalid.range_min = 2.0f;
   invalid.range_max = 1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_max = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_increment = 0.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.time_increment = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.ranges.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.intensities = {1.0f};
   EXPECT_FALSE(nav2::validateMsg(invalid));
 }
 
