@@ -26,18 +26,19 @@
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
-#include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "opennav_docking_core/controller.hpp"
+#include "pluginlib/class_loader.hpp"
 
 namespace opennav_docking
 {
 /**
- * @class opennav_docking::Controller
+ * @class opennav_docking::ControllerManager
  * @brief Default control law for approaching a dock target
  */
-class Controller
+class ControllerManager
 {
 public:
   /**
@@ -47,14 +48,14 @@ public:
    * @param tf_manager Transform manager
    * @param base_frame Robot base frame
    */
-  Controller(
+  ControllerManager(
     const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr tf_manager,
     std::string base_frame);
 
   /**
-   * @brief A destructor for opennav_docking::Controller
+   * @brief A destructor for opennav_docking::ControllerManager
    */
-  ~Controller();
+  ~ControllerManager();
 
   /**
    * @brief Compute a velocity command using control law.
@@ -137,11 +138,10 @@ protected:
   std::mutex dynamic_params_lock_;
 
   rclcpp::Logger logger_{rclcpp::get_logger("Controller")};
-  // Smooth control law
-  std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
-  double k_phi_, k_delta_, beta_, lambda_;
-  double slowdown_radius_, deceleration_max_, v_linear_min_, v_linear_max_, v_angular_max_;
-  double rotate_to_heading_angular_vel_, rotate_to_heading_max_angular_accel_;
+  // Controller plugin, destroyed before its class loader
+  pluginlib::ClassLoader<opennav_docking_core::Controller> controller_loader_{
+    "opennav_docking_core", "opennav_docking_core::Controller"};
+  opennav_docking_core::Controller::Ptr control_law_;
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;

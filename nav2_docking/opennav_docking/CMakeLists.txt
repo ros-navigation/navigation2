@@ -44,9 +44,32 @@ target_link_libraries(controller PUBLIC
   geometry_msgs::geometry_msgs
   nav2_graceful_controller::nav2_graceful_controller
   nav2_ros_common::nav2_ros_common
+  opennav_docking_core::opennav_docking_core
+  pluginlib::pluginlib
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   rcl_interfaces::rcl_interfaces
+)
+
+add_library(graceful_controller SHARED
+  src/plugins/graceful_controller.cpp
+)
+target_include_directories(graceful_controller
+  PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
+)
+target_link_libraries(graceful_controller PUBLIC
+  geometry_msgs::geometry_msgs
+  nav2_graceful_controller::nav2_graceful_controller
+  nav2_ros_common::nav2_ros_common
+  opennav_docking_core::opennav_docking_core
+  rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle
+  rcl_interfaces::rcl_interfaces
+)
+target_link_libraries(graceful_controller PRIVATE
+  pluginlib::pluginlib
 )
 
 add_library(${library_name} SHARED
@@ -153,7 +176,8 @@ target_link_libraries(simple_non_charging_dock PRIVATE
 
 pluginlib_export_plugin_description_file(opennav_docking_core plugins.xml)
 
-install(TARGETS ${library_name} controller simple_charging_dock simple_non_charging_dock
+install(TARGETS ${library_name} controller graceful_controller simple_charging_dock
+  simple_non_charging_dock
   EXPORT ${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib

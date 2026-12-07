@@ -23,12 +23,10 @@
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
-using rcl_interfaces::msg::ParameterType;
-
 namespace opennav_docking
 {
 
-Controller::Controller(
+ControllerManager::ControllerManager(
   const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr tf_manager,
   std::string base_frame)
 : tf_manager_(tf_manager), base_frame_(base_frame)
@@ -36,19 +34,6 @@ Controller::Controller(
   logger_ = node->get_logger();
 
   std::string costmap_topic, footprint_topic;
-  k_phi_ = node->declare_or_get_parameter("controller.k_phi", 3.0);
-  k_delta_ = node->declare_or_get_parameter("controller.k_delta", 2.0);
-  beta_ = node->declare_or_get_parameter("controller.beta", 0.4);
-  lambda_ = node->declare_or_get_parameter("controller.lambda", 2.0);
-  v_linear_min_ = node->declare_or_get_parameter("controller.v_linear_min", 0.1);
-  v_linear_max_ = node->declare_or_get_parameter("controller.v_linear_max", 0.25);
-  v_angular_max_ = node->declare_or_get_parameter("controller.v_angular_max", 0.75);
-  slowdown_radius_ = node->declare_or_get_parameter("controller.slowdown_radius", 0.25);
-  deceleration_max_ = node->declare_or_get_parameter("controller.deceleration_max", 2.5);
-  rotate_to_heading_angular_vel_ = node->declare_or_get_parameter(
-    "controller.rotate_to_heading_angular_vel", 1.0);
-  rotate_to_heading_max_angular_accel_ = node->declare_or_get_parameter(
-    "controller.rotate_to_heading_max_angular_accel", 3.2);
   use_collision_detection_ = node->declare_or_get_parameter(
     "controller.use_collision_detection", true);
   costmap_topic = node->declare_or_get_parameter("controller.costmap_topic",
@@ -64,18 +49,17 @@ Controller::Controller(
   dock_collision_threshold_ = node->declare_or_get_parameter(
     "controller.dock_collision_threshold", 0.3);
 
-  control_law_ = std::make_unique<nav2_graceful_controller::SmoothControlLaw>(
-    k_phi_, k_delta_, beta_, lambda_, slowdown_radius_, deceleration_max_,
-    v_linear_min_, v_linear_max_, v_angular_max_);
+  control_law_ = controller_loader_.createSharedInstance("opennav_docking::GracefulController");
+  control_law_->configure(node, "controller");
 
   // Add callback for dynamic parameters
   post_set_params_handler_ = node->add_post_set_parameters_callback(
     std::bind(
-      &Controller::updateParametersCallback,
+      &ControllerManager::updateParametersCallback,
       this, std::placeholders::_1));
   on_set_params_handler_ = node->add_on_set_parameters_callback(
     std::bind(
-      &Controller::validateParameterUpdatesCallback,
+      &ControllerManager::validateParameterUpdatesCallback,
       this, std::placeholders::_1));
 
   if (use_collision_detection_) {
@@ -86,8 +70,13 @@ Controller::Controller(
     node->create_publisher<nav_msgs::msg::Path>("docking_trajectory");
 }
 
-Controller::~Controller()
+ControllerManager::~ControllerManager()
 {
+  post_set_params_handler_.reset();
+  on_set_params_handler_.reset();
+  if (control_law_) {
+    control_law_->cleanup();
+  }
   control_law_.reset();
   trajectory_pub_.reset();
   collision_checker_.reset();
@@ -95,44 +84,28 @@ Controller::~Controller()
   footprint_sub_.reset();
 }
 
-bool Controller::computeVelocityCommand(
+bool ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::Pose & pose,
   const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
+  cmd = control_law_->computeVelocityCommand(pose, backward);
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  cmd = control_law_->calculateRegularVelocity(pose, backward);
   return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
     backward);
 }
 
-geometry_msgs::msg::Twist Controller::computeRotateToHeadingCommand(
+geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   const double & angular_distance_to_heading,
   const geometry_msgs::msg::Twist & current_velocity,
   const double & dt)
 {
-  geometry_msgs::msg::Twist cmd_vel;
-  const double sign = angular_distance_to_heading > 0.0 ? 1.0 : -1.0;
-  const double angular_vel = sign * rotate_to_heading_angular_vel_;
-  const double min_feasible_angular_speed =
-    current_velocity.angular.z - rotate_to_heading_max_angular_accel_ * dt;
-  const double max_feasible_angular_speed =
-    current_velocity.angular.z + rotate_to_heading_max_angular_accel_ * dt;
-  cmd_vel.angular.z =
-    std::clamp(angular_vel, min_feasible_angular_speed, max_feasible_angular_speed);
-
-  // Check if we need to slow down to avoid overshooting
-  double max_vel_to_stop =
-    std::sqrt(2 * rotate_to_heading_max_angular_accel_ * fabs(angular_distance_to_heading));
-  if (fabs(cmd_vel.angular.z) > max_vel_to_stop) {
-    cmd_vel.angular.z = sign * max_vel_to_stop;
-  }
-
-  return cmd_vel;
+  return control_law_->computeRotateToHeadingCommand(
+    angular_distance_to_heading, current_velocity, dt);
 }
 
-bool Controller::isTrajectoryCollisionFree(
+bool ControllerManager::isTrajectoryCollisionFree(
   const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
@@ -153,7 +126,7 @@ bool Controller::isTrajectoryCollisionFree(
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = control_law_->calculateNextPose(
+    next_pose.pose = control_law_->predictNextPose(
       simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization
@@ -191,7 +164,7 @@ bool Controller::isTrajectoryCollisionFree(
   return true;
 }
 
-void Controller::configureCollisionChecker(
+void ControllerManager::configureCollisionChecker(
   const nav2::LifecycleNode::SharedPtr & node,
   std::string costmap_topic, std::string footprint_topic, double transform_tolerance)
 {
@@ -202,7 +175,7 @@ void Controller::configureCollisionChecker(
     *costmap_sub_, *footprint_sub_, node->get_name());
 }
 
-rcl_interfaces::msg::SetParametersResult Controller::validateParameterUpdatesCallback(
+rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpdatesCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
   rcl_interfaces::msg::SetParametersResult result;
@@ -210,10 +183,13 @@ rcl_interfaces::msg::SetParametersResult Controller::validateParameterUpdatesCal
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
-    if (param_name.find("controller.") != 0) {
+    if (param_name != "controller.projection_time" &&
+      param_name != "controller.simulation_time_step" &&
+      param_name != "controller.dock_collision_threshold")
+    {
       continue;
     }
-    if (param_type == ParameterType::PARAMETER_DOUBLE) {
+    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE) {
       if (parameter.as_double() < 0.0) {
         RCLCPP_WARN(
         logger_, "The value of parameter '%s' is incorrectly set to %f, "
@@ -227,7 +203,7 @@ rcl_interfaces::msg::SetParametersResult Controller::validateParameterUpdatesCal
 }
 
 void
-Controller::updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters)
+ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
 
@@ -238,41 +214,13 @@ Controller::updateParametersCallback(const std::vector<rclcpp::Parameter> & para
       continue;
     }
     if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == "controller.k_phi") {
-        k_phi_ = parameter.as_double();
-      } else if (param_name == "controller.k_delta") {
-        k_delta_ = parameter.as_double();
-      } else if (param_name == "controller.beta") {
-        beta_ = parameter.as_double();
-      } else if (param_name == "controller.lambda") {
-        lambda_ = parameter.as_double();
-      } else if (param_name == "controller.v_linear_min") {
-        v_linear_min_ = parameter.as_double();
-      } else if (param_name == "controller.v_linear_max") {
-        v_linear_max_ = parameter.as_double();
-      } else if (param_name == "controller.v_angular_max") {
-        v_angular_max_ = parameter.as_double();
-      } else if (param_name == "controller.slowdown_radius") {
-        slowdown_radius_ = parameter.as_double();
-      } else if (param_name == "controller.deceleration_max") {
-        deceleration_max_ = parameter.as_double();
-      } else if (param_name == "controller.rotate_to_heading_angular_vel") {
-        rotate_to_heading_angular_vel_ = parameter.as_double();
-      } else if (param_name == "controller.rotate_to_heading_max_angular_accel") {
-        rotate_to_heading_max_angular_accel_ = parameter.as_double();
-      } else if (param_name == "controller.projection_time") {
+      if (param_name == "controller.projection_time") {
         projection_time_ = parameter.as_double();
       } else if (param_name == "controller.simulation_time_step") {
         simulation_time_step_ = parameter.as_double();
       } else if (param_name == "controller.dock_collision_threshold") {
         dock_collision_threshold_ = parameter.as_double();
       }
-
-      // Update the smooth control law with the new params
-      control_law_->setCurvatureConstants(k_phi_, k_delta_, beta_, lambda_);
-      control_law_->setSlowdownRadius(slowdown_radius_);
-      control_law_->setMaxDeceleration(deceleration_max_);
-      control_law_->setSpeedLimit(v_linear_min_, v_linear_max_, v_angular_max_);
     }
   }
 }

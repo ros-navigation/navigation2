@@ -36,13 +36,13 @@
 namespace opennav_docking
 {
 
-class ControllerFixture : public opennav_docking::Controller
+class ControllerFixture : public opennav_docking::ControllerManager
 {
 public:
   ControllerFixture(
     const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr tf_manager,
     std::string fixed_frame, std::string base_frame)
-  : Controller(node, tf_manager, base_frame), fixed_frame_(fixed_frame)
+  : ControllerManager(node, tf_manager, base_frame), fixed_frame_(fixed_frame)
   {
   }
 
@@ -55,7 +55,7 @@ public:
     base_to_fixed_transform.header.frame_id = fixed_frame_;
     base_to_fixed_transform.child_frame_id = base_frame_;
     base_to_fixed_transform.transform.rotation.w = 1.0;
-    return opennav_docking::Controller::isTrajectoryCollisionFree(
+    return opennav_docking::ControllerManager::isTrajectoryCollisionFree(
       target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
   }
 
@@ -212,7 +212,7 @@ TEST(ControllerTests, ObjectLifecycle)
   nav2::declare_parameter_if_not_declared(
     node, "controller.use_collision_detection", rclcpp::ParameterValue(false));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, tf_manager, "test_base_frame");
 
   geometry_msgs::msg::Pose pose;
@@ -230,7 +230,7 @@ TEST(ControllerTests, ObjectLifecycle)
 
 TEST(ControllerTests, DynamicParameters) {
   auto node = std::make_shared<nav2::LifecycleNode>("test");
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
 
   auto params = std::make_shared<rclcpp::AsyncParametersClient>(
@@ -569,7 +569,7 @@ TEST(ControllerTests, RotateToHeading) {
     node, "controller.rotate_to_heading_max_angular_accel",
     rclcpp::ParameterValue(rotate_to_heading_max_angular_accel));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
 
   geometry_msgs::msg::Twist current_velocity;
