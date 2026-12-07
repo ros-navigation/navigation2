@@ -81,23 +81,36 @@ void RouteDeviationCritic::score(CriticData & data)
   const int width = std::ceil((max_x + margin - origin_x) / resolution);
   const int height = std::ceil((max_y + margin - origin_y) / resolution);
 
-  // Each grid cell stores the distance from its centre to the closest path segment.
-  distance_grid_.resize(width * height);
+  // Every cell starts far away, then each path segment updates only the cells near it.
+  distance_grid_.assign(width * height, 2.0f * margin);
   geometry_msgs::msg::Point cell_center;
-  for (int row = 0; row < height; row++) {
-    cell_center.y = origin_y + (row + 0.5f) * resolution;
-    for (int col = 0; col < width; col++) {
-      cell_center.x = origin_x + (col + 0.5f) * resolution;
-      double closest = nav2_util::geometry_utils::euclidean_distance(
-        cell_center, path_.poses[0].pose.position);
-      for (int s = 0; s + 1 < path_size; s++) {
-        double d = nav2_util::geometry_utils::distance_to_path_segment(
-          cell_center, path_.poses[s].pose, path_.poses[s + 1].pose);
-        if (d < closest) {
-          closest = d;
+  for (int s = 0; s < std::max(1, path_size - 1); s++) {
+    const auto & start = path_.poses[s].pose;
+    const auto & end = path_.poses[std::min(s + 1, path_size - 1)].pose;
+
+    // Cells whose centre is within margin of this segment's bounding box.
+    float left = std::min(start.position.x, end.position.x) - margin;
+    float right = std::max(start.position.x, end.position.x) + margin;
+    float bottom = std::min(start.position.y, end.position.y) - margin;
+    float top = std::max(start.position.y, end.position.y) + margin;
+    int first_col = std::floor((left - origin_x) / resolution);
+    int last_col = std::floor((right - origin_x) / resolution);
+    int first_row = std::floor((bottom - origin_y) / resolution);
+    int last_row = std::floor((top - origin_y) / resolution);
+    first_col = std::max(first_col, 0);
+    last_col = std::min(last_col, width - 1);
+    first_row = std::max(first_row, 0);
+    last_row = std::min(last_row, height - 1);
+
+    for (int row = first_row; row <= last_row; row++) {
+      cell_center.y = origin_y + (row + 0.5f) * resolution;
+      for (int col = first_col; col <= last_col; col++) {
+        cell_center.x = origin_x + (col + 0.5f) * resolution;
+        float d = nav2_util::geometry_utils::distance_to_path_segment(cell_center, start, end);
+        if (d < distance_grid_[row * width + col]) {
+          distance_grid_[row * width + col] = d;
         }
       }
-      distance_grid_[row * width + col] = closest;
     }
   }
 
