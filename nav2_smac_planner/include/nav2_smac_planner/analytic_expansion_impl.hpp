@@ -382,18 +382,9 @@ float AnalyticExpansion<NodeT>::refineAnalyticPath(
         float score = 0.0;
         float normalized_cost = 0.0;
         // Analytic expansions are consistently spaced
-        float distance = 0.0;
-
-        if (expansion.nodes.size() == 1) {
-          distance = hypotf(
+        const float distance = hypotf(
           expansion.nodes[0].proposed_coords.x - node->pose.x,
           expansion.nodes[0].proposed_coords.y - node->pose.y);
-        } else {
-          distance = hypotf(
-          expansion.nodes[1].proposed_coords.x - expansion.nodes[0].proposed_coords.x,
-          expansion.nodes[1].proposed_coords.y - expansion.nodes[0].proposed_coords.y);
-        }
-
         const float & weight = _ctx->motion_table.cost_penalty;
         for (auto iter = expansion.nodes.begin(); iter != expansion.nodes.end(); ++iter) {
           normalized_cost = iter->node->getCost() / 252.0f;
