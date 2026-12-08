@@ -3,14 +3,19 @@
     1. Drive to the start of the route.
     2. Follow the route while updating the path.
     3. Drive from the end of the route to the goal.
+    Sequence
+      ├── Initial route computation + FirstMile
+      ├── PipelineSequence: FollowRoute
+      │   ├── RecoveryNode: ComputeRoute
+      │   │   ├── RateController → route validation/computation
+      │   │   └── Sequence → recovery check + clear costmap
+      │   └── FollowPath
+      └── LastMile
 
-  The corridor layer reads the route path published on /route_plan.
-
-  Keep the last nonempty route path when route tracking finishes.
-  This lets the robot finish driving to the end of the route.
+  The corridor layer reads the route path published on /plan.
 -->
-<root BTCPP_format="4" main_tree_to_execute="MainTree">
-  <BehaviorTree ID="MainTree">
+<root BTCPP_format="4" main_tree_to_execute="NavigateWithRouteTrackingWRecovery">
+  <BehaviorTree ID="NavigateWithRouteTrackingWRecovery">
 
     <!-- If navigation fails, try recovery and retry up to six times. -->
     <RecoveryNode number_of_retries="6" name="NavigateRecovery">
@@ -39,34 +44,33 @@
           </Sequence>
         </Fallback>
 
-        <!--
-          Track the route and drive the robot at the same time.
-          Both tasks must finish before moving to the final goal.
-          If either task fails, start recovery.
-        -->
-        <Parallel success_count="2" failure_count="1">
+        <!-- Compute a new route if a new goal is found or the path is no longer valid, with contextual recoveries.-->
+        <PipelineSequence name="FollowRouteWithReplanning">
+          <RecoveryNode number_of_retries="1" name="ComputeRoute">
+            <RateController hz="0.5" name="ComputeRouteRateController">
+              <Fallback>
+                <ReactiveSequence>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <!-- Recompute route if route path is blocked (if not also using Route Tracking, who's collision monitor would do this for you) -->
+                  <ValidatePath path="{route_path}"/>
+                </ReactiveSequence>
+                <!-- We only need the route path, do not convert them to goals -->
+                <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
+              </Fallback>
+            </RateController>
+            <Sequence>
+              <Fallback>
+                <WouldARouteRecoveryHelp error_code="{compute_route_error_code}"/>
+              </Fallback>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
 
-          <!-- Track progress along the route and update tracked_path. /route_plan outputs the selected route -->
-          <ComputeAndTrackRoute goal="{goal}" path="{tracked_path}" use_poses="true" error_code_id="{route_error_code}" error_msg="{route_error_msg}"/>
-
-          <PipelineSequence name="FollowTrackedRoute">
-
-            <!--
-              Keep checking for a new path while the robot drives.
-              If tracked_path has at least one pose, copy it to route_path.
-              If it is empty, keep the previous route_path and continue driving.
-            -->
-            <ForceSuccess>
-              <Sequence>
-                <GetPoseFromPath path="{tracked_path}" index="0" pose="{tracked_start_pose}"/>
-                <SetBlackboard output_key="route_path" value="{tracked_path}"/>
-              </Sequence>
-            </ForceSuccess>
-
-            <!-- Drive along the saved route path. -->
-            <FollowPath path="{route_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
-          </PipelineSequence>
-        </Parallel>
+          <!-- Follow the route. -->
+          <FollowPath path="{route_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
+        </PipelineSequence>
 
         <!--
           If the robot is within 0.1 m of the goal, finish.
