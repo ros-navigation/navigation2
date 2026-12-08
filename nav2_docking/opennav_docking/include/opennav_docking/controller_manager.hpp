@@ -86,6 +86,20 @@ public:
     const geometry_msgs::msg::Twist & current_velocity,
     const double & dt);
 
+  /**
+   * @brief Check if a controller is loaded
+   * @param name Controller name
+   * @return True if a controller with this name is loaded
+   */
+  bool hasController(const std::string & name) const;
+
+  /**
+   * @brief Select the controller used by the following control calls
+   * @param name Controller name
+   * @return True if a controller with this name is loaded
+   */
+  bool selectController(const std::string & name);
+
 protected:
   /**
    * @brief Check if a trajectory is collision free.
@@ -144,6 +158,8 @@ protected:
     "opennav_docking_core", "opennav_docking_core::Controller"};
   // Loaded controllers by name
   std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
+  // Name of the selected controller
+  std::string controller_name_{"controller"};
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;

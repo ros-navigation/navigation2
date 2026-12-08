@@ -213,6 +213,12 @@ public:
    */
   void publishZeroVelocity();
 
+  /**
+   * @brief Assign its controller to every dock type.
+   * @returns True if every dock type's controller is loaded.
+   */
+  bool assignControllers();
+
 protected:
   /**
    * @brief Main action callback method to complete docking request

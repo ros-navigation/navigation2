@@ -65,7 +65,9 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
   controller_manager_ = std::make_unique<ControllerManager>(node, tf_manager_, params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
-  if (!dock_db_->initialize(node, tf_manager_)) {
+  // assignControllers requires dock plugins instantiated and should be called after
+  // DockDatabase is initialized.
+  if (!dock_db_->initialize(node, tf_manager_) || !assignControllers()) {
     on_cleanup(state);
     return nav2::CallbackReturn::FAILURE;
   }
@@ -207,6 +209,11 @@ void DockingServer::dockRobot()
         "Attempting to dock robot at position (%0.2f, %0.2f).",
         goal->dock_pose.pose.position.x, goal->dock_pose.pose.position.y);
       dock = generateGoalDock(goal);
+    }
+
+    if (!controller_manager_->selectController(dock->plugin->getControllerName())) {
+      throw nav2_core::DockNotValid(
+              "Controller " + dock->plugin->getControllerName() + " is not loaded!");
     }
 
     // Check if robot is docked or charging before proceeding, only applicable to charging docks
@@ -688,6 +695,11 @@ void DockingServer::undockRobot()
     if (!dock) {
       throw nav2_core::DockNotValid("No dock information to undock from!");
     }
+
+    if (!controller_manager_->selectController(dock->getControllerName())) {
+      throw nav2_core::DockNotValid(
+              "Controller " + dock->getControllerName() + " is not loaded!");
+    }
     RCLCPP_INFO(
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
@@ -823,6 +835,24 @@ void DockingServer::publishZeroVelocity()
   auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
   cmd_vel->header.stamp = now();
   vel_publisher_->publish(std::move(cmd_vel));
+}
+
+bool DockingServer::assignControllers()
+{
+  auto node = shared_from_this();
+  const auto dock_types = node->get_parameter("dock_plugins").as_string_array();
+  for (const auto & dock_type : dock_types) {
+    const std::string name = node->declare_or_get_parameter(
+      dock_type + ".controller", std::string("controller"));
+    if (!controller_manager_->hasController(name)) {
+      RCLCPP_ERROR(
+        get_logger(), "Controller %s of dock type %s is not loaded.",
+        name.c_str(), dock_type.c_str());
+      return false;
+    }
+    dock_db_->findDockPlugin(dock_type)->setControllerName(name);
+  }
+  return true;
 }
 
 void DockingServer::publishDockingFeedback(uint16_t state)

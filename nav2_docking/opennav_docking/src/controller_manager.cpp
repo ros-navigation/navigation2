@@ -108,13 +108,27 @@ ControllerManager::~ControllerManager()
   footprint_sub_.reset();
 }
 
+bool ControllerManager::hasController(const std::string & name) const
+{
+  return controllers_.count(name) > 0;
+}
+
+bool ControllerManager::selectController(const std::string & name)
+{
+  if (!controllers_.count(name)) {
+    return false;
+  }
+  controller_name_ = name;
+  return true;
+}
+
 bool ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::Pose & pose,
   const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
-  cmd = controllers_["controller"]->computeVelocityCommand(pose, backward);
+  cmd = controllers_[controller_name_]->computeVelocityCommand(pose, backward);
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
     backward);
@@ -125,7 +139,7 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   const geometry_msgs::msg::Twist & current_velocity,
   const double & dt)
 {
-  return controllers_["controller"]->computeRotateToHeadingCommand(
+  return controllers_[controller_name_]->computeRotateToHeadingCommand(
     angular_distance_to_heading, current_velocity, dt);
 }
 
@@ -150,7 +164,7 @@ bool ControllerManager::isTrajectoryCollisionFree(
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = controllers_["controller"]->predictNextPose(
+    next_pose.pose = controllers_[controller_name_]->predictNextPose(
       simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization
