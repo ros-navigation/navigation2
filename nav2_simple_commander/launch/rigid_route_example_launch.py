@@ -29,43 +29,17 @@ from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 import yaml
 
-# Define local map types
-MAP_POSES_DICT = {
-    'depot': {
-        'x': -8.00, 'y': 0.00, 'z': 0.01,
-        'R': 0.00, 'P': 0.00, 'Y': 0.00
-    },
-    'warehouse': {
-        'x': 2.00, 'y': -19.65, 'z': 0.01,
-        'R': 0.00, 'P': 0.00, 'Y': 0.00
-    }
-}
+# Robot spawn pose in the warehouse world
+SPAWN_POSE = {'x': 2.00, 'y': -19.65, 'z': 0.01, 'R': 0.00, 'P': 0.00, 'Y': 0.00}
 
-ROUTE_POSES_DICT = {
-    'start': {
-        'depot': {
-            'x': 7.5, 'y': 7.5, 'yaw': 0.00  # 3rd node
-        },
-        'warehouse': {
-            'x': 2.00, 'y': -19.65, 'yaw': 0.00  # 0th node
-        }
-    },
-    'goal': {
-        'depot': {
-            'x': 20.12, 'y': 11.83, 'yaw': 0.00  # 13th node
-        },
-        'warehouse': {
-            'x': -13.5, 'y': -3.15, 'yaw': 0.00  # 61st node
-        }
-    }
-}
-MAP_TYPE = 'depot'  # Change this to 'warehouse' for warehouse map
+ROUTE_START = {'x': 2.00, 'y': -19.65, 'yaw': 0.00}
+ROUTE_GOAL = {'x': 12.4, 'y': 24.0, 'yaw': 0.00}
 
 # Plugins added to the controller server
 RIGID_ROUTE_PLUGINS = {
-    'controller_plugins': 'RigidRPP',
-    'goal_checker_plugins': 'rigid_goal_checker',
-    'progress_checker_plugins': 'rigid_progress_checker',
+    'controller_plugins': ['RigidRPP'],
+    'goal_checker_plugins': ['rigid_goal_checker'],
+    'progress_checker_plugins': ['rigid_progress_checker'],
 }
 
 # Parameters added to nav2_params.yaml for the rigid route behavior tree
@@ -106,6 +80,8 @@ RIGID_ROUTE_OVERRIDES: dict[str, dict[str, Any]] = {
     },
     'route_server': {
         'smooth_corners': False,
+        'radius_to_achieve_node': 1.0,
+        'boundary_radius_to_achieve_node': 0.5,
         # No CollisionMonitor: the behavior tree waits for blocked edges to clear
         'operations': ['AdjustSpeedLimit', 'ReroutingService'],
     },
@@ -118,9 +94,10 @@ def write_rigid_route_params(base_params_file: str, out_file: str) -> None:
         params = yaml.safe_load(f)
 
     controller = params['controller_server']['ros__parameters']
-    for list_name, plugin in RIGID_ROUTE_PLUGINS.items():
-        if plugin not in controller[list_name]:
-            controller[list_name].append(plugin)
+    for list_name, plugins in RIGID_ROUTE_PLUGINS.items():
+        for plugin in plugins:
+            if plugin not in controller[list_name]:
+                controller[list_name].append(plugin)
 
     for node_name, overrides in RIGID_ROUTE_OVERRIDES.items():
         params[node_name]['ros__parameters'].update(copy.deepcopy(overrides))
@@ -135,10 +112,9 @@ def generate_launch_description() -> LaunchDescription:
     desc_dir = get_package_share_directory('nav2_minimal_tb4_description')
 
     robot_sdf = os.path.join(desc_dir, 'urdf', 'standard', 'turtlebot4.urdf.xacro')
-    world = os.path.join(sim_dir, 'worlds', f'{MAP_TYPE}.sdf')
-    map_yaml_file = os.path.join(nav2_bringup_dir, 'maps', f'{MAP_TYPE}.yaml')
-    graph_filepath = os.path.join(
-        nav2_bringup_dir, 'graphs', f'{MAP_TYPE}_graph.geojson')
+    world = os.path.join(sim_dir, 'worlds', 'warehouse.sdf')
+    map_yaml_file = os.path.join(nav2_bringup_dir, 'maps', 'warehouse.yaml')
+    graph_filepath = os.path.join(nav2_bringup_dir, 'graphs', 'warehouse_grid_graph.geojson')
     bt_xml_file = os.path.join(
         get_package_share_directory('nav2_bt_navigator'),
         'behavior_trees', 'navigate_on_route_graph_rigid.xml')
@@ -191,12 +167,12 @@ def generate_launch_description() -> LaunchDescription:
             os.path.join(sim_dir, 'launch', 'spawn_tb4.launch.py')),
         launch_arguments={'use_sim_time': 'True',
                           'robot_sdf': robot_sdf,
-                          'x_pose': str(MAP_POSES_DICT[MAP_TYPE]['x']),
-                          'y_pose': str(MAP_POSES_DICT[MAP_TYPE]['y']),
-                          'z_pose': str(MAP_POSES_DICT[MAP_TYPE]['z']),
-                          'roll': str(MAP_POSES_DICT[MAP_TYPE]['R']),
-                          'pitch': str(MAP_POSES_DICT[MAP_TYPE]['P']),
-                          'yaw': str(MAP_POSES_DICT[MAP_TYPE]['Y']),
+                          'x_pose': str(SPAWN_POSE['x']),
+                          'y_pose': str(SPAWN_POSE['y']),
+                          'z_pose': str(SPAWN_POSE['z']),
+                          'roll': str(SPAWN_POSE['R']),
+                          'pitch': str(SPAWN_POSE['P']),
+                          'yaw': str(SPAWN_POSE['Y']),
                           }.items())
 
     start_robot_state_publisher_cmd = Node(
@@ -245,16 +221,8 @@ def generate_launch_description() -> LaunchDescription:
         package='nav2_simple_commander',
         executable='example_rigid_route',
         parameters=[{
-            'start_pose': {
-                'x': ROUTE_POSES_DICT['start'][MAP_TYPE]['x'],
-                'y': ROUTE_POSES_DICT['start'][MAP_TYPE]['y'],
-                'yaw': ROUTE_POSES_DICT['start'][MAP_TYPE]['yaw']
-            },
-            'goal_pose': {
-                'x': ROUTE_POSES_DICT['goal'][MAP_TYPE]['x'],
-                'y': ROUTE_POSES_DICT['goal'][MAP_TYPE]['y'],
-                'yaw': ROUTE_POSES_DICT['goal'][MAP_TYPE]['yaw']
-            },
+            'start_pose': ROUTE_START,
+            'goal_pose': ROUTE_GOAL,
             'behavior_tree': bt_xml_file,
         }],
         emulate_tty=True,
