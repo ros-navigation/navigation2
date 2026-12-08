@@ -248,14 +248,14 @@ local_costmap:
     ros__parameters:
       update_frequency: 5.0
       publish_frequency: 2.0
-      global_frame: odom
+      global_frame: map
       robot_base_frame: base_link
       rolling_window: true
       width: 3
       height: 3
       resolution: 0.05
       robot_radius: 0.22
-      plugins: ["voxel_layer", "inflation_layer"]
+      plugins: ["voxel_layer", "inflation_layer", "route_corridor_layer"]
       filters: ["keepout_filter"]
       keepout_filter:
         plugin: "nav2_costmap_2d::KeepoutFilter"
@@ -296,6 +296,12 @@ local_costmap:
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
+      route_corridor_layer:
+        plugin: "nav2_costmap_2d::RouteCorridorLayer"
+        enabled: True
+        path_topic: /route_plan #/plan for nav to pose or /route_plan for route graph tracking
+        max_deviation: 0.2
+        recovery_cost: 200
       always_send_full_costmap: true
       introspection_mode: "disabled"
 
