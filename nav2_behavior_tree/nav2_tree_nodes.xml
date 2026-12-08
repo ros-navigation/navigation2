@@ -394,7 +394,8 @@
       <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
       <input_port name="path_density" type="double" default="0.05">Distance between poses of the output path (m).</input_port>
       <input_port name="node_tolerance" type="double" default="0.1">Distance from the route's first node within which the robot is considered on it (m).</input_port>
-      <output_port name="edge_path" type="nav_msgs::msg::Path">Straight-line path along the next edge.</output_port>
+      <input_port name="max_merge_angle" type="double" default="0.0">Merge following edges into the same path while the heading change between consecutive edges is at most this (rad). 0 disables merging.</input_port>
+      <output_port name="edge_path" type="nav_msgs::msg::Path">Straight-line path along the next edge, or the next merged edges.</output_port>
       <output_port name="edge_heading" type="double">Heading of the next edge (rad).</output_port>
       <output_port name="route_complete" type="bool">Whether all edges of the route have been output.</output_port>
     </Action>

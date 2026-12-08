@@ -1,6 +1,8 @@
 <!--
   This Behavior Tree follows a route one edge at a time, stopping and spinning
   in place at each node before driving the next edge in a straight line.
+  Roughly aligned edges are merged, so the robot drives through their nodes
+  without stopping.
 -->
 
 <root BTCPP_format="4" main_tree_to_execute="NavigateOnRouteGraphRigid">
@@ -16,6 +18,7 @@
           <Sequence name="DriveOneEdge">
             <GetCurrentPose current_pose="{current_pose}"/>
             <PopNextRouteEdge route="{route}" current_pose="{current_pose}" path_density="0.05"
+                              max_merge_angle="0.1"
                               edge_path="{edge_path}" edge_heading="{edge_heading}"
                               route_complete="{route_complete}"/>
             <RecoveryNode number_of_retries="10" name="TurnToEdgeOrWait">

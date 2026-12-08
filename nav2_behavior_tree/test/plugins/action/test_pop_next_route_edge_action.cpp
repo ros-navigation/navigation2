@@ -71,6 +71,24 @@ protected:
     return tree_->rootNode()->executeTick();
   }
 
+  void useMergeAngle(double max_merge_angle)
+  {
+    std::string xml_txt =
+      R"(
+        <root BTCPP_format="4">
+          <BehaviorTree ID="MainTree">
+            <PopNextRouteEdge route="{route}" current_pose="{current_pose}"
+                              path_density="0.1" max_merge_angle="MERGE_ANGLE"
+                              edge_path="{edge_path}" edge_heading="{edge_heading}"
+                              route_complete="{route_complete}"/>
+          </BehaviorTree>
+        </root>)";
+    const std::string placeholder = "MERGE_ANGLE";
+    xml_txt.replace(
+      xml_txt.find(placeholder), placeholder.size(), std::to_string(max_merge_angle));
+    tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, blackboard_));
+  }
+
   void setRobotPose(double x, double y, double yaw = 0.0)
   {
     geometry_msgs::msg::PoseStamped pose;
@@ -350,6 +368,90 @@ TEST_F(PopNextRouteEdgeTestFixture, test_no_approach_within_node_tolerance)
   EXPECT_NEAR(path.poses.front().pose.position.y, 0.0, 1e-9);
   EXPECT_NEAR(path.poses.back().pose.position.y, 1.0, 1e-9);
   EXPECT_NEAR(edgeHeading(), M_PI_2, 1e-9);
+
+  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
+  EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextRouteEdgeTestFixture, test_merges_aligned_edges)
+{
+  useMergeAngle(0.1);
+  setRobotPose(0.0, 0.0);
+  // Three roughly aligned edges, then a left turn
+  blackboard_->set(
+    "route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.05}, {3.0, 0.05}, {3.0, 1.0}}, 1));
+
+  // The aligned edges come out as one path
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  auto path = edgePath();
+  EXPECT_NEAR(path.poses.front().pose.position.x, 0.0, 1e-9);
+  EXPECT_NEAR(path.poses.back().pose.position.x, 3.0, 1e-9);
+  EXPECT_NEAR(path.poses.back().pose.position.y, 0.05, 1e-9);
+  ASSERT_EQ(path.poses.size(), 32u);  // 10 + 11 + 10 steps, shared poses not repeated
+  EXPECT_NEAR(path.poses[10].pose.position.x, 1.0, 1e-9);
+  EXPECT_NEAR(path.poses[21].pose.position.x, 2.0, 1e-9);
+  EXPECT_NEAR(tf2::getYaw(path.poses[15].pose.orientation), std::atan2(0.05, 1.0), 1e-9);
+  EXPECT_NEAR(edgeHeading(), 0.0, 1e-9);
+  for (size_t i = 1; i < path.poses.size(); ++i) {
+    EXPECT_GT(
+      std::hypot(
+        path.poses[i].pose.position.x - path.poses[i - 1].pose.position.x,
+        path.poses[i].pose.position.y - path.poses[i - 1].pose.position.y), 1e-6);
+  }
+
+  // The turn is too sharp to merge
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  path = edgePath();
+  EXPECT_NEAR(path.poses.front().pose.position.y, 0.05, 1e-9);
+  EXPECT_NEAR(path.poses.back().pose.position.y, 1.0, 1e-9);
+  EXPECT_NEAR(edgeHeading(), M_PI_2, 1e-9);
+
+  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
+  EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextRouteEdgeTestFixture, test_approach_never_merged)
+{
+  useMergeAngle(0.1);
+  setRobotPose(-1.0, 0.0);
+  // The approach is aligned with the first two edges, but is off the route
+  blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}}, 1));
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  auto path = edgePath();
+  EXPECT_NEAR(path.poses.front().pose.position.x, -1.0, 1e-9);
+  EXPECT_NEAR(path.poses.back().pose.position.x, 0.0, 1e-9);
+
+  // Route edges still merge
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  path = edgePath();
+  EXPECT_NEAR(path.poses.front().pose.position.x, 0.0, 1e-9);
+  EXPECT_NEAR(path.poses.back().pose.position.x, 2.0, 1e-9);
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  EXPECT_NEAR(edgePath().poses.back().pose.position.y, 1.0, 1e-9);
+
+  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
+  EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextRouteEdgeTestFixture, test_merge_threshold_is_per_edge)
+{
+  // Each turn is 0.08 rad: under the threshold, so the gentle curve is one path
+  useMergeAngle(0.1);
+  setRobotPose(0.0, 0.0);
+  std::vector<std::pair<double, double>> points{{0.0, 0.0}};
+  double heading = 0.0;
+  for (int i = 0; i < 4; ++i) {
+    points.emplace_back(
+      points.back().first + std::cos(heading), points.back().second + std::sin(heading));
+    heading += 0.08;
+  }
+  blackboard_->set("route", makeRoute(points, 1));
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  EXPECT_NEAR(edgePath().poses.back().pose.position.x, points.back().first, 1e-9);
+  EXPECT_NEAR(edgePath().poses.back().pose.position.y, points.back().second, 1e-9);
 
   EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
   EXPECT_TRUE(routeComplete());

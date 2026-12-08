@@ -16,6 +16,7 @@
 #define NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ROUTE_EDGE_ACTION_HPP_
 
 #include <string>
+#include <vector>
 
 #include "behaviortree_cpp/action_node.h"
 #include "builtin_interfaces/msg/time.hpp"
@@ -31,12 +32,15 @@ namespace nav2_behavior_tree
  * @brief A BT::ActionNodeBase that outputs a route's edges one at a time as straight paths
  * @note It will reset its stored route when halted.
  *
+ * Consecutive edges whose heading changes by at most max_merge_angle are merged into one
+ * path, so the robot drives through their shared nodes without stopping.
+ *
  * Returns FAILURE with route_complete set once all edges have been output.
  *
  * Usage in XML:
  * @code
  * <PopNextRouteEdge route="{route}" current_pose="{current_pose}" path_density="0.05"
- *                   edge_path="{edge_path}" edge_heading="{edge_heading}"
+ *                   max_merge_angle="0.1" edge_path="{edge_path}" edge_heading="{edge_heading}"
  *                   route_complete="{route_complete}"/>
  * @endcode
  */
@@ -66,8 +70,13 @@ public:
       BT::InputPort<double>(
         "node_tolerance", 0.1,
         "Distance from the route's first node within which the robot is considered on it (m)"),
-      BT::OutputPort<nav_msgs::msg::Path>("edge_path", "Straight-line path along the next edge"),
-      BT::OutputPort<double>("edge_heading", "Heading of the next edge (rad)"),
+      BT::InputPort<double>(
+        "max_merge_angle", 0.0,
+        "Merge following edges into the same path while the heading change between "
+        "consecutive edges is at most this (rad). 0 disables merging"),
+      BT::OutputPort<nav_msgs::msg::Path>(
+        "edge_path", "Straight-line path along the next edge, or the next merged edges"),
+      BT::OutputPort<double>("edge_heading", "Heading of the next (first merged) edge (rad)"),
       BT::OutputPort<bool>(
         "route_complete", "Whether all edges of the route have been output"),
     };
@@ -91,11 +100,25 @@ private:
   void updateRoute(const nav2_msgs::msg::Route & route);
 
   /**
-   * @brief Creates a straight path from start to end
+   * @brief Advances next_edge_idx_ past zero-length edges
    */
-  nav_msgs::msg::Path makeStraightPath(
-    const geometry_msgs::msg::Point & start,
-    const geometry_msgs::msg::Point & end,
+  void skipZeroLengthEdges();
+
+  /**
+   * @brief Appends the following edges that are within max_merge_angle of the last point's
+   * heading and continue from it
+   * @param points Polyline to extend, with at least two points
+   * @param max_merge_angle Largest heading change between consecutive edges (rad)
+   */
+  void mergeAlignedEdges(std::vector<geometry_msgs::msg::Point> & points, double max_merge_angle);
+
+  /**
+   * @brief Creates a path along a polyline of straight segments
+   * @param points Polyline to follow, with at least two points
+   * @param density Distance between poses of the path (m)
+   */
+  nav_msgs::msg::Path makePolylinePath(
+    const std::vector<geometry_msgs::msg::Point> & points,
     double density) const;
 
   nav2_msgs::msg::Route route_;

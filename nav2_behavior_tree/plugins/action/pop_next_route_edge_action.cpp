@@ -12,8 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -27,6 +29,16 @@ namespace
 {
 // Edges shorter than this have no heading and are skipped
 constexpr double kMinSegmentLength = 1e-3;
+
+double segmentLength(const geometry_msgs::msg::Point & a, const geometry_msgs::msg::Point & b)
+{
+  return std::hypot(b.x - a.x, b.y - a.y);
+}
+
+double segmentHeading(const geometry_msgs::msg::Point & a, const geometry_msgs::msg::Point & b)
+{
+  return std::atan2(b.y - a.y, b.x - a.x);
+}
 }  // namespace
 
 PopNextRouteEdge::PopNextRouteEdge(
@@ -57,30 +69,78 @@ void PopNextRouteEdge::updateRoute(const nav2_msgs::msg::Route & route)
   next_edge_idx_ = 0;
 }
 
-nav_msgs::msg::Path PopNextRouteEdge::makeStraightPath(
-  const geometry_msgs::msg::Point & start,
-  const geometry_msgs::msg::Point & end,
+void PopNextRouteEdge::skipZeroLengthEdges()
+{
+  while (next_edge_idx_ < route_.edges.size()) {
+    const auto & edge = route_.edges[next_edge_idx_];
+    if (segmentLength(edge.start, edge.end) > kMinSegmentLength) {
+      return;
+    }
+    ++next_edge_idx_;
+  }
+}
+
+void PopNextRouteEdge::mergeAlignedEdges(
+  std::vector<geometry_msgs::msg::Point> & points,
+  double max_merge_angle)
+{
+  if (max_merge_angle <= 0.0) {
+    return;
+  }
+
+  while (true) {
+    skipZeroLengthEdges();
+    if (next_edge_idx_ >= route_.edges.size()) {
+      return;
+    }
+
+    const auto & edge = route_.edges[next_edge_idx_];
+    const auto & last = points.back();
+    if (segmentLength(last, edge.start) > kMinSegmentLength) {
+      return;
+    }
+
+    const double turn = segmentHeading(edge.start, edge.end) -
+      segmentHeading(points[points.size() - 2], last);
+    if (std::fabs(std::atan2(std::sin(turn), std::cos(turn))) > max_merge_angle) {
+      return;
+    }
+
+    points.push_back(edge.end);
+    ++next_edge_idx_;
+  }
+}
+
+nav_msgs::msg::Path PopNextRouteEdge::makePolylinePath(
+  const std::vector<geometry_msgs::msg::Point> & points,
   double density) const
 {
-  const double dx = end.x - start.x;
-  const double dy = end.y - start.y;
-  const double length = std::hypot(dx, dy);
-  const auto orientation =
-    nav2_util::geometry_utils::orientationAroundZAxis(std::atan2(dy, dx));
-
-  // Evenly spaced poses, including start and end
-  const size_t num_steps = std::max<size_t>(1, static_cast<size_t>(std::ceil(length / density)));
-
   nav_msgs::msg::Path path;
-  path.poses.reserve(num_steps + 1);
-  for (size_t i = 0; i <= num_steps; ++i) {
-    const double ratio = static_cast<double>(i) / static_cast<double>(num_steps);
-    geometry_msgs::msg::PoseStamped pose;
-    pose.pose.position.x = start.x + ratio * dx;
-    pose.pose.position.y = start.y + ratio * dy;
-    pose.pose.position.z = 0.0;
-    pose.pose.orientation = orientation;
-    path.poses.push_back(pose);
+  path.header.frame_id = route_.header.frame_id;
+
+  for (size_t seg = 0; seg + 1 < points.size(); ++seg) {
+    const auto & start = points[seg];
+    const auto & end = points[seg + 1];
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
+    const auto orientation =
+      nav2_util::geometry_utils::orientationAroundZAxis(std::atan2(dy, dx));
+
+    // Evenly spaced poses, including start and end
+    const size_t num_steps = std::max<size_t>(
+      1, static_cast<size_t>(std::ceil(std::hypot(dx, dy) / density)));
+
+    // Each segment after the first starts on the previous segment's last pose
+    for (size_t i = (seg == 0 ? 0 : 1); i <= num_steps; ++i) {
+      const double ratio = static_cast<double>(i) / static_cast<double>(num_steps);
+      geometry_msgs::msg::PoseStamped pose;
+      pose.header.frame_id = route_.header.frame_id;
+      pose.pose.position.x = start.x + ratio * dx;
+      pose.pose.position.y = start.y + ratio * dy;
+      pose.pose.position.z = 0.0;
+      pose.pose.orientation = orientation;
+      path.poses.push_back(pose);
+    }
   }
   return path;
 }
@@ -114,9 +174,12 @@ BT::NodeStatus PopNextRouteEdge::tick()
   double node_tolerance = 0.1;
   getInput("node_tolerance", node_tolerance);
 
-  nav_msgs::msg::Path path;
-  path.header.frame_id = route_.header.frame_id;
-  path.header.stamp = node->now();
+  double max_merge_angle = 0.0;
+  getInput("max_merge_angle", max_merge_angle);
+
+  // Polyline to drive: the approach, or edges merged while aligned
+  std::vector<geometry_msgs::msg::Point> points;
+  bool is_approach = false;
 
   // Drive to the route's first node if the robot is not on it
   if (!approach_checked_) {
@@ -136,44 +199,36 @@ BT::NodeStatus PopNextRouteEdge::tick()
 
     const auto & robot = current_pose.pose.position;
     const auto & first_node = route_.nodes.front().position;
-    const double dist = std::hypot(first_node.x - robot.x, first_node.y - robot.y);
+    const double dist = segmentLength(robot, first_node);
     if (dist > node_tolerance && dist > kMinSegmentLength) {
-      auto approach = makeStraightPath(robot, first_node, density);
-      approach.header = path.header;
-      for (auto & pose : approach.poses) {
-        pose.header = path.header;
-      }
-      setOutput("edge_path", approach);
-      setOutput(
-        "edge_heading", std::atan2(first_node.y - robot.y, first_node.x - robot.x));
-      return BT::NodeStatus::SUCCESS;
+      points = {robot, first_node};
+      is_approach = true;
     }
   }
 
-  // Skip zero-length edges
-  while (next_edge_idx_ < route_.edges.size()) {
-    const auto & edge = route_.edges[next_edge_idx_];
-    if (std::hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y) > kMinSegmentLength) {
-      break;
+  if (points.empty()) {
+    skipZeroLengthEdges();
+    if (next_edge_idx_ >= route_.edges.size()) {
+      setOutput("route_complete", true);
+      return BT::NodeStatus::FAILURE;
     }
+    const auto & edge = route_.edges[next_edge_idx_];
+    points = {edge.start, edge.end};
     ++next_edge_idx_;
   }
 
-  if (next_edge_idx_ >= route_.edges.size()) {
-    setOutput("route_complete", true);
-    return BT::NodeStatus::FAILURE;
+  // The approach is off the route, so it is never merged with route edges
+  if (!is_approach) {
+    mergeAlignedEdges(points, max_merge_angle);
   }
 
-  const auto & edge = route_.edges[next_edge_idx_];
-  ++next_edge_idx_;
-
-  auto edge_path = makeStraightPath(edge.start, edge.end, density);
-  edge_path.header = path.header;
+  auto edge_path = makePolylinePath(points, density);
+  edge_path.header.stamp = node->now();
   for (auto & pose : edge_path.poses) {
-    pose.header = path.header;
+    pose.header.stamp = edge_path.header.stamp;
   }
   setOutput("edge_path", edge_path);
-  setOutput("edge_heading", std::atan2(edge.end.y - edge.start.y, edge.end.x - edge.start.x));
+  setOutput("edge_heading", segmentHeading(points[0], points[1]));
   return BT::NodeStatus::SUCCESS;
 }
 
