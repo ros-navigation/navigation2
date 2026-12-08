@@ -23,6 +23,8 @@
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
+using rcl_interfaces::msg::ParameterType;
+
 namespace opennav_docking
 {
 
@@ -33,21 +35,28 @@ ControllerManager::ControllerManager(
 {
   logger_ = node->get_logger();
 
+  // Declare controller_manager.<name>, using the deprecated controller.<name> if it is set
+  auto declare = [&](const std::string & name, auto default_value) {
+      try {
+        default_value =
+          node->declare_or_get_parameter<decltype(default_value)>("controller." + name);
+        RCLCPP_WARN(
+          logger_, "Parameter 'controller.%s' is deprecated. Use 'controller_manager.%s' instead.",
+          name.c_str(), name.c_str());
+      } catch (const std::exception &) {
+      }
+      return node->declare_or_get_parameter("controller_manager." + name, default_value);
+    };
+
   std::string costmap_topic, footprint_topic;
-  use_collision_detection_ = node->declare_or_get_parameter(
-    "controller.use_collision_detection", true);
-  costmap_topic = node->declare_or_get_parameter("controller.costmap_topic",
-    std::string("local_costmap/costmap_raw"));
-  footprint_topic = node->declare_or_get_parameter("controller.footprint_topic",
+  use_collision_detection_ = declare("use_collision_detection", true);
+  costmap_topic = declare("costmap_topic", std::string("local_costmap/costmap_raw"));
+  footprint_topic = declare("footprint_topic",
     std::string("local_costmap/published_footprint"));
-  transform_tolerance_ = node->declare_or_get_parameter(
-    "controller.transform_tolerance", 0.1);
-  projection_time_ = node->declare_or_get_parameter(
-    "controller.projection_time", 5.0);
-  simulation_time_step_ = node->declare_or_get_parameter(
-    "controller.simulation_time_step", 0.1);
-  dock_collision_threshold_ = node->declare_or_get_parameter(
-    "controller.dock_collision_threshold", 0.3);
+  transform_tolerance_ = declare("transform_tolerance", 0.1);
+  projection_time_ = declare("projection_time", 5.0);
+  simulation_time_step_ = declare("simulation_time_step", 0.1);
+  dock_collision_threshold_ = declare("dock_collision_threshold", 0.3);
 
   std::vector<std::string> controller_names =
     node->declare_or_get_parameter("controllers", std::vector<std::string>{});
@@ -119,8 +128,8 @@ bool ControllerManager::selectController(const std::string & name)
   if (!controllers_.count(name)) {
     return false;
   }
-  controller_name_ = name;
-  controllers_[controller_name_]->reset();
+  selected_controller_name_ = name;
+  controllers_[selected_controller_name_]->reset();
   return true;
 }
 
@@ -130,8 +139,8 @@ bool ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
-  cmd = controllers_[controller_name_]->computeVelocityCommand(pose, backward);
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
+  cmd = controllers_[selected_controller_name_]->computeVelocityCommand(pose, backward);
   return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
     backward);
 }
@@ -141,7 +150,7 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   const geometry_msgs::msg::Twist & current_velocity,
   const double & dt)
 {
-  return controllers_[controller_name_]->computeRotateToHeadingCommand(
+  return controllers_[selected_controller_name_]->computeRotateToHeadingCommand(
     angular_distance_to_heading, current_velocity, dt);
 }
 
@@ -166,7 +175,7 @@ bool ControllerManager::isTrajectoryCollisionFree(
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = controllers_[controller_name_]->predictNextPose(
+    next_pose.pose = controllers_[selected_controller_name_]->predictNextPose(
       simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization
@@ -215,6 +224,17 @@ void ControllerManager::configureCollisionChecker(
     *costmap_sub_, *footprint_sub_, node->get_name());
 }
 
+// Strip the "controller_manager." or deprecated "controller." prefix from parameter name
+static std::string stripPrefix(const std::string & param_name)
+{
+  for (const std::string prefix : {"controller_manager.", "controller."}) {
+    if (param_name.find(prefix) == 0) {
+      return param_name.substr(prefix.size());
+    }
+  }
+  return "";
+}
+
 rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpdatesCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
@@ -223,13 +243,14 @@ rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpd
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
-    if (param_name != "controller.projection_time" &&
-      param_name != "controller.simulation_time_step" &&
-      param_name != "controller.dock_collision_threshold")
+    const std::string name = stripPrefix(param_name);
+    if (name != "projection_time" &&
+      name != "simulation_time_step" &&
+      name != "dock_collision_threshold")
     {
       continue;
     }
-    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE) {
+    if (param_type == ParameterType::PARAMETER_DOUBLE) {
       if (parameter.as_double() < 0.0) {
         RCLCPP_WARN(
         logger_, "The value of parameter '%s' is incorrectly set to %f, "
@@ -249,16 +270,16 @@ ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter>
 
   for (auto parameter : parameters) {
     const auto & param_type = parameter.get_type();
-    const auto & param_name = parameter.get_name();
-    if (param_name.find("controller.") != 0) {
+    const std::string param_name = stripPrefix(parameter.get_name());
+    if (param_name.empty()) {
       continue;
     }
     if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == "controller.projection_time") {
+      if (param_name == "projection_time") {
         projection_time_ = parameter.as_double();
-      } else if (param_name == "controller.simulation_time_step") {
+      } else if (param_name == "simulation_time_step") {
         simulation_time_step_ = parameter.as_double();
-      } else if (param_name == "controller.dock_collision_threshold") {
+      } else if (param_name == "dock_collision_threshold") {
         dock_collision_threshold_ = parameter.as_double();
       }
     }

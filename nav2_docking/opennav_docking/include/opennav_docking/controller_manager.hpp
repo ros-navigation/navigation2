@@ -159,7 +159,7 @@ protected:
   // Loaded controllers by name
   std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
   // Name of the selected controller
-  std::string controller_name_{"controller"};
+  std::string selected_controller_name_{"controller"};
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;

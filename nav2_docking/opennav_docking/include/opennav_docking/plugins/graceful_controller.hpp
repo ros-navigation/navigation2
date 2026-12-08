@@ -106,6 +106,9 @@ public:
 protected:
   /**
    * @brief Validate incoming parameter updates before applying them.
+   * This callback is triggered when one or more parameters are about to be updated.
+   * It checks the validity of parameter values and rejects updates that would lead
+   * to invalid or inconsistent configurations
    * @param parameters List of parameters that are being updated.
    * @return rcl_interfaces::msg::SetParametersResult Result indicating whether the update is accepted.
    */
@@ -114,6 +117,8 @@ protected:
 
   /**
    * @brief Apply parameter updates after validation
+   * This callback is executed when parameters have been successfully updated.
+   * It updates the internal configuration of the node with the new parameter values.
    * @param parameters List of parameters that have been updated.
    */
   void updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters);

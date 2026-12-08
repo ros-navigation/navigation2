@@ -229,15 +229,17 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 | controller.deceleration_max | Maximum deceleration (m/s²) used to compute a velocity limit based on distance to the goal: `v = sqrt(2 * dist * deceleration_max)` | double | 2.5     |
 | controller.rotate_to_heading_angular_vel | Angular velocity (rad/s) to rotate to the goal heading when rotate_to_dock is enabled | double | 1.0    |
 | controller.rotate_to_heading_max_angular_accel | Maximum angular acceleration (rad/s^2) to rotate to the goal heading when rotate_to_dock is enabled | double | 3.2    |
-| controller.use_collision_detection | Whether to use collision detection to avoid obstacles | bool | true     |
-| controller.costmap_topic | The topic to use for the costmap | string | "local_costmap/costmap_raw"     |
-| controller.footprint_topic | The topic to use for the robot's footprint | string | "local_costmap/published_footprint"     |
-| controller.transform_tolerance | Time with which to post-date the transform that is published, to indicate that this transform is valid into the future. | double | 0.1     |
-| controller.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
-| controller.simulation_time_step | Time step for projections (s). | double | 0.1     |
-| controller.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
+| controller_manager.use_collision_detection | Whether to use collision detection to avoid obstacles | bool | true     |
+| controller_manager.costmap_topic | The topic to use for the costmap | string | "local_costmap/costmap_raw"     |
+| controller_manager.footprint_topic | The topic to use for the robot's footprint | string | "local_costmap/published_footprint"     |
+| controller_manager.transform_tolerance | Time with which to post-date the transform that is published, to indicate that this transform is valid into the future. | double | 0.1     |
+| controller_manager.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
+| controller_manager.simulation_time_step | Time step for projections (s). | double | 0.1     |
+| controller_manager.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
 
 Note: `dock_plugins` and either `docks` or `dock_database` are required.
+
+Note: the `controller_manager.*` collision parameters were named `controller.*` before. The old names are deprecated but still read.
 
 
 | SimpleChargingDock Parameter | Description                                             | Type   | Default   |
