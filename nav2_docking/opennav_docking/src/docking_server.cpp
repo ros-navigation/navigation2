@@ -62,7 +62,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
     true);
 
   // Create composed utilities
-  controller_ = std::make_unique<ControllerManager>(node, tf_manager_, params_->base_frame);
+  controller_manager_ = std::make_unique<ControllerManager>(node, tf_manager_, params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
   if (!dock_db_->initialize(node, tf_manager_)) {
@@ -122,7 +122,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   dock_db_.reset();
   navigator_.reset();
   curr_dock_type_.clear();
-  controller_.reset();
+  controller_manager_.reset();
   vel_publisher_.reset();
   params_->dock_backwards.reset();
   odom_sub_.reset();
@@ -451,7 +451,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header = robot_pose.header;
-    command->twist = controller_->computeRotateToHeadingCommand(
+    command->twist = controller_manager_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel->twist, dt);
 
     vel_publisher_->publish(std::move(command));
@@ -524,7 +524,7 @@ bool DockingServer::approachDock(
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
-    if (!controller_->computeVelocityCommand(
+    if (!controller_manager_->computeVelocityCommand(
         target_pose.pose, collision_pose.pose, command->twist, base_to_fixed_transform, true,
         backward))
     {
@@ -644,7 +644,7 @@ bool DockingServer::getCommandToPose(
       tf_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
-  if (!controller_->computeVelocityCommand(
+  if (!controller_manager_->computeVelocityCommand(
       target_pose.pose, target_pose.pose, cmd, base_to_fixed_transform, is_docking, backward))
   {
     throw nav2_core::FailedToControl("Failed to get control");

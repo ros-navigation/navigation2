@@ -49,8 +49,32 @@ ControllerManager::ControllerManager(
   dock_collision_threshold_ = node->declare_or_get_parameter(
     "controller.dock_collision_threshold", 0.3);
 
-  control_law_ = controller_loader_.createSharedInstance("opennav_docking::GracefulController");
-  control_law_->configure(node, "controller");
+  std::vector<std::string> controller_names =
+    node->declare_or_get_parameter("controllers", std::vector<std::string>{});
+  for (const auto & name : controller_names) {
+    if (name == "controller") {
+      throw std::runtime_error(
+              "Controller name 'controller' is reserved for the default controller, "
+              "do not list it in the controllers parameter.");
+    }
+  }
+  // The default controller is always created
+  controller_names.insert(controller_names.begin(), "controller");
+
+  for (const auto & name : controller_names) {
+    if (controllers_.count(name)) {
+      throw std::runtime_error("Controller " + name + " is listed more than once.");
+    }
+    const std::string plugin_type = name == "controller" ?
+      std::string("opennav_docking::GracefulController") :
+      nav2::get_plugin_type_param(node, name);
+    auto controller = controller_loader_.createSharedInstance(plugin_type);
+    RCLCPP_INFO(
+      logger_, "Created docking controller plugin %s of type %s",
+      name.c_str(), plugin_type.c_str());
+    controller->configure(node, name);
+    controllers_.insert({name, controller});
+  }
 
   // Add callback for dynamic parameters
   post_set_params_handler_ = node->add_post_set_parameters_callback(
@@ -74,10 +98,10 @@ ControllerManager::~ControllerManager()
 {
   post_set_params_handler_.reset();
   on_set_params_handler_.reset();
-  if (control_law_) {
-    control_law_->cleanup();
+  for (auto & controller : controllers_) {
+    controller.second->cleanup();
   }
-  control_law_.reset();
+  controllers_.clear();
   trajectory_pub_.reset();
   collision_checker_.reset();
   costmap_sub_.reset();
@@ -90,7 +114,7 @@ bool ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
-  cmd = control_law_->computeVelocityCommand(pose, backward);
+  cmd = controllers_["controller"]->computeVelocityCommand(pose, backward);
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
     backward);
@@ -101,7 +125,7 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   const geometry_msgs::msg::Twist & current_velocity,
   const double & dt)
 {
-  return control_law_->computeRotateToHeadingCommand(
+  return controllers_["controller"]->computeRotateToHeadingCommand(
     angular_distance_to_heading, current_velocity, dt);
 }
 
@@ -126,7 +150,7 @@ bool ControllerManager::isTrajectoryCollisionFree(
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = control_law_->predictNextPose(
+    next_pose.pose = controllers_["controller"]->predictNextPose(
       simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization

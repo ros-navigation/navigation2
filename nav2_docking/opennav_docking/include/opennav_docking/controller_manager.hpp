@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
@@ -42,7 +43,7 @@ class ControllerManager
 {
 public:
   /**
-   * @brief Create a controller instance. Configure ROS 2 parameters.
+   * @brief Create controller instances. Configure ROS 2 parameters.
    *
    * @param node Lifecycle node
    * @param tf_manager Transform manager
@@ -141,7 +142,8 @@ protected:
   // Controller plugin, destroyed before its class loader
   pluginlib::ClassLoader<opennav_docking_core::Controller> controller_loader_{
     "opennav_docking_core", "opennav_docking_core::Controller"};
-  opennav_docking_core::Controller::Ptr control_law_;
+  // Loaded controllers by name
+  std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;

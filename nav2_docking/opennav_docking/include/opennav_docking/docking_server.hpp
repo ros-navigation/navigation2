@@ -241,7 +241,7 @@ protected:
 
   std::unique_ptr<DockDatabase> dock_db_;
   std::unique_ptr<Navigator> navigator_;
-  std::unique_ptr<ControllerManager> controller_;
+  std::unique_ptr<ControllerManager> controller_manager_;
   std::string curr_dock_type_;
 
   nav2::TransformManager::SharedPtr tf_manager_;
