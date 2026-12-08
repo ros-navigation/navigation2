@@ -60,7 +60,7 @@ class RerouteDemo:
     """
     Reroute the robot mid-drive.
 
-    Close an edge further along the staright path the robot is driving on, then trigger a reroute.
+    Close an edge further along the straight path the robot is driving on, then trigger a reroute.
     """
 
     def __init__(self, navigator: BasicNavigator) -> None:

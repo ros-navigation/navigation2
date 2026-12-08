@@ -84,7 +84,7 @@ RIGID_ROUTE_OVERRIDES: dict[str, dict[str, Any]] = {
         'boundary_radius_to_achieve_node': 0.5,
         # No CollisionMonitor: the behavior tree waits for blocked edges to clear
         'operations': ['AdjustSpeedLimit', 'ReroutingService'],
-        # Lets the demo close an edge mid-drive
+        # Allows the demo to close an edge mid-drive
         'edge_cost_functions': ['DistanceScorer', 'CostmapScorer', 'DynamicEdgesScorer'],
         'DynamicEdgesScorer': {
             'plugin': 'nav2_route::DynamicEdgesScorer',
