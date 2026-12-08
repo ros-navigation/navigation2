@@ -13,14 +13,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
+
 from geometry_msgs.msg import PoseStamped
+from nav2_msgs.action import ComputeAndTrackRoute
+from nav2_msgs.msg import RouteEdge
+from nav2_msgs.srv import DynamicEdges
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
 from nav2_simple_commander.utils import euler_to_quaternion
 import rclpy
+from rclpy.client import Client
+from rclpy.task import Future
+from std_srvs.srv import Trigger
 
 """
 Basic navigation demo to follow a route rigidly, one edge at a time.
+
+With reroute enabled, it closes an edge ahead of the robot mid-drive and asks the
+route server to reroute.
 """
+
+# Edges within this heading change are driven as one straight line (should match max_merge_angle)
+STRAIGHT_ANGLE = 0.1
 
 
 def makePose(navigator: BasicNavigator, x: float, y: float, yaw: float) -> PoseStamped:
@@ -33,6 +47,67 @@ def makePose(navigator: BasicNavigator, x: float, y: float, yaw: float) -> PoseS
     return pose
 
 
+def edgeHeading(edge: RouteEdge) -> float:
+    return math.atan2(edge.end.y - edge.start.y, edge.end.x - edge.start.x)
+
+
+def isStraight(a: RouteEdge, b: RouteEdge) -> bool:
+    diff = edgeHeading(b) - edgeHeading(a)
+    return abs(math.atan2(math.sin(diff), math.cos(diff))) <= STRAIGHT_ANGLE
+
+
+class RerouteDemo:
+    """
+    Reroute the robot mid-drive.
+
+    Close an edge further along the staright path the robot is driving on, then trigger a reroute.
+    """
+
+    def __init__(self, navigator: BasicNavigator) -> None:
+        self.navigator = navigator
+        self.done = False
+        self.close_client: Client = navigator.create_client(
+            DynamicEdges, 'route_server/DynamicEdgesScorer/adjust_edges')
+        self.reroute_client: Client = navigator.create_client(
+            Trigger, 'route_server/ReroutingService/reroute')
+        # The route server's tracking feedback, as seen by the behavior tree
+        self.feedback_sub = navigator.create_subscription(
+            ComputeAndTrackRoute.Impl.FeedbackMessage,
+            'compute_and_track_route/_action/feedback', self.feedbackCallback, 10)
+
+    def feedbackCallback(self, msg: ComputeAndTrackRoute.Impl.FeedbackMessage) -> None:
+        if self.done:
+            return
+        edges = msg.feedback.route.edges
+        ids = [edge.edgeid for edge in edges]
+        if msg.feedback.current_edge_id not in ids:
+            return
+        idx = ids.index(msg.feedback.current_edge_id)
+
+        # Wait until the robot is driving at least 3 edges in a straight line, then close
+        # the third one, so the new route has to turn off that line
+        if idx + 2 >= len(edges) or idx == 0:
+            return
+        if not (isStraight(edges[idx], edges[idx + 1]) and
+                isStraight(edges[idx + 1], edges[idx + 2])):
+            return
+
+        self.done = True
+        closed = edges[idx + 2]
+        self.navigator.info(
+            f'Closing edge {closed.edgeid} from ({closed.start.x:.1f}, {closed.start.y:.1f}) '
+            f'to ({closed.end.x:.1f}, {closed.end.y:.1f}) and rerouting')
+        request = DynamicEdges.Request()
+        request.closed_edges = [closed.edgeid]
+        self.close_client.call_async(request).add_done_callback(self.closedCallback)
+
+    def closedCallback(self, future: Future) -> None:
+        if not future.result() or not future.result().success:
+            self.navigator.error('Failed to close the edge')
+            return
+        self.reroute_client.call_async(Trigger.Request())
+
+
 def main() -> None:
     rclpy.init()
 
@@ -41,9 +116,11 @@ def main() -> None:
         for field in ('x', 'y', 'yaw'):
             node.declare_parameter(f'{name}.{field}', 0.0)
     node.declare_parameter('behavior_tree', '')
+    node.declare_parameter('reroute', False)
     start = [node.get_parameter(f'start_pose.{f}').value for f in ('x', 'y', 'yaw')]
     goal = [node.get_parameter(f'goal_pose.{f}').value for f in ('x', 'y', 'yaw')]
     behavior_tree = node.get_parameter('behavior_tree').value
+    reroute = node.get_parameter('reroute').value
     node.destroy_node()
 
     navigator = BasicNavigator()
@@ -51,6 +128,9 @@ def main() -> None:
     # Set our demo's initial pose
     navigator.setInitialPose(makePose(navigator, *start))
     navigator.waitUntilNav2Active()
+
+    if reroute:
+        reroute_demo = RerouteDemo(navigator)  # noqa: F841
 
     # Go to the goal with the rigid route behavior tree
     navigator.info(f'Driving the route rigidly to ({goal[0]:.2f}, {goal[1]:.2f})')

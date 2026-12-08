@@ -54,7 +54,8 @@ public:
           <BehaviorTree ID="MainTree">
             <PopNextRouteEdge route="{route}" current_pose="{current_pose}"
                               path_density="0.1" edge_path="{edge_path}"
-                              edge_heading="{edge_heading}" route_complete="{route_complete}"/>
+                              edge_heading="{edge_heading}" route_complete="{route_complete}"
+                              route_stamp="{route_stamp}"/>
           </BehaviorTree>
         </root>)";
     tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, blackboard_));
@@ -250,11 +251,13 @@ TEST_F(PopNextRouteEdgeTestFixture, test_new_route_restarts)
   setRobotPose(0.0, 0.0);
   blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, 1));
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(blackboard_->get<builtin_interfaces::msg::Time>("route_stamp").sec, 1);
 
   // Rerouted at (1, 0)
   setRobotPose(1.0, 0.0);
   blackboard_->set("route", makeRoute({{1.0, 0.0}, {1.0, 1.0}, {2.0, 1.0}}, 2));
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(blackboard_->get<builtin_interfaces::msg::Time>("route_stamp").sec, 2);
   auto path = edgePath();
   EXPECT_NEAR(path.poses.front().pose.position.x, 1.0, 1e-9);
   EXPECT_NEAR(path.poses.front().pose.position.y, 0.0, 1e-9);

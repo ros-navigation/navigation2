@@ -398,6 +398,7 @@
       <output_port name="edge_path" type="nav_msgs::msg::Path">Straight-line path along the next edge, or the next merged edges.</output_port>
       <output_port name="edge_heading" type="double">Heading of the next edge (rad).</output_port>
       <output_port name="route_complete" type="bool">Whether all edges of the route have been output.</output_port>
+      <output_port name="route_stamp" type="builtin_interfaces::msg::Time">Stamp of the route edge_path comes from.</output_port>
     </Action>
 
     <Action ID="ComputeRelativeHeading">
@@ -461,6 +462,11 @@
     <Condition ID="GlobalUpdatedGoal">
       <input_port name="goal" type="geometry_msgs::msg::PoseStamped">Destination to check. Takes in a blackboard variable, "{goal}" if not specified.</input_port>
       <input_port name="goals" type="nav_msgs::msg::Goals">Vector of goals to check. Takes in a blackboard variable, "{goals}" if not specified.</input_port>
+    </Condition>
+
+    <Condition ID="RouteUpdated">
+      <input_port name="route" type="nav2_msgs::msg::Route">Current route.</input_port>
+      <input_port name="route_stamp" type="builtin_interfaces::msg::Time">Stamp of the route the robot is following.</input_port>
     </Condition>
 
     <Condition ID="IsBatteryLow">

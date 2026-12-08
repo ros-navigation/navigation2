@@ -229,6 +229,7 @@ BT::NodeStatus PopNextRouteEdge::tick()
   }
   setOutput("edge_path", edge_path);
   setOutput("edge_heading", segmentHeading(points[0], points[1]));
+  setOutput("route_stamp", route_.header.stamp);
   return BT::NodeStatus::SUCCESS;
 }
 

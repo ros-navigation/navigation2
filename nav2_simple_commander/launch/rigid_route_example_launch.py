@@ -84,6 +84,11 @@ RIGID_ROUTE_OVERRIDES: dict[str, dict[str, Any]] = {
         'boundary_radius_to_achieve_node': 0.5,
         # No CollisionMonitor: the behavior tree waits for blocked edges to clear
         'operations': ['AdjustSpeedLimit', 'ReroutingService'],
+        # Lets the demo close an edge mid-drive
+        'edge_cost_functions': ['DistanceScorer', 'CostmapScorer', 'DynamicEdgesScorer'],
+        'DynamicEdgesScorer': {
+            'plugin': 'nav2_route::DynamicEdgesScorer',
+        },
     },
 }
 
@@ -224,6 +229,7 @@ def generate_launch_description() -> LaunchDescription:
             'start_pose': ROUTE_START,
             'goal_pose': ROUTE_GOAL,
             'behavior_tree': bt_xml_file,
+            'reroute': True,
         }],
         emulate_tty=True,
         output='screen')

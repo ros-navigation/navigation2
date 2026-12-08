@@ -41,7 +41,7 @@ namespace nav2_behavior_tree
  * @code
  * <PopNextRouteEdge route="{route}" current_pose="{current_pose}" path_density="0.05"
  *                   max_merge_angle="0.1" edge_path="{edge_path}" edge_heading="{edge_heading}"
- *                   route_complete="{route_complete}"/>
+ *                   route_complete="{route_complete}" route_stamp="{edge_route_stamp}"/>
  * @endcode
  */
 class PopNextRouteEdge : public BT::ActionNodeBase
@@ -79,6 +79,8 @@ public:
       BT::OutputPort<double>("edge_heading", "Heading of the next (first merged) edge (rad)"),
       BT::OutputPort<bool>(
         "route_complete", "Whether all edges of the route have been output"),
+      BT::OutputPort<builtin_interfaces::msg::Time>(
+        "route_stamp", "Stamp of the route edge_path comes from"),
     };
   }
 
