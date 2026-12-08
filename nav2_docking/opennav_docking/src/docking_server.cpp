@@ -693,7 +693,7 @@ void DockingServer::undockRobot()
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
 
     // Check if the robot is docked before proceeding
-    if (dock->isCharger() && (!dock->isDocked() && !dock->isCharging())) {
+    if (!dock->isDocked() && (!dock->isCharger() || !dock->isCharging())) {
       RCLCPP_INFO(get_logger(), "Robot is not in the dock, no need to undock");
       return;
     }
