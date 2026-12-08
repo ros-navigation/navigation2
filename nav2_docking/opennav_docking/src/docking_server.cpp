@@ -328,34 +328,10 @@ void DockingServer::dockRobot()
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
-  } catch (nav2_core::DockNotInDB & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::DOCK_NOT_IN_DB;
-  } catch (nav2_core::DockNotValid & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::DOCK_NOT_VALID;
-  } catch (nav2_core::FailedToStage & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::FAILED_TO_STAGE;
-  } catch (nav2_core::FailedToDetectDock & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::FAILED_TO_DETECT_DOCK;
-  } catch (nav2_core::FailedToControl & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::FAILED_TO_CONTROL;
-  } catch (nav2_core::FailedToCharge & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::FAILED_TO_CHARGE;
   } catch (nav2_core::DockingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::UNKNOWN;
+    result->error_code = e.errorCode();
   } catch (std::exception & e) {
     result->error_code = DockRobot::Result::UNKNOWN;
     result->error_msg = e.what();
@@ -783,18 +759,10 @@ void DockingServer::undockRobot()
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
-  } catch (nav2_core::DockNotValid & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::DOCK_NOT_VALID;
-  } catch (nav2_core::FailedToControl & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::FAILED_TO_CONTROL;
   } catch (nav2_core::DockingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = DockRobot::Result::UNKNOWN;
+    result->error_code = e.errorCode();
   } catch (std::exception & e) {
     result->error_msg = std::string("Internal error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());

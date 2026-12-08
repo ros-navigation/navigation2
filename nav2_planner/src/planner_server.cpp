@@ -21,6 +21,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <utility>
 
@@ -363,6 +364,24 @@ bool PlannerServer::validatePath(
   return true;
 }
 
+template<typename T>
+void PlannerServer::terminateWithError(
+  typename nav2::SimpleActionServer<T>::SharedPtr & action_server,
+  std::shared_ptr<typename T::Result> result,
+  const geometry_msgs::msg::PoseStamped & start,
+  const geometry_msgs::msg::PoseStamped & goal,
+  const std::string & planner_id,
+  const nav2_core::PlannerException & ex)
+{
+  exceptionWarning(start, goal, planner_id, ex, result->error_msg);
+  if constexpr (std::is_same_v<T, ActionToPose>) {
+    result->error_code = ex.toPoseErrorCode();
+  } else {
+    result->error_code = ex.throughPosesErrorCode();
+  }
+  action_server->terminate_current(result);
+}
+
 void PlannerServer::computePlanThroughPoses()
 {
   std::lock_guard<std::mutex> lock_reinit(param_handler_->getMutex());
@@ -494,13 +513,12 @@ void PlannerServer::computePlanThroughPoses()
     RCLCPP_INFO(get_logger(), "%s", result->error_msg.c_str());
     action_server_poses_->terminate_all();
   } catch (nav2_core::PlannerException & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ex.errorCode();
-    action_server_poses_->terminate_current(result);
+    terminateWithError<ActionThroughPoses>(
+      action_server_poses_, result, curr_start, curr_goal, goal->planner_id, ex);
   } catch (std::exception & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::UNKNOWN;
-    action_server_poses_->terminate_current(result);
+    terminateWithError<ActionThroughPoses>(
+      action_server_poses_, result, curr_start, curr_goal, goal->planner_id,
+      nav2_core::PlannerException(ex.what()));
   }
 }
 
@@ -571,15 +589,12 @@ PlannerServer::computePlan()
     RCLCPP_INFO(get_logger(), "%s", result->error_msg.c_str());
     action_server_pose_->terminate_all();
   } catch (nav2_core::PlannerException & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    // Exceptions carry ComputePathThroughPoses codes, shift them to the ComputePathToPose range
-    result->error_code = ex.errorCode() -
-      (ActionThroughPosesResult::UNKNOWN - ActionToPoseResult::UNKNOWN);
-    action_server_pose_->terminate_current(result);
+    terminateWithError<ActionToPose>(
+      action_server_pose_, result, start, goal->goal, goal->planner_id, ex);
   } catch (std::exception & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::UNKNOWN;
-    action_server_pose_->terminate_current(result);
+    terminateWithError<ActionToPose>(
+      action_server_pose_, result, start, goal->goal, goal->planner_id,
+      nav2_core::PlannerException(ex.what()));
   }
 }
 

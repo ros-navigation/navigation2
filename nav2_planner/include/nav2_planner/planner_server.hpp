@@ -221,6 +221,24 @@ protected:
     const std::exception & ex,
     std::string & msg);
 
+  /**
+   * @brief Abort the current goal, reporting the exception's error code for action T
+   * @param action_server Action server of the goal to abort
+   * @param result Result to send, which receives the error code and message
+   * @param start Start pose of the failed plan
+   * @param goal Goal pose of the failed plan
+   * @param planner_id Planner that failed
+   * @param ex Exception that caused the failure
+   */
+  template<typename T>
+  void terminateWithError(
+    typename nav2::SimpleActionServer<T>::SharedPtr & action_server,
+    std::shared_ptr<typename T::Result> result,
+    const geometry_msgs::msg::PoseStamped & start,
+    const geometry_msgs::msg::PoseStamped & goal,
+    const std::string & planner_id,
+    const nav2_core::PlannerException & ex);
+
   // Our action server implements the ComputePathToPose action
   typename ActionServerToPose::SharedPtr action_server_pose_;
   typename ActionServerThroughPoses::SharedPtr action_server_poses_;

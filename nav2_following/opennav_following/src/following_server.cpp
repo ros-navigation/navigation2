@@ -294,26 +294,14 @@ void FollowingServer::followObject()
       }
       loop_rate.sleep();
     }
-  } catch (const nav2_core::FollowingTFError & e) {
-    result->error_msg = std::string("Transform error: ") + e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = FollowObject::Result::TF_ERROR;
   } catch (const tf2::TransformException & e) {
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = FollowObject::Result::TF_ERROR;
-  } catch (nav2_core::FailedToDetectObject & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = FollowObject::Result::FAILED_TO_DETECT_OBJECT;
-  } catch (nav2_core::FailedToControl & e) {
-    result->error_msg = e.what();
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = FollowObject::Result::FAILED_TO_CONTROL;
   } catch (nav2_core::FollowingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = FollowObject::Result::UNKNOWN;
+    result->error_code = e.errorCode();
   } catch (std::exception & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());

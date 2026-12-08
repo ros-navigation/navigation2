@@ -313,40 +313,10 @@ void SmootherServer::smoothPlan()
       rclcpp::Duration(result->smoothing_duration).seconds());
 
     action_server_->succeeded_current(result);
-  } catch (nav2_core::InvalidSmoother & ex) {
-    result->error_msg = ex.what();
-    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::INVALID_SMOOTHER;
-    action_server_->terminate_current(result);
-    return;
-  } catch (nav2_core::SmootherTimedOut & ex) {
-    result->error_msg = ex.what();
-    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::TIMEOUT;
-    action_server_->terminate_current(result);
-    return;
-  } catch (nav2_core::SmoothedPathInCollision & ex) {
-    result->error_msg = ex.what();
-    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::SMOOTHED_PATH_IN_COLLISION;
-    action_server_->terminate_current(result);
-    return;
-  } catch (nav2_core::FailedToSmoothPath & ex) {
-    result->error_msg = ex.what();
-    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::FAILED_TO_SMOOTH_PATH;
-    action_server_->terminate_current(result);
-    return;
-  } catch (nav2_core::InvalidPath & ex) {
-    result->error_msg = ex.what();
-    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::INVALID_PATH;
-    action_server_->terminate_current(result);
-    return;
   } catch (nav2_core::SmootherException & ex) {
     result->error_msg = ex.what();
     RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
-    result->error_code = ActionResult::UNKNOWN;
+    result->error_code = ex.errorCode();
     action_server_->terminate_current(result);
     return;
   } catch (std::exception & ex) {
