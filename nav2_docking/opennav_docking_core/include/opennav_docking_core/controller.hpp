@@ -63,6 +63,11 @@ public:
   virtual void deactivate() = 0;
 
   /**
+   * @brief Reset the state of the controller if necessary before a docking or undocking action
+   */
+  virtual void reset() {}
+
+  /**
    * @brief Compute a velocity command using control law.
    * @param pose Target pose, in robot centric coordinates.
    * @param backward If true, robot will drive backwards to goal.

@@ -73,6 +73,7 @@ ControllerManager::ControllerManager(
       logger_, "Created docking controller plugin %s of type %s",
       name.c_str(), plugin_type.c_str());
     controller->configure(node, name);
+    controller->reset();
     controllers_.insert({name, controller});
   }
 
@@ -119,6 +120,7 @@ bool ControllerManager::selectController(const std::string & name)
     return false;
   }
   controller_name_ = name;
+  controllers_[controller_name_]->reset();
   return true;
 }
 
