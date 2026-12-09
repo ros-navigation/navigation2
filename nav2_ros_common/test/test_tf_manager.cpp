@@ -121,6 +121,54 @@ TEST_F(TransformManagerTest, TimedLookupsRequireDedicatedThreadConfiguration)
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 }
 
+TEST_F(TransformManagerTest, StampedPoseMatchesStampedTransform)
+{
+  addTransform(3, 1.0);
+  addTransform(8, 4.0);
+  const rclcpp::Time stamp(3, 0, RCL_ROS_TIME);
+  std::string error = "stale";
+  const auto transform = tf_manager_.getStampedTransform("odom", "base_link", stamp, 0.0);
+  const auto pose = tf_manager_.getStampedPose("odom", "base_link", stamp, 0.0, &error);
+  ASSERT_TRUE(transform);
+  ASSERT_TRUE(pose);
+  EXPECT_TRUE(error.empty());
+  EXPECT_EQ(pose->header, transform->header);
+  EXPECT_DOUBLE_EQ(pose->pose.position.x, 1.0);
+  EXPECT_DOUBLE_EQ(pose->pose.orientation.z, 0.6);
+  EXPECT_DOUBLE_EQ(pose->pose.orientation.w, 0.8);
+
+  // A zero stamp requests the latest common time, with no staleness check.
+  const rclcpp::Time zero(0, 0, RCL_ROS_TIME);
+  const auto latest = tf_manager_.getStampedPose("odom", "base_link", zero, 0.0);
+  ASSERT_TRUE(latest);
+  EXPECT_EQ(latest->header.stamp.sec, 8);
+  EXPECT_DOUBLE_EQ(latest->pose.position.x, 4.0);
+
+  // Equal frames return an identity pose stamped with the requested stamp.
+  const auto identity = tf_manager_.getStampedPose("base_link", "base_link", stamp, 0.0);
+  ASSERT_TRUE(identity);
+  EXPECT_EQ(rclcpp::Time(identity->header.stamp), stamp);
+  EXPECT_DOUBLE_EQ(identity->pose.orientation.w, 1.0);
+}
+
+TEST_F(TransformManagerTest, StampedPoseReportsFailures)
+{
+  addTransform(8, 1.0);
+  const rclcpp::Time zero(0, 0, RCL_ROS_TIME);
+  std::string error;
+  EXPECT_EQ(tf_manager_.getStampedPose("odom", "missing", zero, 0.0, &error), std::nullopt);
+  EXPECT_FALSE(error.empty());
+
+  error.clear();
+  EXPECT_EQ(tf_manager_.getStampedPose("odom", "base_link", zero, -0.1, &error), std::nullopt);
+  EXPECT_FALSE(error.empty());
+
+  // Waiting requires a dedicated TF thread, which this fixture does not have.
+  error.clear();
+  EXPECT_EQ(tf_manager_.getStampedPose("odom", "base_link", zero, 0.1, &error), std::nullopt);
+  EXPECT_FALSE(error.empty());
+}
+
 TEST_F(TransformManagerTest, PoseTransformConversionsPreserveHeaderAndGeometry)
 {
   addTransform(9, 1.0);
