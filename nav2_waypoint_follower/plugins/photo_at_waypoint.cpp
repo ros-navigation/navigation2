@@ -20,6 +20,7 @@
 #include "pluginlib/class_list_macros.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_waypoint_follower
 {
@@ -128,6 +129,13 @@ bool PhotoAtWaypoint::processAtWaypoint(
 
 void PhotoAtWaypoint::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    static rclcpp::Clock steady_clock(RCL_STEADY_TIME);
+    RCLCPP_ERROR_THROTTLE(
+      logger_, steady_clock, 5000, "Received image message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<std::mutex> guard(global_mutex_);
   curr_frame_msg_ = msg;
 }

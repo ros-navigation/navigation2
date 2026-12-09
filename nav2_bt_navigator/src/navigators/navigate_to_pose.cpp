@@ -21,6 +21,7 @@
 #include "nav2_util/path_utils.hpp"
 #include "nav2_msgs/msg/tracking_feedback.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_bt_navigator
 {
@@ -95,6 +96,11 @@ NavigateToPoseNavigator::cleanup()
 bool
 NavigateToPoseNavigator::goalReceived(ActionT::Goal::ConstSharedPtr goal)
 {
+  if (!nav2::validateMsg(*goal)) {
+    RCLCPP_ERROR(logger_, "Received goal is malformed. Rejecting.");
+    return false;
+  }
+
   return initializeGoalPose(goal);
 }
 
@@ -275,6 +281,11 @@ void
 NavigateToPoseNavigator::onGoalPoseReceived(
   const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose)
 {
+  if (!nav2::validateMsg(*pose)) {
+    RCLCPP_ERROR(logger_, "Received goal_pose message is malformed. Rejecting.");
+    return;
+  }
+
   ActionT::Goal goal;
   goal.pose = *pose;
   self_client_->async_send_goal(goal);

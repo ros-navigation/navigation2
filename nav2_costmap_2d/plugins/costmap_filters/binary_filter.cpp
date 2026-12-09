@@ -109,6 +109,11 @@ void BinaryFilter::initializeFilter(
 void BinaryFilter::filterInfoCallback(
   const nav2_msgs::msg::CostmapFilterInfo::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received filter info message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   nav2::LifecycleNode::SharedPtr node = node_.lock();

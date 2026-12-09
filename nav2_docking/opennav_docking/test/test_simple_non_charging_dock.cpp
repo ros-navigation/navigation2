@@ -323,6 +323,7 @@ TEST(SimpleNonChargingDockTests, RefinedPoseTest)
   geometry_msgs::msg::PoseStamped detected_pose;
   detected_pose.header.stamp = node->now();
   detected_pose.header.frame_id = "my_frame";
+  detected_pose.pose.orientation.w = 1.0;
   detected_pose.pose.position.x = 0.1;
   detected_pose.pose.position.y = -0.5;
   pub->publish(detected_pose);
@@ -360,6 +361,7 @@ TEST(SimpleNonChargingDockTests, RefinedPoseNotTransform)
   geometry_msgs::msg::PoseStamped detected_pose;
   detected_pose.header.stamp = node->now();
   detected_pose.header.frame_id = "my_frame";
+  detected_pose.pose.orientation.w = 1.0;
   detected_pose.pose.position.x = 1.0;
   detected_pose.pose.position.y = 1.0;
   pub->publish(detected_pose);
@@ -414,6 +416,7 @@ TEST(SimpleNonChargingDockTests, IsDockedTransformException)
   geometry_msgs::msg::PoseStamped detected_pose;
   detected_pose.header.stamp = node->now();
   detected_pose.header.frame_id = "my_frame";
+  detected_pose.pose.orientation.w = 1.0;
   detected_pose.pose.position.x = 1.0;
   detected_pose.pose.position.y = 1.0;
   pub->publish(detected_pose);
@@ -588,7 +591,10 @@ TEST(SimpleNonChargingDockTests, SubscriptionCallback)
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
   // Publish a message to trigger the subscription callback.
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  valid_pose.pose.orientation.w = 1.0;
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 
@@ -696,7 +702,10 @@ TEST(SimpleNonChargingDockTests, SubscriptionPersistent)
   }
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  valid_pose.pose.orientation.w = 1.0;
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 

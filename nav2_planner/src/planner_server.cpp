@@ -27,6 +27,7 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_util/costmap.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_costmap_2d/costmap_layer.hpp"
@@ -241,6 +242,11 @@ PlannerServer::on_shutdown(const rclcpp_lifecycle::State &)
 template<typename T>
 bool PlannerServer::goalReceived(std::shared_ptr<const typename T::Goal> goal)
 {
+  if (!nav2::validateMsg(*goal)) {
+    RCLCPP_ERROR(get_logger(), "Received goal is malformed. Rejecting.");
+    return false;
+  }
+
   if (planners_.find(goal->planner_id) == planners_.end()) {
     if (planners_.size() == 1 && goal->planner_id.empty()) {
       RCLCPP_WARN_ONCE(

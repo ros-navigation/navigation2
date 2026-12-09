@@ -23,6 +23,7 @@
 #include "nav2_util/path_utils.hpp"
 #include "nav2_msgs/msg/tracking_feedback.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_bt_navigator
 {
@@ -85,6 +86,11 @@ NavigateThroughPosesNavigator::getDefaultBTFilepath(
 bool
 NavigateThroughPosesNavigator::goalReceived(ActionT::Goal::ConstSharedPtr goal)
 {
+  if (!nav2::validateMsg(*goal)) {
+    RCLCPP_ERROR(logger_, "Received goal is malformed. Rejecting.");
+    return false;
+  }
+
   return initializeGoalPoses(goal);
 }
 

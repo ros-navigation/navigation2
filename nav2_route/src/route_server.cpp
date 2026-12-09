@@ -13,6 +13,7 @@
 // limitations under the License. Reserved.
 
 #include "nav2_route/route_server.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using std::placeholders::_1;
 using std::placeholders::_2;
@@ -41,12 +42,27 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   compute_route_server_ = create_action_server<ComputeRoute>(
     "compute_route",
     std::bind(&RouteServer::computeRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    [this](std::shared_ptr<const ComputeRoute::Goal> goal) {
+      if (!nav2::validateMsg(*goal)) {
+        RCLCPP_ERROR(get_logger(), "Received compute route goal is malformed. Rejecting.");
+        return false;
+      }
+      return true;
+    },
+    nullptr, std::chrono::milliseconds(500), true);
 
   compute_and_track_route_server_ = create_action_server<ComputeAndTrackRoute>(
     "compute_and_track_route",
     std::bind(&RouteServer::computeAndTrackRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    [this](std::shared_ptr<const ComputeAndTrackRoute::Goal> goal) {
+      if (!nav2::validateMsg(*goal)) {
+        RCLCPP_ERROR(
+          get_logger(), "Received compute and track route goal is malformed. Rejecting.");
+        return false;
+      }
+      return true;
+    },
+    nullptr, std::chrono::milliseconds(500), true);
 
   set_graph_service_ = node->create_service<nav2_msgs::srv::SetRouteGraph>(
     std::string(node->get_name()) + "/set_route_graph",

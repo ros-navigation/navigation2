@@ -28,6 +28,7 @@
 
 #include "nav2_collision_monitor/kinematics.hpp"
 #include "nav2_collision_monitor/polygon_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -702,6 +703,12 @@ void Polygon::updateParametersCallback(
 
 void Polygon::polygonCallback(geometry_msgs::msg::PolygonStamped::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      logger_, "[%s]: Received polygon message is malformed. Rejecting.", polygon_name_.c_str());
+    return;
+  }
+
   RCLCPP_INFO_THROTTLE(
     logger_,
     *node_clock_,

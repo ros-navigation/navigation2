@@ -17,6 +17,7 @@
 
 #include "nav2_route/plugins/edge_cost_functions/dynamic_edges_scorer.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_route
 {
@@ -46,6 +47,12 @@ void DynamicEdgesScorer::closedEdgesCb(
   const std::shared_ptr<nav2_msgs::srv::DynamicEdges::Request> request,
   std::shared_ptr<nav2_msgs::srv::DynamicEdges::Response> response)
 {
+  if (!nav2::validateMsg(*request)) {
+    RCLCPP_ERROR(logger_, "Received dynamic edges request is malformed. Rejecting.");
+    response->success = false;
+    return;
+  }
+
   RCLCPP_INFO(logger_, "Edge closure and cost adjustment in progress!");
 
   // Add new closed edges

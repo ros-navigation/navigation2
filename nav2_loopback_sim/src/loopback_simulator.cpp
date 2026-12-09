@@ -24,6 +24,7 @@
 #include <chrono>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
@@ -254,6 +255,11 @@ void LoopbackSimulator::setupTimerCallback()
 void LoopbackSimulator::cmdVelCallback(
   const geometry_msgs::msg::Twist::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received cmd_vel message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_DEBUG(get_logger(), "Received cmd_vel");
   if (!has_initial_pose_) {
     return;
@@ -265,6 +271,11 @@ void LoopbackSimulator::cmdVelCallback(
 void LoopbackSimulator::cmdVelStampedCallback(
   const geometry_msgs::msg::TwistStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received cmd_vel message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_DEBUG(get_logger(), "Received cmd_vel");
   if (!has_initial_pose_) {
     return;
@@ -276,6 +287,11 @@ void LoopbackSimulator::cmdVelStampedCallback(
 void LoopbackSimulator::initialPoseCallback(
   const geometry_msgs::msg::PoseWithCovarianceStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received initial pose message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_INFO(get_logger(), "Received initial pose!");
 
   if (!has_initial_pose_) {

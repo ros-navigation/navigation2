@@ -19,6 +19,7 @@
 #include "opennav_docking_core/docking_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -55,7 +56,14 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   following_action_server_ = node->create_action_server<FollowObject>(
     "follow_object",
     std::bind(&FollowingServer::followObject, this),
-    nullptr, nullptr, std::chrono::milliseconds(500),
+    [this](std::shared_ptr<const FollowObject::Goal> goal) {
+      if (!nav2::validateMsg(*goal)) {
+        RCLCPP_ERROR(get_logger(), "Received follow object goal is malformed. Rejecting.");
+        return false;
+      }
+      return true;
+    },
+    nullptr, std::chrono::milliseconds(500),
     true);
 
   // Create the controller
@@ -218,6 +226,10 @@ void FollowingServer::followObject()
         dynamic_pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
           pose_topic,
           [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+            if (!nav2::validateMsg(*pose)) {
+              RCLCPP_ERROR(get_logger(), "Received detected pose message is malformed. Rejecting.");
+              return;
+            }
             detected_dynamic_pose_ = *pose;
           },
           nav2::qos::StandardTopicQoS(1));  // Only want the most recent pose

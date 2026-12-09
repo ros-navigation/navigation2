@@ -24,6 +24,7 @@
 #include "nav2_smoother/nav2_smoother.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::chrono_literals;
 
@@ -236,6 +237,11 @@ bool SmootherServer::findSmootherId(
 
 bool SmootherServer::goalReceived(std::shared_ptr<const Action::Goal> goal)
 {
+  if (!nav2::validateMsg(*goal)) {
+    RCLCPP_ERROR(get_logger(), "Received goal is malformed. Rejecting.");
+    return false;
+  }
+
   std::string current_smoother;
   if (!findSmootherId(goal->smoother_id, current_smoother)) {
     RCLCPP_WARN(

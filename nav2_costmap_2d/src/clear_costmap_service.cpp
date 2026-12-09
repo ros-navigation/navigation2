@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_costmap_2d/clear_costmap_service.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 
@@ -81,6 +82,12 @@ void ClearCostmapService::clearExceptRegionCallback(
   const shared_ptr<ClearExceptRegion::Request> request,
   const shared_ptr<ClearExceptRegion::Response> response)
 {
+  if (!nav2::validateMsg(*request)) {
+    RCLCPP_ERROR(logger_, "Received clear except region request is malformed. Rejecting.");
+    response->success = false;
+    return;
+  }
+
   RCLCPP_INFO_STREAM(
     logger_,
       "Received request to clear except a region for " <<
@@ -95,6 +102,12 @@ void ClearCostmapService::clearAroundRobotCallback(
   const shared_ptr<ClearAroundRobot::Request> request,
   const shared_ptr<ClearAroundRobot::Response> response)
 {
+  if (!nav2::validateMsg(*request)) {
+    RCLCPP_ERROR(logger_, "Received clear around robot request is malformed. Rejecting.");
+    response->success = false;
+    return;
+  }
+
   RCLCPP_INFO_STREAM(
     logger_,
       "Received request to clear around robot for " <<
@@ -109,6 +122,12 @@ void ClearCostmapService::clearAroundPoseCallback(
   const shared_ptr<ClearAroundPose::Request> request,
   const shared_ptr<ClearAroundPose::Response> response)
 {
+  if (!nav2::validateMsg(*request)) {
+    RCLCPP_ERROR(logger_, "Received clear around pose request is malformed. Rejecting.");
+    response->success = false;
+    return;
+  }
+
   RCLCPP_INFO_STREAM(
     logger_,
       "Received request to clear around pose for " <<
