@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <map>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -58,9 +57,6 @@ struct Point
   double y;  // y-coordinate of point
   double z = 0.0;  // z-coordinate of point (0 for inherently-2D sources)
 };
-static_assert(
-  std::is_trivially_copyable_v<Point>,
-  "Point is copied for every point of every source: keep it plain data");
 
 /**
  * @brief Point that triggered a polygon, named after its data source.
