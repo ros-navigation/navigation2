@@ -32,15 +32,15 @@ nav2_package()
 set(executable_name opennav_docking)
 set(library_name ${executable_name}_core)
 
-add_library(controller SHARED
+add_library(controller_manager SHARED
   src/controller_manager.cpp
 )
-target_include_directories(controller
+target_include_directories(controller_manager
   PUBLIC
   "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
   "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
 )
-target_link_libraries(controller PUBLIC
+target_link_libraries(controller_manager PUBLIC
   geometry_msgs::geometry_msgs
   nav2_graceful_controller::nav2_graceful_controller
   nav2_ros_common::nav2_ros_common
@@ -85,7 +85,7 @@ target_include_directories(${library_name}
 )
 target_link_libraries(${library_name} PUBLIC
   angles::angles
-  controller
+  controller_manager
   geometry_msgs::geometry_msgs
   nav2_core::nav2_core
   nav2_msgs::nav2_msgs
@@ -176,7 +176,8 @@ target_link_libraries(simple_non_charging_dock PRIVATE
 
 pluginlib_export_plugin_description_file(opennav_docking_core plugins.xml)
 
-install(TARGETS ${library_name} controller graceful_controller simple_charging_dock
+install(TARGETS ${library_name} controller_manager graceful_controller
+  simple_charging_dock
   simple_non_charging_dock
   EXPORT ${PROJECT_NAME}
   ARCHIVE DESTINATION lib

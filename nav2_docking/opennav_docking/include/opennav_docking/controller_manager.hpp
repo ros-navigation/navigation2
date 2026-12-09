@@ -153,10 +153,9 @@ protected:
   std::mutex dynamic_params_lock_;
 
   rclcpp::Logger logger_{rclcpp::get_logger("Controller")};
-  // Controller plugin, destroyed before its class loader
   pluginlib::ClassLoader<opennav_docking_core::Controller> controller_loader_{
     "opennav_docking_core", "opennav_docking_core::Controller"};
-  // Loaded controllers by name
+  // Loaded controllers by name and destroyed before their pluginlib class loader
   std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
   // Name of the selected controller
   std::string selected_controller_name_{"controller"};
