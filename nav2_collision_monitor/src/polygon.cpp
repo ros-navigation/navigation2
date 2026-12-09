@@ -371,18 +371,22 @@ double Polygon::getCollisionTime(
   Velocity vel = velocity;
 
   std::vector<std::string> polygon_sources_names = getSourcesNames();
-  std::vector<Point> collision_points;
+  std::vector<const std::vector<Point> *> sources_points;
 
-  // Save all points coming from the sources associated with current polygon
+  // Gather the points of the sources associated with current polygon without copying them
   for (const auto & source_name : polygon_sources_names) {
     const auto & iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
-      collision_points.insert(collision_points.end(), iter->second.begin(), iter->second.end());
+      sources_points.push_back(&iter->second);
     }
   }
 
   // Check static polygon
-  if (getPointsInside(collision_points, out_triggering_points) >= min_points_) {
+  int static_points_inside = 0;
+  for (const std::vector<Point> * points : sources_points) {
+    static_points_inside += getPointsInside(*points, out_triggering_points);
+  }
+  if (static_points_inside >= min_points_) {
     return 0.0;
   }
 
@@ -394,11 +398,15 @@ double Polygon::getCollisionTime(
     // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
     projectState(simulation_time_step_, pose, vel);
-    // Check collision_points against the polygon moved to the current robot pose.
+    // Check the points of the sources against the polygon moved to the current robot pose.
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
     step_triggering_points.clear();
-    if (getPointsInside(collision_points, pose, step_triggering_points) >= min_points_) {
+    int points_inside = 0;
+    for (const std::vector<Point> * points : sources_points) {
+      points_inside += getPointsInside(*points, pose, step_triggering_points);
+    }
+    if (points_inside >= min_points_) {
       out_triggering_points.insert(
         out_triggering_points.end(),
         step_triggering_points.begin(), step_triggering_points.end());
