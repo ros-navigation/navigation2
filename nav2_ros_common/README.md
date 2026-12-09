@@ -24,7 +24,7 @@ The `nav2::TransformManager` enables most of the tf related operations (transfor
 
 The manager, unless otherwise configured, automatically starts to listen for transformations and can perform operations at exact time points using the methods:
 
-- `getStampedTransform` / `getStampedPose` to retrieve a transform, or the equivalent pose, between frames. A zero stamp requests the latest available data, optionally waiting up to a tolerance for it to arrive.
+- `getStampedTransform` / `getStampedPose` to retrieve a transform, or the equivalent pose, between frames.
 - `transformStampedPose` to transform a stamped pose into a different frame.
 
 or, if an exact time point is not relevant, it can retrieve the latest available information using the methods:
