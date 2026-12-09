@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #include <algorithm>
-#include <cmath>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -161,13 +160,12 @@ void OperationsManager::processApproachOperations(
   if (!next_node) {return;}
 
   // On a new route, previous approached nodes stay approached if still ahead and still approached
-  // The new route's list replaces the previous one only once processed.
-  const bool new_route =
-    route.start_node != state.route_start || route.edges != state.route_edges;
-  std::vector<std::vector<unsigned int>> new_route_approached(
-    new_route ? route_operations.size() : 0);
-  std::vector<std::vector<unsigned int>> & approached =
-    new_route ? new_route_approached : state.approached_ids;
+  std::vector<std::vector<unsigned int>> previous(route_operations.size());
+  if (route.start_node != state.route_start || route.edges != state.route_edges) {
+    previous.swap(state.approached_ids);
+    state.route_start = route.start_node;
+    state.route_edges = route.edges;
+  }
 
   const auto contains = [](const std::vector<unsigned int> & ids, const unsigned int id) {
       return std::find(ids.begin(), ids.end(), id) != ids.end();
@@ -177,26 +175,20 @@ void OperationsManager::processApproachOperations(
   const auto approach = [&](const NodePtr ahead, const EdgePtr edge, const float route_dist) {
       for (size_t i = 0; i != route_operations.size(); ++i) {
         const RouteOperation::Ptr & plugin = route_operations[i];
-        if (route_dist > state.radii[i] || contains(approached[i], ahead->nodeid) ||
+        if (route_dist > state.radii[i] || contains(state.approached_ids[i], ahead->nodeid) ||
           !plugin->isApproaching(ahead, route_dist)) {continue;}
-        if (!new_route || !contains(state.approached_ids[i], ahead->nodeid)) {
-          OperationResult op_result = plugin->perform(
-            ahead, edge, nullptr, route, pose, &ahead->metadata);
-          updateResult(plugin->getName(), op_result, result);
-          if (new_route) {state.approached_ids[i].push_back(ahead->nodeid);}
+        if (!contains(previous[i], ahead->nodeid)) {
+          updateResult(
+            plugin->getName(),
+            plugin->perform(ahead, edge, nullptr, route, pose, &ahead->metadata), result);
         }
-        approached[i].push_back(ahead->nodeid);
+        state.approached_ids[i].push_back(ahead->nodeid);
       }
     };
 
   // The next node is reached along the current edge, or directly when approaching the
   // route's start node. Each node after it adds its edge's length
-  float route_dist = utils::distance(next_node->coords, pose);
-  if (edge_entered) {
-    const Coordinates closest = utils::findClosestPoint(
-      pose, edge_entered->start->coords, next_node->coords);
-    route_dist = hypotf(next_node->coords.x - closest.x, next_node->coords.y - closest.y);
-  }
+  float route_dist = utils::distanceToNextNode(next_node, edge_entered, pose);
   // A reroute can start at the node just achieved, which must not trigger again
   const bool already_achieved = !edge_entered && next_node == state.last_node;
   if (!already_achieved) {
@@ -209,12 +201,6 @@ void OperationsManager::processApproachOperations(
     route_dist += (*it)->getEdgeLength();
     if (route_dist > state.max_radius) {break;}  // Beyond all operations' radii
     approach((*it)->end, *it, route_dist);
-  }
-
-  if (new_route) {
-    state.approached_ids.swap(new_route_approached);
-    state.route_start = route.start_node;
-    state.route_edges = route.edges;
   }
 }
 
