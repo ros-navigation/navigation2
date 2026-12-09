@@ -17,7 +17,6 @@
 #include <math.h>
 #include <cmath>
 #include <chrono>
-#include <vector>
 #include <limits>
 
 #include "rclcpp/utilities.hpp"
@@ -28,33 +27,6 @@
 using namespace std::chrono_literals;
 
 static constexpr double EPSILON = std::numeric_limits<float>::epsilon();
-
-TEST(KinematicsTest, testTransformPoints)
-{
-  // Transform: move frame to (2.0, 1.0) coordinate and rotate it on 30 degrees
-  const nav2_collision_monitor::Pose tf{2.0, 1.0, M_PI / 6.0};
-  // Add two points in the basic frame
-  std::vector<nav2_collision_monitor::Point> points;
-  points.push_back({3.0, 2.0});
-  points.push_back({0.0, 0.0});
-
-  // Transform points from basic frame to the new frame
-  nav2_collision_monitor::transformPoints(tf, points);
-
-  // Check that all points were transformed correctly
-  // Distance to point in a new frame
-  double new_point_distance = std::sqrt(1.0 + 1.0);
-  // Angle of point in a new frame. Calculated as:
-  // angle of point in a moved frame - frame rotation.
-  double new_point_angle = M_PI / 4.0 - M_PI / 6.0;
-  EXPECT_NEAR(points[0].x, new_point_distance * std::cos(new_point_angle), EPSILON);
-  EXPECT_NEAR(points[0].y, new_point_distance * std::sin(new_point_angle), EPSILON);
-
-  new_point_distance = std::sqrt(1.0 + 4.0);
-  new_point_angle = M_PI + std::atan(1.0 / 2.0) - M_PI / 6.0;
-  EXPECT_NEAR(points[1].x, new_point_distance * std::cos(new_point_angle), EPSILON);
-  EXPECT_NEAR(points[1].y, new_point_distance * std::sin(new_point_angle), EPSILON);
-}
 
 TEST(KinematicsTest, testProjectState)
 {

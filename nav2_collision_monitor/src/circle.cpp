@@ -66,13 +66,16 @@ int Circle::getPointsInside(
 
 int Circle::getPointsInside(
   const std::vector<Point> & points,
-  std::vector<std::size_t> & out_triggering_indices) const
+  const Pose & pose,
+  std::vector<Point> & out_triggering_points) const
 {
+  // Circle is rotation-invariant: only its center moves with the pose
   int num = 0;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    const Point & point = points[i];
-    if (point.x * point.x + point.y * point.y < radius_squared_) {
-      out_triggering_indices.push_back(i);
+  for (const Point & point : points) {
+    const double dx = point.x - pose.x;
+    const double dy = point.y - pose.y;
+    if (dx * dx + dy * dy < radius_squared_) {
+      out_triggering_points.push_back(point);
       num++;
     }
   }

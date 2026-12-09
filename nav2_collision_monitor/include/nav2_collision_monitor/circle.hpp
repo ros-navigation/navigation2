@@ -73,15 +73,17 @@ public:
     std::vector<Point> & out_triggering_points) const override;
 
   /**
-   * @brief Gets indices of points inside circle
-   * @param points Input array of points to be checked
-   * @param out_triggering_indices Output array of triggering points indices
+   * @brief Gets number of points inside the circle as if it was moved to the given pose
+   * @param points Input array of points to be checked, in the initial frame
+   * @param pose Pose of the circle in the initial frame
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside circle. If there are no points,
    * returns zero value.
    */
   int getPointsInside(
     const std::vector<Point> & points,
-    std::vector<std::size_t> & out_triggering_indices) const override;
+    const Pose & pose,
+    std::vector<Point> & out_triggering_points) const override;
 
   /**
    * @brief Returns true if circle radius is set.

@@ -878,44 +878,55 @@ TEST_F(Tester, testCircleGetPointsInside)
   EXPECT_NEAR(triggering_points[0].y, 0.3, EPSILON);
 }
 
-TEST_F(Tester, testPolygonGetPointsInsideIndices)
+TEST_F(Tester, testPolygonGetPointsInsideAtPose)
 {
   createPolygon("stop", true);
 
+  // Square polygon moved 2 m forward, 1 m left and rotated by 45 degrees:
+  // its corners are now on the axes of the moved frame, at SQUARE_POLYGON[0] * sqrt(2)
+  const nav2_collision_monitor::Pose pose{2.0, 1.0, M_PI / 4.0};
+  const double corner = SQUARE_POLYGON[0] * std::sqrt(2.0);
+
   std::vector<nav2_collision_monitor::Point> points;
-  std::vector<std::size_t> triggering_indices;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
 
-  // Out of boundaries points
-  points.push_back({1.0, 0.0});
-  points.push_back({0.0, 1.0});
-  points.push_back({-1.0, 0.0});
-  points.push_back({0.0, -1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_indices), 0);
-  ASSERT_EQ(triggering_indices.size(), 0u);
-
-  // Add one point inside
+  // Inside the polygon at its initial pose, outside at the new one
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_indices), 1);
-  ASSERT_EQ(triggering_indices.size(), 1u);
-  EXPECT_EQ(triggering_indices[0], 4u);
+  // Outside of the rotated polygon, but inside of the same polygon if it was not rotated
+  points.push_back({2.0 + 0.9 * SQUARE_POLYGON[0], 1.0 + 0.9 * SQUARE_POLYGON[0]});
+  ASSERT_EQ(polygon_->getPointsInside(points, pose, triggering_points), 0);
+  ASSERT_EQ(triggering_points.size(), 0u);
+
+  // Just inside the rotated corner: out of the polygon if it was not rotated
+  points.push_back({2.0 + 0.9 * corner, 1.0, 7.5, "source_name"});
+  ASSERT_EQ(polygon_->getPointsInside(points, pose, triggering_points), 1);
+  ASSERT_EQ(triggering_points.size(), 1u);
+  // Triggering point is reported untouched, in the initial frame
+  EXPECT_DOUBLE_EQ(triggering_points[0].x, 2.0 + 0.9 * corner);
+  EXPECT_DOUBLE_EQ(triggering_points[0].y, 1.0);
+  EXPECT_DOUBLE_EQ(triggering_points[0].z, 7.5);
+  EXPECT_EQ(triggering_points[0].source, "source_name");
 }
 
-TEST_F(Tester, testCircleGetPointsInsideIndices)
+TEST_F(Tester, testCircleGetPointsInsideAtPose)
 {
   createCircle("stop", true);
 
-  std::vector<nav2_collision_monitor::Point> points;
-  std::vector<std::size_t> triggering_indices;
-  // Point out of radius
-  points.push_back({1.0, 0.0});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_indices), 0);
-  ASSERT_EQ(triggering_indices.size(), 0u);
+  const nav2_collision_monitor::Pose pose{2.0, 1.0, M_PI / 4.0};
 
-  // Add one point inside
+  std::vector<nav2_collision_monitor::Point> points;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  // Inside the circle at its initial pose, outside at the new one
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_indices), 1);
-  ASSERT_EQ(triggering_indices.size(), 1u);
-  EXPECT_EQ(triggering_indices[0], 1u);
+  ASSERT_EQ(circle_->getPointsInside(points, pose, triggering_points), 0);
+  ASSERT_EQ(triggering_points.size(), 0u);
+
+  // Add one point inside the moved circle
+  points.push_back({2.0 - 0.1, 1.0 + 0.3});
+  ASSERT_EQ(circle_->getPointsInside(points, pose, triggering_points), 1);
+  ASSERT_EQ(triggering_points.size(), 1u);
+  EXPECT_DOUBLE_EQ(triggering_points[0].x, 2.0 - 0.1);
+  EXPECT_DOUBLE_EQ(triggering_points[0].y, 1.0 + 0.3);
 }
 
 TEST_F(Tester, testPolygonGetCollisionTime)

@@ -176,15 +176,19 @@ public:
     std::vector<Point> & out_triggering_points) const;
 
   /**
-   * @brief Gets indices of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param out_triggering_indices Output array of triggering points indices
+   * @brief Gets number of points inside the polygon as if it was moved to the given pose.
+   * Equivalent to transforming the points to the frame of the pose and checking them
+   * against the polygon, but moves the polygon vertices instead of every point.
+   * @param points Input array of points to be checked, in the initial frame
+   * @param pose Pose of the polygon in the initial frame
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon. If there are no points,
    * returns zero value.
    */
   virtual int getPointsInside(
     const std::vector<Point> & points,
-    std::vector<std::size_t> & out_triggering_indices) const;
+    const Pose & pose,
+    std::vector<Point> & out_triggering_points) const;
 
   /**
    * @brief Gets number of points inside given polygon

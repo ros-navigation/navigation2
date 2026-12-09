@@ -15,6 +15,7 @@
 #include "nav2_collision_monitor/polygon.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <utility>
 
@@ -312,12 +313,30 @@ int Polygon::getPointsInside(
 
 int Polygon::getPointsInside(
   const std::vector<Point> & points,
-  std::vector<std::size_t> & out_triggering_indices) const
+  const Pose & pose,
+  std::vector<Point> & out_triggering_points) const
 {
+  // Move the polygon vertices to the pose instead of transforming every point
+  // to the frame of the pose: v = R * v' + pose
+  struct Vertex
+  {
+    double x;
+    double y;
+  };
+  const double cos_theta = std::cos(pose.theta);
+  const double sin_theta = std::sin(pose.theta);
+  std::vector<Vertex> poly_at_pose;
+  poly_at_pose.reserve(poly_.size());
+  for (const Point & vertex : poly_) {
+    poly_at_pose.push_back(
+      {vertex.x * cos_theta - vertex.y * sin_theta + pose.x,
+        vertex.x * sin_theta + vertex.y * cos_theta + pose.y});
+  }
+
   int num = 0;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (nav2_util::geometry_utils::isPointInsidePolygon(points[i].x, points[i].y, poly_)) {
-      out_triggering_indices.push_back(i);
+  for (const Point & point : points) {
+    if (nav2_util::geometry_utils::isPointInsidePolygon(point.x, point.y, poly_at_pose)) {
+      out_triggering_points.push_back(point);
       num++;
     }
   }
@@ -362,29 +381,27 @@ double Polygon::getCollisionTime(
     }
   }
 
-  // Array of points transformed to the frame concerned with pose on each simulation step
-  std::vector<Point> points_transformed = collision_points;
-
   // Check static polygon
   if (getPointsInside(collision_points, out_triggering_points) >= min_points_) {
     return 0.0;
   }
+
+  // Points inside the polygon on the current simulation step
+  std::vector<Point> step_triggering_points;
 
   // Robot movement simulation
   for (double time = 0.0; time <= time_before_collision_; time += simulation_time_step_) {
     // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
     projectState(simulation_time_step_, pose, vel);
-    // Transform collision_points to the frame concerned with current robot pose
-    points_transformed = collision_points;
-    transformPoints(pose, points_transformed);
+    // Check collision_points against the polygon moved to the current robot pose.
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
-    std::vector<std::size_t> triggering_indices;
-    if (getPointsInside(points_transformed, triggering_indices) >= min_points_) {
-      for (std::size_t i : triggering_indices) {
-        out_triggering_points.push_back(collision_points[i]);
-      }
+    step_triggering_points.clear();
+    if (getPointsInside(collision_points, pose, step_triggering_points) >= min_points_) {
+      out_triggering_points.insert(
+        out_triggering_points.end(),
+        step_triggering_points.begin(), step_triggering_points.end());
       return time;
     }
   }
