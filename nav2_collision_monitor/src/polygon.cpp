@@ -337,14 +337,9 @@ int Polygon::getPointsInside(
 {
   // Move the polygon vertices to the pose instead of transforming every point
   // to the frame of the pose: v = R * v' + pose
-  struct Vertex
-  {
-    double x;
-    double y;
-  };
   const double cos_theta = std::cos(pose.theta);
   const double sin_theta = std::sin(pose.theta);
-  std::vector<Vertex> poly_at_pose;
+  std::vector<Point> poly_at_pose;
   poly_at_pose.reserve(poly_.size());
   for (const Point & vertex : poly_) {
     poly_at_pose.push_back(
@@ -404,13 +399,7 @@ double Polygon::getCollisionTime(
   }
 
   // Check static polygon
-  int static_points_inside = 0;
-  for (const SourcePoints * source_points : sources_points) {
-    const std::size_t first = out_triggering_points.size();
-    static_points_inside += getPointsInside(source_points->second, out_triggering_points);
-    setSource(out_triggering_points, first, source_points->first);
-  }
-  if (static_points_inside >= min_points_) {
+  if (getPointsInside(sources_collision_points_map, out_triggering_points) >= min_points_) {
     return 0.0;
   }
 
