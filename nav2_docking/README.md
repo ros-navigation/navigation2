@@ -90,6 +90,16 @@ dockv1:
 dockv3:
   plugin: "my_custom_dock_ns::Dockv3"
   timeout: 10.0
+  controller: "slow_controller"
+```
+
+Each dock plugin can set the controller used to dock and undock by its `controller` parameter. If unset, the default controller named `controller` is used. Additional controllers are loaded from the `controllers` parameter:
+
+```
+controllers: ["slow_controller"]
+slow_controller:
+  plugin: "opennav_docking::GracefulController"
+  v_linear_max: 0.1
 ```
 
 There are two ways to populate the database of **dock instances** in your environment: through the parameter file or an external file. If you'd like to embed your dock information in your Docking Server config file (if you only have a couple of docks), you may use a similar method as defining the dock plugins, specifying the docks in the ``docks`` parameter. Note that we specify the plugin type and the dock's location `[x, y, theta]` in a particular frame.
@@ -218,6 +228,9 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 | dock_database  |  The filepath to the dock database to use for this environment | string |  N/A  |
 | docks  |  Instead of `dock_database`, the set of docks specified in the params file itself | vector<string> | N/A     |
 | navigator_bt_xml  | BT XML to use for Navigator, if non-default | string | ""     |
+| controllers  | Additional controllers to load besides the default `controller` | vector<string> | []     |
+| <controller_name>.plugin  | Plugin type of an additional controller | string | N/A     |
+| <dock_plugin>.controller  | Controller used to dock and undock with this dock plugin | string | "controller"     |
 | controller.k_phi  | Ratio of the rate of change in phi to the rate of change in r. Controls the convergence of the slow subsystem  | double | 3.0  |
 | controller.k_delta  | Constant factor applied to the heading error feedback. Controls the convergence of the fast subsystem | double | 2.0     |
 | controller.beta  | Constant factor applied to the path curvature. This value must be positive. Determines how fast the velocity drops when the curvature increases | double | 0.4  |
