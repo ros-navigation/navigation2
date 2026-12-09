@@ -547,16 +547,16 @@ bool FollowingServer::getFramePose(
   // Matching the target to the staleness-checked robot snapshot used by this control
   // iteration.
   std::string tf_error_details;
-  const auto transform_result = tf_manager_->getStampedTransform(
+  const auto pose_result = tf_manager_->getStampedPose(
     params_->fixed_frame, frame_id, rclcpp::Time(iteration_start_time_),
     params_->transform_tolerance, &tf_error_details);
-  if (!transform_result) {
+  if (!pose_result) {
     RCLCPP_WARN(
       get_logger(),
       "Failed to get transform for frame %s: %s", frame_id.c_str(), tf_error_details.c_str());
     return false;
   }
-  pose = tf_manager_->transformToPoseStamped(*transform_result);
+  pose = *pose_result;
 
   // Filter the detected pose
   auto filtered_pose = filter_->update(pose);

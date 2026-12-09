@@ -297,9 +297,9 @@ AmclNode::getOdomPose(
 {
   // Get the robot's pose at the sensor timestamp.
   std::string tf_error;
-  const auto odom_pose_transform = tf_manager_->getStampedTransform(
+  const auto odom_pose_result = tf_manager_->getStampedPose(
     odom_frame_id_, frame_id, sensor_timestamp, 0.0, &tf_error);
-  if (!odom_pose_transform) {
+  if (!odom_pose_result) {
     ++scan_error_count_;
     if (scan_error_count_ % 20 == 0) {
       RCLCPP_ERROR(
@@ -308,7 +308,7 @@ AmclNode::getOdomPose(
     }
     return false;
   }
-  odom_pose = tf_manager_->transformToPoseStamped(*odom_pose_transform);
+  odom_pose = *odom_pose_result;
 
   scan_error_count_ = 0;  // reset since we got a good transform
   x = odom_pose.pose.position.x;
@@ -638,9 +638,10 @@ bool AmclNode::addNewScanner(
   laser_index = frame_to_laser_.size();
 
   std::string tf_error_details;
-  const auto laser_pose_transform = tf_manager_->getLatestTransform(
-    base_frame_id_, laser_scan_frame_id, 0.0, &tf_error_details);
-  if (!laser_pose_transform) {
+  const auto laser_pose_result = tf_manager_->getStampedPose(
+    base_frame_id_, laser_scan_frame_id, rclcpp::Time(0, 0, RCL_ROS_TIME),
+    transform_tolerance_, &tf_error_details);
+  if (!laser_pose_result) {
     RCLCPP_ERROR(
       get_logger(), "Couldn't transform from %s to %s, "
       "even though the message notifier is in use: (%s)",
@@ -648,7 +649,7 @@ bool AmclNode::addNewScanner(
       base_frame_id_.c_str(), tf_error_details.c_str());
     return false;
   }
-  laser_pose = tf_manager_->transformToPoseStamped(*laser_pose_transform);
+  laser_pose = *laser_pose_result;
 
   pf_vector_t laser_pose_v;
   laser_pose_v.v[0] = laser_pose.pose.position.x;
