@@ -143,7 +143,7 @@ protected:
    * @param all_triggering_points Map from polygon name to its triggering points.
    */
   void publishTriggeringPoints(
-    const std::unordered_map<std::string, std::vector<Point>> & all_triggering_points);
+    const std::unordered_map<std::string, std::vector<TriggeringPoint>> & all_triggering_points);
 
   // ----- Variables -----
 

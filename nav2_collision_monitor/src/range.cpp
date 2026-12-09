@@ -131,7 +131,7 @@ bool Range::getSourceData(
     tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
 
     // Refill data array
-    data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
+    data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z()});
   }
 
   // Make sure that last (field_of_view / 2) point will be in the data array
@@ -145,7 +145,7 @@ bool Range::getSourceData(
   tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
 
   // Refill data array
-  data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
+  data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z()});
 
   return true;
 }

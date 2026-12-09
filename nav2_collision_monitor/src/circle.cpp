@@ -51,12 +51,12 @@ void Circle::getPolygon(std::vector<Point> & poly) const
 
 int Circle::getPointsInside(
   const std::vector<Point> & points,
-  std::vector<Point> & out_triggering_points) const
+  std::vector<TriggeringPoint> & out_triggering_points) const
 {
   int num = 0;
   for (Point point : points) {
     if (point.x * point.x + point.y * point.y < radius_squared_) {
-      out_triggering_points.push_back(point);
+      out_triggering_points.push_back(TriggeringPoint{point});
       num++;
     }
   }
@@ -67,7 +67,7 @@ int Circle::getPointsInside(
 int Circle::getPointsInside(
   const std::vector<Point> & points,
   const Pose & pose,
-  std::vector<Point> & out_triggering_points) const
+  std::vector<TriggeringPoint> & out_triggering_points) const
 {
   // Circle is rotation-invariant: only its center moves with the pose
   int num = 0;
@@ -75,7 +75,7 @@ int Circle::getPointsInside(
     const double dx = point.x - pose.x;
     const double dy = point.y - pose.y;
     if (dx * dx + dy * dy < radius_squared_) {
-      out_triggering_points.push_back(point);
+      out_triggering_points.push_back(TriggeringPoint{point});
       num++;
     }
   }

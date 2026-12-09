@@ -70,7 +70,7 @@ public:
    */
   int getPointsInside(
     const std::vector<Point> & points,
-    std::vector<Point> & out_triggering_points) const override;
+    std::vector<TriggeringPoint> & out_triggering_points) const override;
 
   /**
    * @brief Gets number of points inside the circle as if it was moved to the given pose
@@ -83,7 +83,7 @@ public:
   int getPointsInside(
     const std::vector<Point> & points,
     const Pose & pose,
-    std::vector<Point> & out_triggering_points) const override;
+    std::vector<TriggeringPoint> & out_triggering_points) const override;
 
   /**
    * @brief Returns true if circle radius is set.

@@ -1920,13 +1920,13 @@ TEST_F(Tester, testSourceAssociatedToPolygon)
 
 TEST(SummariseTriggeringSources, CountsPerSourceMostPointsFirst)
 {
-  using nav2_collision_monitor::Point;
+  using nav2_collision_monitor::TriggeringPoint;
   using nav2_collision_monitor::summariseTriggeringSources;
 
   EXPECT_EQ(summariseTriggeringSources({}), "no points");
 
   // Grouped by source, as from Polygon::getPointsInside.
-  std::vector<Point> points{
+  std::vector<TriggeringPoint> points{
     {0.1, 0.0, 0.0, "scan"},
     {0.2, 0.0, 0.0, "pointcloud"}, {0.3, 0.0, 0.0, "pointcloud"}, {0.4, 0.0, 0.0, "pointcloud"},
     {0.5, 0.0, 0.0, "range"}};

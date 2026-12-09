@@ -383,13 +383,13 @@ void CollisionDetector::process()
   }
 
   // Per-polygon triggering points; populated only for polygons that detect.
-  std::unordered_map<std::string, std::vector<Point>> all_triggering_points;
+  std::unordered_map<std::string, std::vector<TriggeringPoint>> all_triggering_points;
 
   for (std::shared_ptr<Polygon> polygon : polygons_) {
     if (!polygon->getEnabled()) {
       continue;
     }
-    std::vector<Point> triggering_points;
+    std::vector<TriggeringPoint> triggering_points;
     bool detected = true;
     if (polygon->isShapeSet()) {
       detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
@@ -420,7 +420,7 @@ void CollisionDetector::process()
 }
 
 void CollisionDetector::publishTriggeringPoints(
-  const std::unordered_map<std::string, std::vector<Point>> & all_triggering_points)
+  const std::unordered_map<std::string, std::vector<TriggeringPoint>> & all_triggering_points)
 {
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
 
