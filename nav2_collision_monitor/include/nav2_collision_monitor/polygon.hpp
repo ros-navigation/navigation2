@@ -167,19 +167,20 @@ public:
   /**
    * @brief Gets number of points inside given polygon
    * @param points Input array of points to be checked
+   * @param source_name Name of the data source of the points
    * @param out_triggering_points Output array of triggering points.
    * @return Number of points inside polygon. If there are no points,
    * returns zero value.
    */
   virtual int getPointsInside(
     const std::vector<Point> & points,
+    const std::string & source_name,
     std::vector<TriggeringPoint> & out_triggering_points) const;
 
   /**
    * @brief Gets number of points inside the polygon as if it was moved to the given pose.
-   * Equivalent to transforming the points to the frame of the pose and checking them
-   * against the polygon, but moves the polygon vertices instead of every point.
    * @param points Input array of points to be checked, in the initial frame
+   * @param source_name Name of the data source of the points
    * @param pose Pose of the polygon in the initial frame
    * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon. If there are no points,
@@ -187,6 +188,7 @@ public:
    */
   virtual int getPointsInside(
     const std::vector<Point> & points,
+    const std::string & source_name,
     const Pose & pose,
     std::vector<TriggeringPoint> & out_triggering_points) const;
 
@@ -203,6 +205,13 @@ public:
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     std::vector<TriggeringPoint> & out_triggering_points) const;
 
+  /**
+   * @brief Gets the axis-aligned bounding box of the polygon as if it was moved to the given pose
+   * @param pose Pose of the polygon in the initial frame
+   * @param min Output corner of the box with the lowest coordinates
+   * @param max Output corner of the box with the highest coordinates
+   */
+  virtual void getBoundingBox(const Pose & pose, Point & min, Point & max) const;
 
   /**
    * @brief Obtains estimated (simulated) time before a collision.
@@ -229,6 +238,13 @@ private:
   bool isTriggeredInternal(int points_inside);
 
 protected:
+  /**
+   * @brief Gets polygon points as if the polygon was moved to the given pose
+   * @param pose Pose of the polygon in the initial frame
+   * @return Polygon points (vertices) in the initial frame
+   */
+  std::vector<Point> getPolygonAtPose(const Pose & pose) const;
+
   /**
    * @brief Supporting routine obtaining ROS-parameters common for all shapes
    * @param polygon_pub_topic Output name of polygon or radius subscription topic.
