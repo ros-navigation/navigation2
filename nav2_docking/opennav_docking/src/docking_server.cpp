@@ -140,7 +140,7 @@ DockingServer::on_shutdown(const rclcpp_lifecycle::State &)
 
 template<typename ActionT>
 void DockingServer::getPreemptedGoalIfRequested(
-  typename std::shared_ptr<const typename ActionT::Goal> goal,
+  typename std::shared_ptr<const typename ActionT::Goal> & goal,
   const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server)
 {
   if (action_server->is_preempt_requested()) {
