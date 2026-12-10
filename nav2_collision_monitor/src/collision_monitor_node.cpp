@@ -66,7 +66,6 @@ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & state)
     cmd_vel_in_topic,
     std::bind(&CollisionMonitor::cmdVelInCallbackUnstamped, this, std::placeholders::_1),
     std::bind(&CollisionMonitor::cmdVelInCallbackStamped, this, std::placeholders::_1),
-    // Only the latest velocity command matters: do not queue older ones behind a slow check
     nav2::qos::StandardTopicQoS(1));
 
   auto node = shared_from_this();
