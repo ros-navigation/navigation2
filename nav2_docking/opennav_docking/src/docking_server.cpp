@@ -264,12 +264,27 @@ void DockingServer::dockRobot()
 
     // Docking control loop: while not docked, run controller
     while (rclcpp::ok()) {
+      // Stop if cancelled/preempted
+      if (checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
+        checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot"))
+      {
+        publishZeroVelocity();
+        dock->plugin->stopDetectionProcess();
+        stashDockData(goal->use_dock_id, dock, false);
+        docking_action_server_->terminate_all(result);
+        return;
+      }
+
       try {
         // Perform a 180º to face away from the dock if needed
-        const bool rotate_ok = !dock->plugin->shouldRotateToDock() ||
-          rotateToDock<DockRobot>(dock_pose, docking_action_server_, "dock_robot");
+        if (dock->plugin->shouldRotateToDock() &&
+          !rotateToDock(dock_pose, docking_action_server_, "dock_robot"))
+        {
+          // Cancelled or preempted; the check at the top of the loop ends the action.
+          continue;
+        }
         // Approach the dock using control law
-        if (rotate_ok && approachDock(dock, dock_pose, dock_backward)) {
+        if (approachDock(dock, dock_pose, dock_backward)) {
           // We are docked, wait for charging to begin
           RCLCPP_INFO(
             get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
@@ -429,7 +444,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
 template<typename ActionT>
 bool DockingServer::rotateToDock(
   const geometry_msgs::msg::PoseStamped & dock_pose,
-  typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server,
+  std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server,
   const std::string & action_name)
 {
   const double dt = 1.0 / params_->controller_frequency;
@@ -770,7 +785,7 @@ void DockingServer::undockRobot()
       {
         // Perform a 180º to the original staging pose
         if (dock->shouldRotateToDock() &&
-          !rotateToDock<UndockRobot>(staging_pose, undocking_action_server_, "undock_robot"))
+          !rotateToDock(staging_pose, undocking_action_server_, "undock_robot"))
         {
           // Cancelled or preempted; the check at the top of the loop ends the action.
           continue;

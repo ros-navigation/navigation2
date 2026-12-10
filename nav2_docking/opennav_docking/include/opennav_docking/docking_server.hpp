@@ -108,7 +108,7 @@ public:
   template<typename ActionT>
   bool rotateToDock(
     const geometry_msgs::msg::PoseStamped & dock_pose,
-    typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server,
+    std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server,
     const std::string & action_name);
 
   /**
