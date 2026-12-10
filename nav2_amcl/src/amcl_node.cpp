@@ -639,7 +639,7 @@ bool AmclNode::addNewScanner(
 
   std::string tf_error_details;
   const auto laser_pose_result = tf_manager_->getStampedPose(
-    base_frame_id_, laser_scan_frame_id, rclcpp::Time(0, 0, RCL_ROS_TIME),
+    base_frame_id_, laser_scan_frame_id, rclcpp::Time(0, 0, get_clock()->get_clock_type()),
     transform_tolerance_, &tf_error_details);
   if (!laser_pose_result) {
     RCLCPP_ERROR(
