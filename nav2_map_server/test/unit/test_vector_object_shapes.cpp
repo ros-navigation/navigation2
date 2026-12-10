@@ -30,7 +30,7 @@
 #include "geometry_msgs/msg/point32.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/msg/polygon_object.hpp"
 #include "nav2_msgs/msg/circle_object.hpp"

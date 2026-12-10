@@ -24,7 +24,7 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class DynParamTestNode
 {

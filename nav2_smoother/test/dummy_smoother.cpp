@@ -22,7 +22,7 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
 

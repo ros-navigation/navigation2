@@ -30,7 +30,7 @@
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "unique_identifier_msgs/msg/uuid.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/srv/add_shapes.hpp"
 #include "nav2_msgs/srv/get_shapes.hpp"

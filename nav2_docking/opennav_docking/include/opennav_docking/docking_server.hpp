@@ -36,7 +36,7 @@
 #include "opennav_docking/navigator.hpp"
 #include "opennav_docking/parameter_handler.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking
 {

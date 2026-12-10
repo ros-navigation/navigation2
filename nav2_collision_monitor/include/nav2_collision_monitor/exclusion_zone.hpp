@@ -31,7 +31,7 @@
 #include "tf2/LinearMath/Transform.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/msg/exclusion_zone_description.hpp"
 

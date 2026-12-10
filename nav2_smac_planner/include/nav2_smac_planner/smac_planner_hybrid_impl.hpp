@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "nav2_smac_planner/smac_planner_hybrid.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // #define BENCHMARK_TESTING
 

@@ -15,7 +15,7 @@
 #include <random>
 #include "benchmark/benchmark.h"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/observation_buffer.hpp"
 #include "nav2_costmap_2d/obstacle_layer.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"

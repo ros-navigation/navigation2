@@ -33,7 +33,7 @@
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
 #include "nav2_controller/plugins/simple_goal_checker.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class BasicAPIRPP : public nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
 {

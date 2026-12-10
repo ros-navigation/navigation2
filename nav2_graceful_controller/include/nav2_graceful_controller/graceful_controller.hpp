@@ -30,7 +30,7 @@
 #include "nav2_graceful_controller/parameter_handler.hpp"
 #include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav2_graceful_controller/utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_graceful_controller
 {

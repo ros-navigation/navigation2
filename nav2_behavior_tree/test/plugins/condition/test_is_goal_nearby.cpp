@@ -27,7 +27,7 @@
 #include "rclcpp/parameter.hpp"
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/utilities.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "utils/test_behavior_tree_fixture.hpp"
 
 using namespace std::chrono_literals;

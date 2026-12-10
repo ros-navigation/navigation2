@@ -30,7 +30,7 @@
 #include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav2_graceful_controller/graceful_controller.hpp"
 #include "nav2_util/path_utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class SCLFixture : public nav2_graceful_controller::SmoothControlLaw
 {

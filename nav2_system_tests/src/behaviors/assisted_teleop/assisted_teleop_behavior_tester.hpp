@@ -37,7 +37,7 @@
 #include "std_msgs/msg/empty.hpp"
 
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_system_tests
 {

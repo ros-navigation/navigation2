@@ -24,7 +24,7 @@
 #include <shared_mutex>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/service_server.hpp"

@@ -33,7 +33,7 @@
 #include "../testing_helper.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "tf2/utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 

@@ -19,7 +19,7 @@
 #include <memory>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 
 namespace nav2_core

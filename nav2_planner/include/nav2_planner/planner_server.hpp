@@ -31,7 +31,7 @@
 #include "nav2_msgs/msg/costmap.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/service_server.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "pluginlib/class_list_macros.hpp"

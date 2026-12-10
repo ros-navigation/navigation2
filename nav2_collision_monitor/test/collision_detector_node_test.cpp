@@ -41,7 +41,7 @@
 #include "nav2_msgs/msg/costmap.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/collision_detector_node.hpp"

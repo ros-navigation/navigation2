@@ -30,7 +30,7 @@
 #include "nav2_behaviors/timed_behavior.hpp"
 #include "nav2_msgs/action/dummy_behavior.hpp"
 #include "nav2_ros_common/subscription.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using nav2_behaviors::TimedBehavior;
 using nav2_behaviors::Status;

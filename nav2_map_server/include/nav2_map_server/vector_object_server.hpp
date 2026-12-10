@@ -23,7 +23,7 @@
 #include "rclcpp/timer.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/srv/add_shapes.hpp"
 #include "nav2_msgs/srv/remove_shapes.hpp"

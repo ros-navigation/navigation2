@@ -221,5 +221,5 @@ void SimpleSmoother::setFieldByDim(
 }  // namespace nav2_smoother
 
 #include "pluginlib/class_list_macros.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 PLUGINLIB_EXPORT_CLASS(nav2_smoother::SimpleSmoother, nav2_core::Smoother)

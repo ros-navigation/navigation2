@@ -16,7 +16,7 @@
 #include <gtest/gtest.h>
 #include <memory>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 #include "utils/test_behavior_tree_fixture.hpp"

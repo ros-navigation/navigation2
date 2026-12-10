@@ -20,7 +20,7 @@
 
 #include "gtest/gtest.h"
 #include "rcl/time.h"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp/utilities.hpp"

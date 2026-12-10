@@ -22,7 +22,7 @@
 
 #include "nav2_costmap_2d/denoise_layer.hpp"
 #include "image_tests_helper.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_costmap_2d
 {

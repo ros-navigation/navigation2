@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NAV2_ROS_COMMON__TF_MANAGER_HPP_
-#define NAV2_ROS_COMMON__TF_MANAGER_HPP_
+#ifndef NAV2_ROS_COMMON__TRANSFORM_MANAGER_HPP_
+#define NAV2_ROS_COMMON__TRANSFORM_MANAGER_HPP_
 
 #include <cmath>
 #include <memory>
@@ -600,4 +600,4 @@ inline nav2::TransformManager::SharedPtr create_transform_manager(
 
 }  // namespace nav2
 
-#endif  // NAV2_ROS_COMMON__TF_MANAGER_HPP_
+#endif  // NAV2_ROS_COMMON__TRANSFORM_MANAGER_HPP_

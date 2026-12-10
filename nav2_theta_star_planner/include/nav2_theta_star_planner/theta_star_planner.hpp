@@ -35,7 +35,7 @@
 #include "nav2_theta_star_planner/theta_star.hpp"
 #include "nav2_theta_star_planner/parameter_handler.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using rcl_interfaces::msg::ParameterType;
 

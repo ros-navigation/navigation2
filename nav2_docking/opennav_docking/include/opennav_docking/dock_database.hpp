@@ -29,7 +29,7 @@
 #include "opennav_docking/utils.hpp"
 #include "opennav_docking/types.hpp"
 #include "nav2_msgs/srv/reload_dock_database.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking
 {

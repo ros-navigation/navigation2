@@ -31,7 +31,7 @@
 #include "nav2_costmap_2d/legacy_inflation_layer.hpp"
 #include "nav2_costmap_2d/plugin_container_layer.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 const double MAX_Z(1.0);
 

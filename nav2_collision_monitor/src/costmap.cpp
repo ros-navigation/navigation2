@@ -22,7 +22,7 @@
 #include <nav2_ros_common/node_utils.hpp>
 #include <nav2_ros_common/qos_profiles.hpp>
 #include <nav2_costmap_2d/cost_values.hpp>
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_collision_monitor
 {

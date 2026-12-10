@@ -35,7 +35,7 @@
 #include "nav2_util/pose_filter.hpp"
 #include "opennav_following/controller.hpp"
 #include "opennav_following/parameter_handler.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_following
 {
