@@ -6,7 +6,7 @@ target_link_libraries(test_following_server_unit
   geometry_msgs::geometry_msgs
   ${library_name}
   nav2_util::nav2_util_core
-  opennav_docking_core::opennav_docking_core
+  nav2_core::nav2_core
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   tf2_geometry_msgs::tf2_geometry_msgs

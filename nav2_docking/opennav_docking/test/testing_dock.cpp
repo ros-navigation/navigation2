@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
 
@@ -56,19 +56,19 @@ public:
     if (exception == "TransformException") {
       throw tf2::TransformException("TransformException");
     } else if (exception == "DockNotInDB") {
-      throw opennav_docking_core::DockNotInDB("DockNotInDB");
+      throw nav2_core::DockNotInDB("DockNotInDB");
     } else if (exception == "DockNotValid") {
-      throw opennav_docking_core::DockNotValid("DockNotValid");
+      throw nav2_core::DockNotValid("DockNotValid");
     } else if (exception == "FailedToStage") {
-      throw opennav_docking_core::FailedToStage("FailedToStage");
+      throw nav2_core::FailedToStage("FailedToStage");
     } else if (exception == "FailedToDetectDock") {
-      throw opennav_docking_core::FailedToDetectDock("FailedToDetectDock");
+      throw nav2_core::FailedToDetectDock("FailedToDetectDock");
     } else if (exception == "FailedToControl") {
-      throw opennav_docking_core::FailedToControl("FailedToControl");
+      throw nav2_core::FailedToControl("FailedToControl");
     } else if (exception == "FailedToCharge") {
-      throw opennav_docking_core::FailedToCharge("FailedToCharge");
+      throw nav2_core::FailedToCharge("FailedToCharge");
     } else if (exception == "DockingException") {
-      throw opennav_docking_core::DockingException("DockingException");
+      throw nav2_core::DockingException("DockingException");
     } else if (exception == "exception") {
       throw std::exception();
     }

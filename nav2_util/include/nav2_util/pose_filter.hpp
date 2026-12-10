@@ -12,16 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef OPENNAV_DOCKING__POSE_FILTER_HPP_
-#define OPENNAV_DOCKING__POSE_FILTER_HPP_
+#ifndef NAV2_UTIL__POSE_FILTER_HPP_
+#define NAV2_UTIL__POSE_FILTER_HPP_
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
-namespace opennav_docking
+namespace nav2_util
 {
 
 /**
- * @class opennav_docking::PoseFilter
+ * @class nav2_util::PoseFilter
  * @brief Filter for a sequence of pose measurements.
  */
 class PoseFilter
@@ -48,6 +48,6 @@ protected:
   geometry_msgs::msg::PoseStamped pose_;
 };
 
-}  // namespace opennav_docking
+}  // namespace nav2_util
 
-#endif  // OPENNAV_DOCKING__POSE_FILTER_HPP_
+#endif  // NAV2_UTIL__POSE_FILTER_HPP_

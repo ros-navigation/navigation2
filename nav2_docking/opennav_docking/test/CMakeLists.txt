@@ -109,28 +109,11 @@ target_include_directories(test_simple_non_charging_dock
   "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
 )
 
-# Test Pose Filter (unit)
-nav2_add_gtest(test_pose_filter
-  test_pose_filter.cpp
-)
-target_link_libraries(test_pose_filter
-  geometry_msgs::geometry_msgs
-  nav2_ros_common::nav2_ros_common
-  pose_filter
-  rclcpp::rclcpp
-  tf2::tf2
-  tf2_geometry_msgs::tf2_geometry_msgs
-)
-target_include_directories(test_pose_filter
-  PUBLIC
-  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
-  "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
-)
-
 # Test dock pluing for server tests
 add_library(test_dock SHARED testing_dock.cpp)
 target_link_libraries(test_dock PUBLIC
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   opennav_docking_core::opennav_docking_core
   nav2_ros_common::nav2_ros_common
   pluginlib::pluginlib
