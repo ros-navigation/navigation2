@@ -43,7 +43,7 @@ class ControllerManager
 {
 public:
   /**
-   * @brief Create controller instances. Configure ROS 2 parameters.
+   * @brief Configure ROS 2 parameters and the collision checker.
    *
    * @param node Lifecycle node
    * @param tf_manager Transform manager
@@ -57,6 +57,16 @@ public:
    * @brief A destructor for opennav_docking::ControllerManager
    */
   ~ControllerManager();
+
+  /**
+   * @brief An activation method
+   */
+  void activate();
+
+  /**
+   * @brief An deactivation method
+   */
+  void deactivate();
 
   /**
    * @brief Compute a velocity command using control law.

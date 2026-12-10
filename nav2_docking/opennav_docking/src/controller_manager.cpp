@@ -78,6 +78,20 @@ ControllerManager::ControllerManager(
     node->create_publisher<nav_msgs::msg::Path>("docking_trajectory");
 }
 
+void ControllerManager::activate()
+{
+  for (auto & controller : controllers_) {
+    controller.second->activate();
+  }
+}
+
+void ControllerManager::deactivate()
+{
+  for (auto & controller : controllers_) {
+    controller.second->deactivate();
+  }
+}
+
 ControllerManager::~ControllerManager()
 {
   post_set_params_handler_.reset();

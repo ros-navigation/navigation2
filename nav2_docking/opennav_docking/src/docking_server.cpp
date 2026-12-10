@@ -85,6 +85,7 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   auto node = shared_from_this();
 
   dock_db_->activate();
+  controller_manager_->activate();
   navigator_->activate();
   vel_publisher_->on_activate();
   docking_action_server_->activate();
@@ -106,6 +107,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
   dock_db_->deactivate();
+  controller_manager_->deactivate();
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
   param_handler_->deactivate();
