@@ -60,8 +60,8 @@ macro(nav2_package)
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --coverage")
   endif()
 
-  # Keep libraries mapped after dlclose(). A node can still reference objects that
-  # a plugin created on it, such as publishers, after pluginlib unloads the plugin's library.
+  # Keep libraries mapped after dlclose(). 
+  # Allows nodes to clean up after entities that a plugin created, after plugin unload.
   include(CheckLinkerFlag)
   check_linker_flag(CXX "LINKER:-z,nodelete" NAV2_LINKER_HAS_NODELETE)
   if(NAV2_LINKER_HAS_NODELETE)
