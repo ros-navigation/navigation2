@@ -57,6 +57,8 @@ ControllerManager::ControllerManager(
   projection_time_ = declare("projection_time", 5.0);
   simulation_time_step_ = declare("simulation_time_step", 0.1);
   dock_collision_threshold_ = declare("dock_collision_threshold", 0.3);
+  rotate_to_heading_angular_vel_ = declare("rotate_to_heading_angular_vel", 1.0);
+  rotate_to_heading_max_angular_accel_ = declare("rotate_to_heading_max_angular_accel", 3.2);
 
   std::vector<std::string> controller_names =
     node->declare_or_get_parameter("controllers", std::vector<std::string>{});
@@ -150,8 +152,24 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   const geometry_msgs::msg::Twist & current_velocity,
   const double & dt)
 {
-  return controllers_[selected_controller_name_]->computeRotateToHeadingCommand(
-    angular_distance_to_heading, current_velocity, dt);
+  geometry_msgs::msg::Twist cmd_vel;
+  const double sign = angular_distance_to_heading > 0.0 ? 1.0 : -1.0;
+  const double angular_vel = sign * rotate_to_heading_angular_vel_;
+  const double min_feasible_angular_speed =
+    current_velocity.angular.z - rotate_to_heading_max_angular_accel_ * dt;
+  const double max_feasible_angular_speed =
+    current_velocity.angular.z + rotate_to_heading_max_angular_accel_ * dt;
+  cmd_vel.angular.z =
+    std::clamp(angular_vel, min_feasible_angular_speed, max_feasible_angular_speed);
+
+  // Check if we need to slow down to avoid overshooting
+  double max_vel_to_stop =
+    std::sqrt(2 * rotate_to_heading_max_angular_accel_ * fabs(angular_distance_to_heading));
+  if (fabs(cmd_vel.angular.z) > max_vel_to_stop) {
+    cmd_vel.angular.z = sign * max_vel_to_stop;
+  }
+
+  return cmd_vel;
 }
 
 bool ControllerManager::isTrajectoryCollisionFree(
@@ -246,7 +264,9 @@ rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpd
     const std::string name = stripPrefix(param_name);
     if (name != "projection_time" &&
       name != "simulation_time_step" &&
-      name != "dock_collision_threshold")
+      name != "dock_collision_threshold" &&
+      name != "rotate_to_heading_angular_vel" &&
+      name != "rotate_to_heading_max_angular_accel")
     {
       continue;
     }
@@ -281,6 +301,10 @@ ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter>
         simulation_time_step_ = parameter.as_double();
       } else if (param_name == "dock_collision_threshold") {
         dock_collision_threshold_ = parameter.as_double();
+      } else if (param_name == "rotate_to_heading_angular_vel") {
+        rotate_to_heading_angular_vel_ = parameter.as_double();
+      } else if (param_name == "rotate_to_heading_max_angular_accel") {
+        rotate_to_heading_max_angular_accel_ = parameter.as_double();
       }
     }
   }

@@ -91,18 +91,6 @@ public:
     const double dt, const geometry_msgs::msg::Pose & target,
     const geometry_msgs::msg::Pose & current, bool backward) override;
 
-  /**
-   * @brief Perform a command for in-place rotation.
-   * @param angular_distance_to_heading Angular distance to goal.
-   * @param current_velocity Current angular velocity.
-   * @param dt Control loop duration [s].
-   * @returns TwistStamped command for in-place rotation.
-   */
-  geometry_msgs::msg::Twist computeRotateToHeadingCommand(
-    const double & angular_distance_to_heading,
-    const geometry_msgs::msg::Twist & current_velocity,
-    const double & dt) override;
-
 protected:
   /**
    * @brief Validate incoming parameter updates before applying them.
@@ -135,7 +123,6 @@ protected:
   std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
   double k_phi_, k_delta_, beta_, lambda_;
   double slowdown_radius_, deceleration_max_, v_linear_min_, v_linear_max_, v_angular_max_;
-  double rotate_to_heading_angular_vel_, rotate_to_heading_max_angular_accel_;
 };
 
 }  // namespace opennav_docking

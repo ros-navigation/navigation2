@@ -13,8 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <algorithm>
-#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,10 +46,6 @@ void GracefulController::configure(
   v_angular_max_ = node->declare_or_get_parameter(name_ + ".v_angular_max", 0.75);
   slowdown_radius_ = node->declare_or_get_parameter(name_ + ".slowdown_radius", 0.25);
   deceleration_max_ = node->declare_or_get_parameter(name_ + ".deceleration_max", 2.5);
-  rotate_to_heading_angular_vel_ = node->declare_or_get_parameter(
-    name_ + ".rotate_to_heading_angular_vel", 1.0);
-  rotate_to_heading_max_angular_accel_ = node->declare_or_get_parameter(
-    name_ + ".rotate_to_heading_max_angular_accel", 3.2);
 
   control_law_ = std::make_unique<nav2_graceful_controller::SmoothControlLaw>(
     k_phi_, k_delta_, beta_, lambda_, slowdown_radius_, deceleration_max_,
@@ -93,31 +87,6 @@ geometry_msgs::msg::Pose GracefulController::predictNextPose(
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   return control_law_->calculateNextPose(dt, target, current, backward);
-}
-
-geometry_msgs::msg::Twist GracefulController::computeRotateToHeadingCommand(
-  const double & angular_distance_to_heading,
-  const geometry_msgs::msg::Twist & current_velocity,
-  const double & dt)
-{
-  geometry_msgs::msg::Twist cmd_vel;
-  const double sign = angular_distance_to_heading > 0.0 ? 1.0 : -1.0;
-  const double angular_vel = sign * rotate_to_heading_angular_vel_;
-  const double min_feasible_angular_speed =
-    current_velocity.angular.z - rotate_to_heading_max_angular_accel_ * dt;
-  const double max_feasible_angular_speed =
-    current_velocity.angular.z + rotate_to_heading_max_angular_accel_ * dt;
-  cmd_vel.angular.z =
-    std::clamp(angular_vel, min_feasible_angular_speed, max_feasible_angular_speed);
-
-  // Check if we need to slow down to avoid overshooting
-  double max_vel_to_stop =
-    std::sqrt(2 * rotate_to_heading_max_angular_accel_ * fabs(angular_distance_to_heading));
-  if (fabs(cmd_vel.angular.z) > max_vel_to_stop) {
-    cmd_vel.angular.z = sign * max_vel_to_stop;
-  }
-
-  return cmd_vel;
 }
 
 rcl_interfaces::msg::SetParametersResult GracefulController::validateParameterUpdatesCallback(
@@ -174,10 +143,6 @@ GracefulController::updateParametersCallback(const std::vector<rclcpp::Parameter
         slowdown_radius_ = parameter.as_double();
       } else if (param_name == name_ + ".deceleration_max") {
         deceleration_max_ = parameter.as_double();
-      } else if (param_name == name_ + ".rotate_to_heading_angular_vel") {
-        rotate_to_heading_angular_vel_ = parameter.as_double();
-      } else if (param_name == name_ + ".rotate_to_heading_max_angular_accel") {
-        rotate_to_heading_max_angular_accel_ = parameter.as_double();
       }
 
       // Update the smooth control law with the new params

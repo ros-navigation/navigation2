@@ -87,18 +87,6 @@ public:
   virtual geometry_msgs::msg::Pose predictNextPose(
     const double dt, const geometry_msgs::msg::Pose & target,
     const geometry_msgs::msg::Pose & current, bool backward) = 0;
-
-  /**
-   * @brief Perform a command for in-place rotation.
-   * @param angular_distance_to_heading Angular distance to goal.
-   * @param current_velocity Current angular velocity.
-   * @param dt Control loop duration [s].
-   * @returns TwistStamped command for in-place rotation.
-   */
-  virtual geometry_msgs::msg::Twist computeRotateToHeadingCommand(
-    const double & angular_distance_to_heading,
-    const geometry_msgs::msg::Twist & current_velocity,
-    const double & dt) = 0;
 };
 
 }  // namespace opennav_docking_core
