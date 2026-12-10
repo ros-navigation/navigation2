@@ -534,6 +534,49 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   node->shutdown();
 }
 
+TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
+{
+  auto node = std::make_shared<DockingServerShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_not_docked");
+
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->declare_parameter("exception_to_throw", "");
+  // TestFailureDock reports not docked and not charging
+  node->declare_parameter("dock_action_called", false);
+
+  node->on_configure(rclcpp_lifecycle::State());
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
+
+  UndockRobot::Goal goal;
+  goal.dock_type = "test_plugin";
+
+  auto future_goal = client->async_send_goal(goal);
+  rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+  auto goal_handle = future_goal.get();
+  ASSERT_TRUE(goal_handle);
+
+  auto future_result = client->async_get_result(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_result, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+
+  auto result = future_result.get();
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_TRUE(result.result->success);
+
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
 }  // namespace opennav_docking
 
 int main(int argc, char ** argv)
