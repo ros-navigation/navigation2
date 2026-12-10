@@ -27,6 +27,13 @@ find_package(opennav_docking_core REQUIRED)
 set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wdeprecated -fPIC -Wshadow -Wnull-dereference)
 
+# Keep libraries mapped after dlclose(), as nav2_package() does, which this package does not call.
+include(CheckLinkerFlag)
+check_linker_flag(CXX "LINKER:-z,nodelete" NAV2_LINKER_HAS_NODELETE)
+if(NAV2_LINKER_HAS_NODELETE)
+  set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,nodelete")
+endif()
+
 include_directories(
   include
 )
