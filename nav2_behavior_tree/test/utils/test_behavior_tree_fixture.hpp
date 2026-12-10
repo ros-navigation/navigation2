@@ -54,7 +54,7 @@ public:
       node_);
     config_->blackboard->set(
       "transform_manager",
-      transform_handler_->getTfManager());
+      transform_handler_->getTransformManager());
     config_->blackboard->set<std::chrono::milliseconds>(
       "server_timeout",
       std::chrono::milliseconds(20));

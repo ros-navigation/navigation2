@@ -1,8 +1,8 @@
 find_package(std_srvs REQUIRED)
 find_package(test_msgs REQUIRED)
 
-nav2_add_gtest(test_tf_manager test_tf_manager.cpp)
-target_link_libraries(test_tf_manager ${PROJECT_NAME})
+nav2_add_gtest(test_transform_manager test_transform_manager.cpp)
+target_link_libraries(test_transform_manager ${PROJECT_NAME})
 
 nav2_add_gtest(test_message_filter test_message_filter.cpp)
 target_link_libraries(test_message_filter ${PROJECT_NAME})

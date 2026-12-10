@@ -20,7 +20,7 @@
 
 #include "gtest/gtest.h"
 #include "rcl/time.h"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp/utilities.hpp"
@@ -51,7 +51,7 @@ protected:
     transform.transform.translation.z = 3.0;
     transform.transform.rotation.z = 0.6;
     transform.transform.rotation.w = 0.8;
-    ASSERT_TRUE(tf_manager_.getRawBuffer()->setTransform(transform, "test", is_static));
+    ASSERT_TRUE(transform_manager_.getRawBuffer()->setTransform(transform, "test", is_static));
   }
 
   geometry_msgs::msg::PoseStamped makePose(int seconds) const
@@ -63,24 +63,25 @@ protected:
     return pose;
   }
 
-  nav2::LifecycleNode::SharedPtr node_ = std::make_shared<nav2::LifecycleNode>("tf_manager_test");
+  nav2::LifecycleNode::SharedPtr node_ =
+    std::make_shared<nav2::LifecycleNode>("transform_manager_test");
   rclcpp::Clock::SharedPtr clock_ = node_->get_clock();
-  nav2::TransformManager tf_manager_{node_, false};
+  nav2::TransformManager transform_manager_{node_, false};
   const rclcpp::Time now_{10, 0, RCL_ROS_TIME};
 };
 
 TEST_F(TransformManagerTest, LatestStalenessAndDisabledCheck)
 {
   addTransform(8, 1.0);
-  EXPECT_EQ(tf_manager_.getLatestTransform("odom", "base_link", 1.0), std::nullopt);
-  auto result = tf_manager_.getLatestTransform("odom", "base_link", 2.0);
+  EXPECT_EQ(transform_manager_.getLatestTransform("odom", "base_link", 1.0), std::nullopt);
+  auto result = transform_manager_.getLatestTransform("odom", "base_link", 2.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.stamp.sec, 8);
   EXPECT_DOUBLE_EQ(result->transform.translation.x, 1.0);
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link"));
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", 0.0));
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", -1.0));
-  EXPECT_EQ(tf_manager_.getLatestTransform("odom", "missing"), std::nullopt);
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link"));
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", 0.0));
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", -1.0));
+  EXPECT_EQ(transform_manager_.getLatestTransform("odom", "missing"), std::nullopt);
 }
 
 TEST_F(TransformManagerTest, QuietLookupsRespectTimestamp)
@@ -88,13 +89,13 @@ TEST_F(TransformManagerTest, QuietLookupsRespectTimestamp)
   addTransform(8, 1.0);
   addTransform(10, 3.0);
   testing::internal::CaptureStderr();
-  EXPECT_FALSE(tf_manager_.getLatestTransform("odom", "missing", 0.0).has_value());
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", 0.0).has_value());
-  EXPECT_TRUE(tf_manager_.getStampedTransform("odom", "base_link", rclcpp::Time(9, 0),
+  EXPECT_FALSE(transform_manager_.getLatestTransform("odom", "missing", 0.0).has_value());
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", 0.0).has_value());
+  EXPECT_TRUE(transform_manager_.getStampedTransform("odom", "base_link", rclcpp::Time(9, 0),
     0.0).has_value());
-  EXPECT_FALSE(tf_manager_.getStampedTransform("odom", "base_link", rclcpp::Time(7, 0),
+  EXPECT_FALSE(transform_manager_.getStampedTransform("odom", "base_link", rclcpp::Time(7, 0),
     0.0).has_value());
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", "base_link", now_, -0.1).has_value());
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 }
@@ -105,19 +106,19 @@ TEST_F(TransformManagerTest, TimedLookupsRequireDedicatedThreadConfiguration)
   const rclcpp::Time stamp(8, 0, RCL_ROS_TIME);
   const auto pose = makePose(8);
   testing::internal::CaptureStderr();
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", "base_link", stamp, 0.1));
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", stamp, "base_link", stamp, "odom", 0.1));
-  EXPECT_FALSE(tf_manager_.transformStampedPose("odom", pose, 0.1));
+  EXPECT_FALSE(transform_manager_.transformStampedPose("odom", pose, 0.1));
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
-  EXPECT_TRUE(tf_manager_.getStampedTransform("odom", "base_link", stamp, 0.0));
-  EXPECT_TRUE(tf_manager_.getStampedTransform(
+  EXPECT_TRUE(transform_manager_.getStampedTransform("odom", "base_link", stamp, 0.0));
+  EXPECT_TRUE(transform_manager_.getStampedTransform(
       "odom", stamp, "base_link", stamp, "odom", 0.0));
-  EXPECT_TRUE(tf_manager_.transformStampedPose("odom", pose, 0.0));
+  EXPECT_TRUE(transform_manager_.transformStampedPose("odom", pose, 0.0));
 
   testing::internal::CaptureStderr();
-  EXPECT_FALSE(tf_manager_.getStampedTransform("odom", "base_link", stamp, 0.1));
+  EXPECT_FALSE(transform_manager_.getStampedTransform("odom", "base_link", stamp, 0.1));
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 }
 
@@ -127,8 +128,8 @@ TEST_F(TransformManagerTest, StampedPoseMatchesStampedTransform)
   addTransform(8, 4.0);
   const rclcpp::Time stamp(3, 0, RCL_ROS_TIME);
   std::string error = "stale";
-  const auto transform = tf_manager_.getStampedTransform("odom", "base_link", stamp, 0.0);
-  const auto pose = tf_manager_.getStampedPose("odom", "base_link", stamp, 0.0, &error);
+  const auto transform = transform_manager_.getStampedTransform("odom", "base_link", stamp, 0.0);
+  const auto pose = transform_manager_.getStampedPose("odom", "base_link", stamp, 0.0, &error);
   ASSERT_TRUE(transform);
   ASSERT_TRUE(pose);
   EXPECT_TRUE(error.empty());
@@ -139,13 +140,13 @@ TEST_F(TransformManagerTest, StampedPoseMatchesStampedTransform)
 
   // A zero stamp requests the latest common time, with no staleness check.
   const rclcpp::Time zero(0, 0, RCL_ROS_TIME);
-  const auto latest = tf_manager_.getStampedPose("odom", "base_link", zero, 0.0);
+  const auto latest = transform_manager_.getStampedPose("odom", "base_link", zero, 0.0);
   ASSERT_TRUE(latest);
   EXPECT_EQ(latest->header.stamp.sec, 8);
   EXPECT_DOUBLE_EQ(latest->pose.position.x, 4.0);
 
   // Equal frames return an identity pose stamped with the requested stamp.
-  const auto identity = tf_manager_.getStampedPose("base_link", "base_link", stamp, 0.0);
+  const auto identity = transform_manager_.getStampedPose("base_link", "base_link", stamp, 0.0);
   ASSERT_TRUE(identity);
   EXPECT_EQ(rclcpp::Time(identity->header.stamp), stamp);
   EXPECT_DOUBLE_EQ(identity->pose.orientation.w, 1.0);
@@ -156,56 +157,58 @@ TEST_F(TransformManagerTest, StampedPoseReportsFailures)
   addTransform(8, 1.0);
   const rclcpp::Time zero(0, 0, RCL_ROS_TIME);
   std::string error;
-  EXPECT_EQ(tf_manager_.getStampedPose("odom", "missing", zero, 0.0, &error), std::nullopt);
+  EXPECT_EQ(transform_manager_.getStampedPose("odom", "missing", zero, 0.0, &error), std::nullopt);
   EXPECT_FALSE(error.empty());
 
   error.clear();
-  EXPECT_EQ(tf_manager_.getStampedPose("odom", "base_link", zero, -0.1, &error), std::nullopt);
+  EXPECT_EQ(transform_manager_.getStampedPose("odom", "base_link", zero, -0.1, &error),
+    std::nullopt);
   EXPECT_FALSE(error.empty());
 
   // Waiting requires a dedicated TF thread, which this fixture does not have.
   error.clear();
-  EXPECT_EQ(tf_manager_.getStampedPose("odom", "base_link", zero, 0.1, &error), std::nullopt);
+  EXPECT_EQ(transform_manager_.getStampedPose("odom", "base_link", zero, 0.1, &error),
+    std::nullopt);
   EXPECT_FALSE(error.empty());
 }
 
 TEST_F(TransformManagerTest, PoseTransformConversionsPreserveHeaderAndGeometry)
 {
   addTransform(9, 1.0);
-  auto transform = tf_manager_.getLatestTransform("odom", "base_link");
+  auto transform = transform_manager_.getLatestTransform("odom", "base_link");
   ASSERT_TRUE(transform.has_value());
 
-  const auto pose = tf_manager_.transformToPoseStamped(*transform);
+  const auto pose = transform_manager_.transformToPoseStamped(*transform);
   EXPECT_EQ(pose.header, transform->header);
   EXPECT_DOUBLE_EQ(pose.pose.position.x, 1.0);
   EXPECT_DOUBLE_EQ(pose.pose.position.y, 2.0);
   EXPECT_DOUBLE_EQ(pose.pose.position.z, 3.0);
   EXPECT_EQ(pose.pose.orientation, transform->transform.rotation);
   EXPECT_EQ(
-    tf_manager_.poseToTransformStamped(pose, transform->child_frame_id), *transform);
+    transform_manager_.poseToTransformStamped(pose, transform->child_frame_id), *transform);
   EXPECT_EQ(
-    tf_manager_.poseToTransformStamped(pose, "other_child").child_frame_id,
+    transform_manager_.poseToTransformStamped(pose, "other_child").child_frame_id,
     "other_child");
 }
 
 TEST_F(TransformManagerTest, LatestStaticAndFutureTransforms)
 {
   addTransform(1, 1.0, true);
-  auto result = tf_manager_.getLatestTransform("odom", "base_link", 0.1);
+  auto result = transform_manager_.getLatestTransform("odom", "base_link", 0.1);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.stamp.sec, 0);
   EXPECT_EQ(result->header.stamp.nanosec, 0u);
 
-  tf_manager_.getRawBuffer()->clear();
+  transform_manager_.getRawBuffer()->clear();
   addTransform(11, 2.0);
-  result = tf_manager_.getLatestTransform("odom", "base_link", 0.1);
+  result = transform_manager_.getLatestTransform("odom", "base_link", 0.1);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.stamp.sec, 11);
 }
 
 TEST_F(TransformManagerTest, SameFrameIdentity)
 {
-  auto result = tf_manager_.getLatestTransform("base_link", "base_link", 0.1);
+  auto result = transform_manager_.getLatestTransform("base_link", "base_link", 0.1);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.frame_id, "base_link");
   EXPECT_EQ(result->child_frame_id, "base_link");
@@ -214,7 +217,7 @@ TEST_F(TransformManagerTest, SameFrameIdentity)
   EXPECT_DOUBLE_EQ(result->transform.rotation.w, 1.0);
 
   const rclcpp::Time stamp(5, 123, RCL_ROS_TIME);
-  result = tf_manager_.getStampedTransform("base_link", "base_link", stamp,
+  result = transform_manager_.getStampedTransform("base_link", "base_link", stamp,
     0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), stamp);
@@ -223,7 +226,7 @@ TEST_F(TransformManagerTest, SameFrameIdentity)
 TEST_F(TransformManagerTest, LatestPosePreservesHeaderAndGeometry)
 {
   addTransform(9, 1.0);
-  auto pose = tf_manager_.getLatestPose("odom", "base_link", 1.0);
+  auto pose = transform_manager_.getLatestPose("odom", "base_link", 1.0);
   ASSERT_TRUE(pose.has_value());
   EXPECT_EQ(pose->header.frame_id, "odom");
   EXPECT_EQ(pose->header.stamp.sec, 9);
@@ -232,9 +235,9 @@ TEST_F(TransformManagerTest, LatestPosePreservesHeaderAndGeometry)
   EXPECT_DOUBLE_EQ(pose->pose.position.z, 3.0);
   EXPECT_DOUBLE_EQ(pose->pose.orientation.z, 0.6);
   EXPECT_DOUBLE_EQ(pose->pose.orientation.w, 0.8);
-  EXPECT_EQ(tf_manager_.getLatestPose("odom", "base_link", 0.5), std::nullopt);
-  EXPECT_EQ(tf_manager_.getLatestPose("odom", "missing"), std::nullopt);
-  EXPECT_TRUE(tf_manager_.getLatestPose("odom", "base_link", -1.0));
+  EXPECT_EQ(transform_manager_.getLatestPose("odom", "base_link", 0.5), std::nullopt);
+  EXPECT_EQ(transform_manager_.getLatestPose("odom", "missing"), std::nullopt);
+  EXPECT_TRUE(transform_manager_.getLatestPose("odom", "base_link", -1.0));
 }
 
 TEST_F(TransformManagerTest, StampedLookupInterpolatesHistoricalTransform)
@@ -242,16 +245,16 @@ TEST_F(TransformManagerTest, StampedLookupInterpolatesHistoricalTransform)
   addTransform(2, 2.0);
   addTransform(4, 4.0);
   const rclcpp::Time stamp(3, 0, RCL_ROS_TIME);
-  auto result = tf_manager_.getStampedTransform("odom", "base_link", stamp,
+  auto result = transform_manager_.getStampedTransform("odom", "base_link", stamp,
     0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), stamp);
   EXPECT_DOUBLE_EQ(result->transform.translation.x, 3.0);
   EXPECT_EQ(
-    tf_manager_.getStampedTransform("odom", "base_link", now_, 0.0),
+    transform_manager_.getStampedTransform("odom", "base_link", now_, 0.0),
     std::nullopt);
   EXPECT_EQ(
-    tf_manager_.getStampedTransform("odom", "missing", stamp, 0.0),
+    transform_manager_.getStampedTransform("odom", "missing", stamp, 0.0),
     std::nullopt);
 }
 
@@ -260,7 +263,7 @@ TEST_F(TransformManagerTest, ZeroStampLooksUpLatestTransform)
   addTransform(2, 2.0);
   addTransform(4, 4.0);
   const rclcpp::Time zero(0, 0, RCL_ROS_TIME);
-  auto result = tf_manager_.getStampedTransform("odom", "base_link", zero,
+  auto result = transform_manager_.getStampedTransform("odom", "base_link", zero,
     0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.frame_id, "odom");
@@ -268,10 +271,10 @@ TEST_F(TransformManagerTest, ZeroStampLooksUpLatestTransform)
   EXPECT_EQ(result->header.stamp.sec, 4);
   EXPECT_DOUBLE_EQ(result->transform.translation.x, 4.0);
   EXPECT_EQ(
-    tf_manager_.getStampedTransform("odom", "missing", zero, 0.0),
+    transform_manager_.getStampedTransform("odom", "missing", zero, 0.0),
     std::nullopt);
 
-  result = tf_manager_.getStampedTransform("base_link", "base_link", zero,
+  result = transform_manager_.getStampedTransform("base_link", "base_link", zero,
     0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), zero);
@@ -285,7 +288,7 @@ TEST_F(TransformManagerTest, DifferentTimesInSameFrameAreNotIdentity)
   addTransform(4, 4.0);
   const rclcpp::Time source_time(2, 0, RCL_ROS_TIME);
   const rclcpp::Time target_time(4, 0, RCL_ROS_TIME);
-  auto result = tf_manager_.getStampedTransform(
+  auto result = transform_manager_.getStampedTransform(
     "base_link", target_time, "base_link", source_time, "odom", 0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(result->header.frame_id, "base_link");
@@ -295,10 +298,10 @@ TEST_F(TransformManagerTest, DifferentTimesInSameFrameAreNotIdentity)
   EXPECT_NEAR(result->transform.translation.x, -0.56, 1e-12);
   EXPECT_NEAR(result->transform.translation.y, 1.92, 1e-12);
   EXPECT_NEAR(result->transform.rotation.w, 1.0, 1e-12);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
     "base_link", now_, "base_link", source_time, "odom", 0.0),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
     "base_link", target_time, "base_link", source_time, "missing", 0.0),
     std::nullopt);
 }
@@ -311,14 +314,14 @@ TEST_F(TransformManagerTest, ZeroSourceAndTargetTimesLookUpLatestTransforms)
   const rclcpp::Time source_time(2, 0, RCL_ROS_TIME);
   const rclcpp::Time target_time(4, 0, RCL_ROS_TIME);
 
-  auto result = tf_manager_.getStampedTransform(
+  auto result = transform_manager_.getStampedTransform(
     "base_link", zero, "base_link", source_time, "odom", 0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), target_time);
   EXPECT_NEAR(result->transform.translation.x, -0.56, 1e-12);
   EXPECT_NEAR(result->transform.translation.y, 1.92, 1e-12);
 
-  result = tf_manager_.getStampedTransform(
+  result = transform_manager_.getStampedTransform(
     "base_link", target_time, "base_link", zero, "odom", 0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), target_time);
@@ -326,14 +329,14 @@ TEST_F(TransformManagerTest, ZeroSourceAndTargetTimesLookUpLatestTransforms)
   EXPECT_NEAR(result->transform.translation.y, 0.0, 1e-12);
   EXPECT_NEAR(result->transform.rotation.w, 1.0, 1e-12);
 
-  result = tf_manager_.getStampedTransform(
+  result = transform_manager_.getStampedTransform(
     "base_link", zero, "base_link", zero, "odom", 0.0);
   ASSERT_TRUE(result.has_value());
   EXPECT_EQ(rclcpp::Time(result->header.stamp), target_time);
   EXPECT_NEAR(result->transform.translation.x, 0.0, 1e-12);
   EXPECT_NEAR(result->transform.translation.y, 0.0, 1e-12);
   EXPECT_NEAR(result->transform.rotation.w, 1.0, 1e-12);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
     "base_link", zero, "missing", zero, "odom", 0.0), std::nullopt);
 }
 
@@ -343,7 +346,7 @@ TEST_F(TransformManagerTest, GetStampedPoseInterpolatesAndPreservesInput)
   addTransform(4, 4.0);
   const auto input = makePose(3);
   const auto original = input;
-  const auto result = tf_manager_.transformStampedPose("odom", input, 0.0);
+  const auto result = transform_manager_.transformStampedPose("odom", input, 0.0);
   ASSERT_TRUE(result);
   EXPECT_EQ(result->header.frame_id, "odom");
   EXPECT_EQ(result->header.stamp, input.header.stamp);
@@ -359,7 +362,7 @@ TEST_F(TransformManagerTest, GetStampedPoseZeroStampSelectsLatestWithoutAgeCheck
 {
   addTransform(2, 2.0);
   addTransform(4, 4.0);
-  const auto result = tf_manager_.transformStampedPose("odom", makePose(0), 0.0);
+  const auto result = transform_manager_.transformStampedPose("odom", makePose(0), 0.0);
   ASSERT_TRUE(result);
   EXPECT_EQ(result->header.stamp.sec, 4);
   EXPECT_NEAR(result->pose.position.x, 4.28, 1e-12);
@@ -368,7 +371,7 @@ TEST_F(TransformManagerTest, GetStampedPoseZeroStampSelectsLatestWithoutAgeCheck
 TEST_F(TransformManagerTest, TransformPoseSameFramePreservesEntireInputWithoutTF)
 {
   const auto input = makePose(2);
-  const auto stamped = tf_manager_.transformStampedPose("base_link", input, 0.0);
+  const auto stamped = transform_manager_.transformStampedPose("base_link", input, 0.0);
   ASSERT_TRUE(stamped);
   EXPECT_EQ(*stamped, input);
 }
@@ -378,8 +381,8 @@ TEST_F(TransformManagerTest, TransformPoseFailuresLeaveInputUnchanged)
   addTransform(2, 2.0);
   const auto input = makePose(3);
   const auto original = input;
-  EXPECT_EQ(tf_manager_.transformStampedPose("odom", input, 0.0), std::nullopt);
-  EXPECT_EQ(tf_manager_.transformStampedPose("missing", input, 0.0),
+  EXPECT_EQ(transform_manager_.transformStampedPose("odom", input, 0.0), std::nullopt);
+  EXPECT_EQ(transform_manager_.transformStampedPose("missing", input, 0.0),
     std::nullopt);
   EXPECT_EQ(input, original);
 }
@@ -387,18 +390,18 @@ TEST_F(TransformManagerTest, TransformPoseFailuresLeaveInputUnchanged)
 TEST_F(TransformManagerTest, LatestLookupsUseStoredClock)
 {
   addTransform(1, 1.0);
-  const auto transform = tf_manager_.getLatestTransform("odom", "base_link");
+  const auto transform = transform_manager_.getLatestTransform("odom", "base_link");
   ASSERT_TRUE(transform);
   EXPECT_EQ(transform->header.stamp.sec, 1);
-  const auto pose = tf_manager_.getLatestPose("odom", "base_link");
+  const auto pose = transform_manager_.getLatestPose("odom", "base_link");
   ASSERT_TRUE(pose);
   EXPECT_EQ(pose->header, transform->header);
 
-  const auto identity = tf_manager_.getLatestTransform("base_link", "base_link");
+  const auto identity = transform_manager_.getLatestTransform("base_link", "base_link");
   ASSERT_TRUE(identity);
   EXPECT_EQ(rclcpp::Time(identity->header.stamp), clock_->now());
   EXPECT_DOUBLE_EQ(identity->transform.rotation.w, 1.0);
-  const auto identity_pose = tf_manager_.getLatestPose("base_link", "base_link");
+  const auto identity_pose = transform_manager_.getLatestPose("base_link", "base_link");
   ASSERT_TRUE(identity_pose);
   EXPECT_EQ(identity_pose->header, identity->header);
 }
@@ -406,13 +409,13 @@ TEST_F(TransformManagerTest, LatestLookupsUseStoredClock)
 TEST_F(TransformManagerTest, StalenessTracksClockAdvancement)
 {
   addTransform(9, 1.0);
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", 1.0));
-  EXPECT_TRUE(tf_manager_.getLatestPose("odom", "base_link", 1.0));
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", 1.0));
+  EXPECT_TRUE(transform_manager_.getLatestPose("odom", "base_link", 1.0));
   setTime(rclcpp::Time(11, 0, RCL_ROS_TIME));
-  EXPECT_EQ(tf_manager_.getLatestTransform("odom", "base_link", 1.0), std::nullopt);
-  EXPECT_EQ(tf_manager_.getLatestPose("odom", "base_link", 1.0), std::nullopt);
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", 2.0));
-  const auto identity = tf_manager_.getLatestTransform("base_link", "base_link", 1.0);
+  EXPECT_EQ(transform_manager_.getLatestTransform("odom", "base_link", 1.0), std::nullopt);
+  EXPECT_EQ(transform_manager_.getLatestPose("odom", "base_link", 1.0), std::nullopt);
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", 2.0));
+  const auto identity = transform_manager_.getLatestTransform("base_link", "base_link", 1.0);
   ASSERT_TRUE(identity);
   EXPECT_EQ(rclcpp::Time(identity->header.stamp), clock_->now());
 }
@@ -435,23 +438,23 @@ TEST_F(TransformManagerTest, OwnedBufferUsesProvidedClockForStaleness)
 TEST_F(TransformManagerTest, RawBufferAccessSharesOwnedBuffer)
 {
   addTransform(9, 1.0);
-  tf2_ros::Buffer::SharedPtr buffer = tf_manager_.getRawBuffer();
-  EXPECT_EQ(buffer, tf_manager_.getRawBuffer());
+  tf2_ros::Buffer::SharedPtr buffer = transform_manager_.getRawBuffer();
+  EXPECT_EQ(buffer, transform_manager_.getRawBuffer());
   EXPECT_EQ(buffer->lookupTransform("odom", "base_link",
     tf2::TimePointZero),
-    *tf_manager_.getLatestTransform("odom", "base_link"));
+    *transform_manager_.getLatestTransform("odom", "base_link"));
 }
 
 TEST_F(TransformManagerTest, InversePreservesTimestampAndExchangesFrames)
 {
   addTransform(9, 1.0);
-  const auto transform = tf_manager_.getLatestTransform("odom", "base_link");
+  const auto transform = transform_manager_.getLatestTransform("odom", "base_link");
   ASSERT_TRUE(transform);
-  const auto inverse = tf_manager_.invertTransform(*transform);
+  const auto inverse = transform_manager_.invertTransform(*transform);
   EXPECT_EQ(inverse.header.frame_id, transform->child_frame_id);
   EXPECT_EQ(inverse.child_frame_id, transform->header.frame_id);
   EXPECT_EQ(inverse.header.stamp, transform->header.stamp);
-  const auto restored = tf_manager_.invertTransform(inverse);
+  const auto restored = transform_manager_.invertTransform(inverse);
   EXPECT_NEAR(restored.transform.translation.x, transform->transform.translation.x, 1e-12);
   EXPECT_NEAR(restored.transform.translation.y, transform->transform.translation.y, 1e-12);
   EXPECT_NEAR(restored.transform.translation.z, transform->transform.translation.z, 1e-12);
@@ -463,24 +466,25 @@ TEST_F(TransformManagerTest, RejectsNegativeToleranceIncludingIdentity)
 {
   addTransform(9, 1.0);
   const auto negative_tolerance = -0.1;
-  EXPECT_EQ(tf_manager_.getStampedTransform("odom", "base_link", now_, negative_tolerance),
+  EXPECT_EQ(transform_manager_.getStampedTransform("odom", "base_link", now_, negative_tolerance),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.getStampedTransform("base_link", "base_link", now_, negative_tolerance),
+  EXPECT_EQ(transform_manager_.getStampedTransform("base_link", "base_link", now_,
+    negative_tolerance),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
       "base_link", now_, "base_link", now_, "odom", negative_tolerance), std::nullopt);
-  EXPECT_EQ(tf_manager_.transformStampedPose("odom", makePose(9), negative_tolerance),
+  EXPECT_EQ(transform_manager_.transformStampedPose("odom", makePose(9), negative_tolerance),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.transformStampedPose("base_link", makePose(9), negative_tolerance),
+  EXPECT_EQ(transform_manager_.transformStampedPose("base_link", makePose(9), negative_tolerance),
     std::nullopt);
 }
 
 TEST_F(TransformManagerTest, RejectsNonfiniteStalenessThreshold)
 {
   addTransform(9, 1.0);
-  EXPECT_EQ(tf_manager_.getLatestTransform(
+  EXPECT_EQ(transform_manager_.getLatestTransform(
       "odom", "base_link", std::numeric_limits<double>::quiet_NaN()), std::nullopt);
-  EXPECT_EQ(tf_manager_.getLatestPose(
+  EXPECT_EQ(transform_manager_.getLatestPose(
       "odom", "base_link", std::numeric_limits<double>::infinity()), std::nullopt);
 }
 
@@ -490,36 +494,36 @@ TEST_F(TransformManagerTest, FailuresDoNotLog)
   const auto no_wait = 0.0;
   const auto negative_wait = -0.1;
   auto system_node = std::make_shared<nav2::LifecycleNode>(
-    "tf_manager_system_time", "", rclcpp::NodeOptions().clock_type(RCL_SYSTEM_TIME));
-  nav2::TransformManager timed_tf_manager(system_node);
+    "transform_manager_system_time", "", rclcpp::NodeOptions().clock_type(RCL_SYSTEM_TIME));
+  nav2::TransformManager timed_transform_manager(system_node);
   testing::internal::CaptureStderr();
   // Repeat the probes as a caller waiting for TF would do.
   for (int i = 0; i < 3; ++i) {
-    EXPECT_EQ(tf_manager_.getLatestTransform(
+    EXPECT_EQ(transform_manager_.getLatestTransform(
         "odom", "missing", 0.0), std::nullopt);
-    EXPECT_EQ(tf_manager_.getLatestPose(
+    EXPECT_EQ(transform_manager_.getLatestPose(
         "odom", "base_link", 1.0), std::nullopt);
-    EXPECT_EQ(tf_manager_.getStampedTransform(
+    EXPECT_EQ(transform_manager_.getStampedTransform(
         "odom", "missing", now_, no_wait), std::nullopt);
-    EXPECT_EQ(tf_manager_.getStampedTransform(
+    EXPECT_EQ(transform_manager_.getStampedTransform(
         "base_link", now_, "base_link", now_, "missing", no_wait),
       std::nullopt);
-    EXPECT_EQ(tf_manager_.transformStampedPose(
+    EXPECT_EQ(transform_manager_.transformStampedPose(
         "odom", makePose(9), no_wait), std::nullopt);
   }
-  EXPECT_EQ(tf_manager_.getLatestTransform(
+  EXPECT_EQ(transform_manager_.getLatestTransform(
       "odom", "base_link", 1.0), std::nullopt);
-  EXPECT_EQ(timed_tf_manager.getStampedTransform(
+  EXPECT_EQ(timed_transform_manager.getStampedTransform(
       "odom", "missing", now_, 0.001), std::nullopt);
-  EXPECT_EQ(tf_manager_.getLatestTransform(
+  EXPECT_EQ(transform_manager_.getLatestTransform(
       "odom", "base_link", std::numeric_limits<double>::quiet_NaN()),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
       "base_link", "base_link", now_, negative_wait), std::nullopt);
-  EXPECT_EQ(tf_manager_.getStampedTransform(
+  EXPECT_EQ(transform_manager_.getStampedTransform(
       "base_link", now_, "base_link", now_, "odom", negative_wait),
     std::nullopt);
-  EXPECT_EQ(tf_manager_.transformStampedPose(
+  EXPECT_EQ(transform_manager_.transformStampedPose(
       "base_link", makePose(8), negative_wait), std::nullopt);
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 }
@@ -529,14 +533,14 @@ TEST_F(TransformManagerTest, ErrorOutputPreservesExceptionsThroughNestedLookups)
   addTransform(8, 1.0);
   std::string lookup_error;
   try {
-    tf_manager_.getRawBuffer()->lookupTransform("odom", "missing", tf2::TimePointZero);
+    transform_manager_.getRawBuffer()->lookupTransform("odom", "missing", tf2::TimePointZero);
     FAIL() << "Expected a missing-frame exception";
   } catch (const tf2::TransformException & ex) {
     lookup_error = ex.what();
   }
   std::string stamped_error;
   try {
-    tf_manager_.getRawBuffer()->lookupTransform("odom", "base_link", rclcpp::Time(7, 0));
+    transform_manager_.getRawBuffer()->lookupTransform("odom", "base_link", rclcpp::Time(7, 0));
     FAIL() << "Expected an extrapolation exception";
   } catch (const tf2::TransformException & ex) {
     stamped_error = ex.what();
@@ -544,29 +548,29 @@ TEST_F(TransformManagerTest, ErrorOutputPreservesExceptionsThroughNestedLookups)
   auto pose = makePose(7);
   std::string error;
   testing::internal::CaptureStderr();
-  EXPECT_FALSE(tf_manager_.getLatestTransform(
+  EXPECT_FALSE(transform_manager_.getLatestTransform(
       "odom", "missing", 0.0, &error));
   EXPECT_EQ(error, lookup_error);
   error.clear();
-  EXPECT_FALSE(tf_manager_.getLatestPose(
+  EXPECT_FALSE(transform_manager_.getLatestPose(
       "odom", "missing", 0.0, &error));
   EXPECT_EQ(error, lookup_error);
   error.clear();
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", "base_link", rclcpp::Time(7, 0), 0.0, &error));
   EXPECT_EQ(error, stamped_error);
   error.clear();
-  EXPECT_FALSE(tf_manager_.transformStampedPose(
+  EXPECT_FALSE(transform_manager_.transformStampedPose(
       "odom", pose, 0.0, &error));
   EXPECT_EQ(error, stamped_error);
   error.clear();
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", now_, "base_link", now_, "missing", 0.0, &error));
   EXPECT_NE(error.find("missing"), std::string::npos);
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
 
   testing::internal::CaptureStderr();
-  EXPECT_FALSE(tf_manager_.getLatestPose(
+  EXPECT_FALSE(transform_manager_.getLatestPose(
       "odom", "missing", 0.0, &error));
   EXPECT_EQ(error, lookup_error);
   EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
@@ -576,31 +580,31 @@ TEST_F(TransformManagerTest, ErrorOutputDescribesValidationAndStalenessFailures)
 {
   addTransform(8, 1.0);
   std::string error;
-  EXPECT_FALSE(tf_manager_.getLatestPose(
+  EXPECT_FALSE(transform_manager_.getLatestPose(
       "odom", "base_link", 1.0, &error));
   EXPECT_NE(error.find("Stale transform from 'base_link' to 'odom'"), std::string::npos);
   EXPECT_NE(error.find("2.000000 s exceeds threshold 1.000000 s"), std::string::npos);
-  EXPECT_FALSE(tf_manager_.getLatestTransform(
+  EXPECT_FALSE(transform_manager_.getLatestTransform(
       "odom", "base_link", std::numeric_limits<double>::quiet_NaN(), &error));
   EXPECT_NE(error.find("must be finite"), std::string::npos);
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", "base_link", now_, -0.1, &error));
   EXPECT_NE(error.find("must be nonnegative"), std::string::npos);
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", now_, "base_link", now_, "odom", -0.1, &error));
   EXPECT_NE(error.find("must be nonnegative"), std::string::npos);
-  EXPECT_FALSE(tf_manager_.transformStampedPose(
+  EXPECT_FALSE(transform_manager_.transformStampedPose(
       "odom", makePose(8), -0.1, &error));
   EXPECT_NE(error.find("must be nonnegative"), std::string::npos);
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", "base_link", now_, 0.1, &error));
   EXPECT_NE(error.find("without a dedicated thread servicing the TF buffer"), std::string::npos);
   error.clear();
-  EXPECT_FALSE(tf_manager_.getStampedTransform(
+  EXPECT_FALSE(transform_manager_.getStampedTransform(
       "odom", now_, "base_link", now_, "odom", 0.1, &error));
   EXPECT_NE(error.find("without a dedicated thread servicing the TF buffer"), std::string::npos);
   error.clear();
-  EXPECT_FALSE(tf_manager_.transformStampedPose(
+  EXPECT_FALSE(transform_manager_.transformStampedPose(
       "odom", makePose(8), 0.1, &error));
   EXPECT_NE(error.find("without a dedicated thread servicing the TF buffer"), std::string::npos);
 }
@@ -609,24 +613,24 @@ TEST_F(TransformManagerTest, SuccessfulCallsClearPreviousErrors)
 {
   addTransform(8, 1.0);
   std::string error = "previous failure";
-  EXPECT_TRUE(tf_manager_.getLatestTransform("odom", "base_link", 0.0, &error));
+  EXPECT_TRUE(transform_manager_.getLatestTransform("odom", "base_link", 0.0, &error));
   EXPECT_TRUE(error.empty());
   error = "previous failure";
-  EXPECT_TRUE(tf_manager_.getLatestPose("odom", "base_link", 0.0, &error));
+  EXPECT_TRUE(transform_manager_.getLatestPose("odom", "base_link", 0.0, &error));
   EXPECT_TRUE(error.empty());
   error = "previous failure";
-  EXPECT_TRUE(tf_manager_.getStampedTransform(
+  EXPECT_TRUE(transform_manager_.getStampedTransform(
       "odom", "base_link", rclcpp::Time(8, 0), 0.0, &error));
   EXPECT_TRUE(error.empty());
   error = "previous failure";
-  EXPECT_TRUE(tf_manager_.getStampedTransform(
+  EXPECT_TRUE(transform_manager_.getStampedTransform(
       "odom", rclcpp::Time(8, 0), "base_link", rclcpp::Time(8, 0), "odom", 0.0, &error));
   EXPECT_TRUE(error.empty());
   error = "previous failure";
-  EXPECT_TRUE(tf_manager_.transformStampedPose("odom", makePose(8), 0.0, &error));
+  EXPECT_TRUE(transform_manager_.transformStampedPose("odom", makePose(8), 0.0, &error));
   EXPECT_TRUE(error.empty());
   error = "previous failure";
-  EXPECT_TRUE(tf_manager_.transformStampedPose("base_link", makePose(8), 0.0, &error));
+  EXPECT_TRUE(transform_manager_.transformStampedPose("base_link", makePose(8), 0.0, &error));
   EXPECT_TRUE(error.empty());
 }
 
@@ -637,7 +641,7 @@ protected:
   {
     node_ = std::make_shared<nav2::LifecycleNode>("transform_listener_test");
     executor_.add_node(node_->get_node_base_interface());
-    tf_manager_ = nav2::create_transform_manager(node_, false);
+    transform_manager_ = nav2::create_transform_manager(node_, false);
   }
 
   void expectTransforms()
@@ -650,15 +654,15 @@ protected:
     auto static_transform = dynamic_transform;
     static_transform.child_frame_id = "listener_static";
     static_transform.transform.translation.x = 3.0;
-    tf_manager_->sendStaticTransform(static_transform);
+    transform_manager_->sendStaticTransform(static_transform);
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-      tf_manager_->sendTransform(dynamic_transform);
+      transform_manager_->sendTransform(dynamic_transform);
       executor_.spin_some();
-      const auto dynamic_result = tf_manager_->getLatestTransform(
+      const auto dynamic_result = transform_manager_->getLatestTransform(
         "listener_parent", "listener_dynamic", 0.0);
-      const auto static_result = tf_manager_->getLatestTransform(
+      const auto static_result = transform_manager_->getLatestTransform(
         "listener_parent", "listener_static", 0.0);
       if (dynamic_result && static_result) {
         EXPECT_DOUBLE_EQ(dynamic_result->transform.translation.x, 2.0);
@@ -697,26 +701,26 @@ protected:
 
   nav2::LifecycleNode::SharedPtr node_;
   rclcpp::executors::SingleThreadedExecutor executor_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 TEST_F(TransformListenerTest, ListenerReceivesTransformsByDefault)
 {
-  tf_manager_ = nav2::create_transform_manager(node_);
-  EXPECT_TRUE(tf_manager_->getRawBuffer()->isUsingDedicatedThread());
+  transform_manager_ = nav2::create_transform_manager(node_);
+  EXPECT_TRUE(transform_manager_->getRawBuffer()->isUsingDedicatedThread());
   expectTransforms();
 
   // Destruction must join the listener thread while the native buffer is still alive.
-  tf_manager_.reset();
+  transform_manager_.reset();
 }
 
 TEST_F(TransformListenerTest, InternalListenerReceivesTransforms)
 {
-  tf_manager_ = nav2::create_transform_manager(node_, true, true, nullptr, true);
-  auto buffer = tf_manager_->getRawBuffer();
+  transform_manager_ = nav2::create_transform_manager(node_, true, true, nullptr, true);
+  auto buffer = transform_manager_->getRawBuffer();
   EXPECT_TRUE(buffer->isUsingDedicatedThread());
   expectTransforms();
-  tf_manager_.reset();
+  transform_manager_.reset();
   EXPECT_FALSE(buffer->isUsingDedicatedThread());
 }
 
@@ -728,20 +732,20 @@ TEST_F(TransformListenerTest, InternalListenerRequiresDedicatedThread)
 
 TEST_F(TransformListenerTest, RetainedBufferDoesNotAdvertiseStoppedListenerThread)
 {
-  tf_manager_ = nav2::create_transform_manager(node_);
-  auto buffer = tf_manager_->getRawBuffer();
+  transform_manager_ = nav2::create_transform_manager(node_);
+  auto buffer = transform_manager_->getRawBuffer();
   ASSERT_TRUE(buffer->isUsingDedicatedThread());
   expectTransforms();
 
-  tf_manager_.reset();
+  transform_manager_.reset();
 
   EXPECT_FALSE(buffer->isUsingDedicatedThread());
 }
 
 TEST_F(TransformListenerTest, CallerCanSpinListener)
 {
-  tf_manager_ = nav2::create_transform_manager(node_, true, false);
-  EXPECT_FALSE(tf_manager_->getRawBuffer()->isUsingDedicatedThread());
+  transform_manager_ = nav2::create_transform_manager(node_, true, false);
+  EXPECT_FALSE(transform_manager_->getRawBuffer()->isUsingDedicatedThread());
   expectTransforms();
 }
 
@@ -749,15 +753,15 @@ TEST_F(TransformListenerTest, BroadcasterIsAdvertisedOnFirstSend)
 {
   const auto publishers = node_->count_publishers("/tf");
   const auto static_publishers = node_->count_publishers("/tf_static");
-  tf_manager_ = nav2::create_transform_manager(node_, false);
+  transform_manager_ = nav2::create_transform_manager(node_, false);
   EXPECT_EQ(node_->count_publishers("/tf"), publishers);
   EXPECT_EQ(node_->count_publishers("/tf_static"), static_publishers);
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "broadcast_parent";
   transform.child_frame_id = "broadcast_child";
-  tf_manager_->sendTransform(transform);
+  transform_manager_->sendTransform(transform);
   EXPECT_EQ(node_->count_publishers("/tf"), publishers + 1);
-  tf_manager_->sendTransform(transform);
+  transform_manager_->sendTransform(transform);
   EXPECT_EQ(node_->count_publishers("/tf"), publishers + 1);
   EXPECT_EQ(node_->count_publishers("/tf_static"), static_publishers);
 }
@@ -766,15 +770,15 @@ TEST_F(TransformListenerTest, StaticBroadcasterIsAdvertisedOnFirstSend)
 {
   const auto publishers = node_->count_publishers("/tf");
   const auto static_publishers = node_->count_publishers("/tf_static");
-  tf_manager_ = nav2::create_transform_manager(node_, false);
+  transform_manager_ = nav2::create_transform_manager(node_, false);
   EXPECT_EQ(node_->count_publishers("/tf"), publishers);
   EXPECT_EQ(node_->count_publishers("/tf_static"), static_publishers);
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "static_parent";
   transform.child_frame_id = "static_child";
-  tf_manager_->sendStaticTransform(transform);
+  transform_manager_->sendStaticTransform(transform);
   EXPECT_EQ(node_->count_publishers("/tf_static"), static_publishers + 1);
-  tf_manager_->sendStaticTransform(transform);
+  transform_manager_->sendStaticTransform(transform);
   EXPECT_EQ(node_->count_publishers("/tf_static"), static_publishers + 1);
   EXPECT_EQ(node_->count_publishers("/tf"), publishers);
 }
@@ -800,7 +804,7 @@ TEST_F(TransformListenerTest, StaticTransformsAreRetainedForLateListeners)
 
 TEST_F(TransformListenerTest, BroadcastsTransformVector)
 {
-  tf_manager_ = nav2::create_transform_manager(node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
   geometry_msgs::msg::TransformStamped first;
   first.header.frame_id = "broadcast_parent";
   first.child_frame_id = "broadcast_first";
@@ -811,10 +815,11 @@ TEST_F(TransformListenerTest, BroadcastsTransformVector)
   second.transform.translation.x = 3.0;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (std::chrono::steady_clock::now() < deadline) {
-    tf_manager_->sendTransform(std::vector<geometry_msgs::msg::TransformStamped>{first, second});
-    const auto first_result = tf_manager_->getLatestTransform(
+    transform_manager_->sendTransform(std::vector<geometry_msgs::msg::TransformStamped>{first,
+        second});
+    const auto first_result = transform_manager_->getLatestTransform(
       "broadcast_parent", "broadcast_first", 0.0);
-    const auto second_result = tf_manager_->getLatestTransform(
+    const auto second_result = transform_manager_->getLatestTransform(
       "broadcast_parent", "broadcast_second", 0.0);
     if (first_result && second_result) {
       EXPECT_DOUBLE_EQ(first_result->transform.translation.x, 2.0);
@@ -828,7 +833,7 @@ TEST_F(TransformListenerTest, BroadcastsTransformVector)
 
 TEST_F(TransformListenerTest, ManagerDoesNotRetainOwningNode)
 {
-  auto node = std::make_shared<nav2::LifecycleNode>("tf_manager_lifetime");
+  auto node = std::make_shared<nav2::LifecycleNode>("transform_manager_lifetime");
   const std::weak_ptr<nav2::LifecycleNode> weak_node = node;
   auto manager = nav2::create_transform_manager(node, false);
   node.reset();

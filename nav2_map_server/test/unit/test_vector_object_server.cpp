@@ -30,7 +30,7 @@
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "unique_identifier_msgs/msg/uuid.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/srv/add_shapes.hpp"
 #include "nav2_msgs/srv/get_shapes.hpp"
@@ -104,7 +104,7 @@ public:
 
   bool hasTfListener() const
   {
-    return tf_manager_ && tf_manager_->getRawBuffer()->isUsingDedicatedThread();
+    return transform_manager_ && transform_manager_->getRawBuffer()->isUsingDedicatedThread();
   }
 };  // VOServerWrapper
 
@@ -144,7 +144,7 @@ public:
     nav2_msgs::msg::CircleObject::SharedPtr c2);
 
 protected:
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Service clients for calling AddShapes.srv, GetShapes.srv, RemoveShapes.srv
   nav2::ServiceClient<nav2_msgs::srv::AddShapes>::SharedPtr add_shapes_client_;
@@ -180,7 +180,7 @@ Tester::Tester()
     nav2::qos::LatchedSubscriptionQoS());
 
   // Transform manager initialization
-  tf_manager_ = nav2::create_transform_manager(vo_server_);
+  transform_manager_ = nav2::create_transform_manager(vo_server_);
   executor_.add_node(vo_server_->get_node_base_interface());
 }
 
@@ -194,7 +194,7 @@ Tester::~Tester()
 
   vo_server_.reset();
 
-  tf_manager_.reset();
+  transform_manager_.reset();
 }
 
 void Tester::setVOServerParams()
@@ -351,7 +351,7 @@ void Tester::sendTransform(const double frame_shift)
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
 
-  tf_manager_->sendTransform(transform);
+  transform_manager_->sendTransform(transform);
 }
 
 nav2_msgs::msg::PolygonObject::SharedPtr Tester::makePolygonObject(

@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
 #include "nav2_core/following_exceptions.hpp"
@@ -45,7 +45,7 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   params_ = param_handler_->getParams();
 
   vel_publisher_ = std::make_unique<nav2_util::TwistPublisher>(node, "cmd_vel");
-  tf_manager_ = nav2::create_transform_manager(node);
+  transform_manager_ = nav2::create_transform_manager(node);
 
   // Create odom subscriber for backward blind docking
   odom_sub_ = std::make_unique<nav2_util::OdomSmoother>(node, params_->odom_duration,
@@ -112,7 +112,7 @@ nav2::CallbackReturn
 FollowingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Cleaning up %s", get_name());
-  tf_manager_.reset();
+  transform_manager_.reset();
   following_action_server_.reset();
   controller_.reset();
   vel_publisher_.reset();
@@ -343,7 +343,7 @@ bool FollowingServer::approachObject(
     // Use one robot pose and timestamp for all geometry and control in this iteration.
     const auto robot_pose = getRobotPose();
     iteration_start_time_ = robot_pose.header.stamp;
-    const auto base_to_fixed_transform = tf_manager_->poseToTransformStamped(
+    const auto base_to_fixed_transform = transform_manager_->poseToTransformStamped(
       robot_pose, params_->base_frame);
 
     publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
@@ -368,7 +368,7 @@ bool FollowingServer::approachObject(
 
     // ... and transform the target_pose into base_frame using the same transform
     tf2::doTransform(
-      target_pose, target_pose, tf_manager_->invertTransform(base_to_fixed_transform));
+      target_pose, target_pose, transform_manager_->invertTransform(base_to_fixed_transform));
 
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
@@ -511,7 +511,7 @@ bool FollowingServer::getRefinedPose(
   // Transform detected pose into fixed frame
   if (detected.header.frame_id != params_->fixed_frame) {
     std::string tf_error;
-    const auto detected_result = tf_manager_->transformStampedPose(
+    const auto detected_result = transform_manager_->transformStampedPose(
       params_->fixed_frame, detected,
       params_->transform_tolerance, &tf_error);
     if (!detected_result) {
@@ -547,7 +547,7 @@ bool FollowingServer::getFramePose(
   // Matching the target to the staleness-checked robot snapshot used by this control
   // iteration.
   std::string tf_error_details;
-  const auto pose_result = tf_manager_->getStampedPose(
+  const auto pose_result = transform_manager_->getStampedPose(
     params_->fixed_frame, frame_id, rclcpp::Time(iteration_start_time_),
     params_->transform_tolerance, &tf_error_details);
   if (!pose_result) {
@@ -588,7 +588,7 @@ bool FollowingServer::getTrackingPose(
 geometry_msgs::msg::PoseStamped FollowingServer::getRobotPose()
 {
   std::string robot_pose_error;
-  const auto robot_pose = tf_manager_->getLatestPose(
+  const auto robot_pose = transform_manager_->getLatestPose(
     params_->fixed_frame, params_->base_frame, params_->transform_staleness_threshold,
       &robot_pose_error);
   if (!robot_pose) {

@@ -46,7 +46,7 @@
 #include "nav2_costmap_2d/observation_buffer.hpp"
 #include "../testing_helper.hpp"
 #include "sensor_msgs/msg/range.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using std::begin;
 using std::end;
@@ -100,7 +100,7 @@ class TestNode : public ::testing::Test
 public:
   TestNode()
   : node_(std::make_shared<TestLifecycleNode>("range_test_node")),
-    tf_manager_(node_)
+    transform_manager_(node_)
   {
     // Standard non-plugin specific parameters
     node_->declare_parameter("map_topic", rclcpp::ParameterValue(std::string("map")));
@@ -130,7 +130,7 @@ public:
 
 protected:
   std::shared_ptr<TestLifecycleNode> node_;
-  nav2::TransformManager tf_manager_;
+  nav2::TransformManager transform_manager_;
 };
 
 // Test clearing at max range
@@ -141,13 +141,13 @@ TEST_F(TestNode, testClearingAtMaxRange) {
   transform.child_frame_id = "base_link";
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::RangeSensorLayer> rlayer{nullptr};
-  addRangeLayer(layers, tf_manager_, node_, rlayer);
+  addRangeLayer(layers, transform_manager_, node_, rlayer);
 
   sensor_msgs::msg::Range msg;
   msg.min_range = 1.0;
@@ -181,13 +181,13 @@ TEST_F(TestNode, testClearingAboveMaxRange) {
   transform.child_frame_id = "base_link";
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::RangeSensorLayer> rlayer{nullptr};
-  addRangeLayer(layers, tf_manager_, node_, rlayer);
+  addRangeLayer(layers, transform_manager_, node_, rlayer);
 
   sensor_msgs::msg::Range msg;
   msg.min_range = 1.0;
@@ -223,7 +223,7 @@ TEST_F(TestNode, testConeOutsideOfGrid) {
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::RangeSensorLayer> rlayer{nullptr};
-  addRangeLayer(layers, tf_manager_, node_, rlayer);
+  addRangeLayer(layers, transform_manager_, node_, rlayer);
   const unsigned char initial_cost = rlayer->getCost(0, 0);
 
   sensor_msgs::msg::Range msg;
@@ -245,7 +245,7 @@ TEST_F(TestNode, testConeOutsideOfGrid) {
     transform.child_frame_id = "base_link";
     transform.transform.translation.x = position.first;
     transform.transform.translation.y = position.second;
-    tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+    transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
     msg.header.stamp = node_->now();
     rlayer->bufferIncomingRangeMsg(std::make_shared<sensor_msgs::msg::Range>(msg));
@@ -267,13 +267,13 @@ TEST_F(TestNode, testProbabilisticModelForward) {
   transform.child_frame_id = "base_link";
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::RangeSensorLayer> rlayer{nullptr};
-  addRangeLayer(layers, tf_manager_, node_, rlayer);
+  addRangeLayer(layers, transform_manager_, node_, rlayer);
 
   sensor_msgs::msg::Range msg;
   msg.min_range = 1.0;
@@ -291,7 +291,7 @@ TEST_F(TestNode, testProbabilisticModelForward) {
   rlayer->bufferIncomingRangeMsg(std::make_shared<sensor_msgs::msg::Range>(msg));
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 4;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   layers.updateMap(0, 0, 0);  // 0, 0, 0 is robot pose
 //  printMap(*(layers.getCostmap()));
@@ -300,7 +300,7 @@ TEST_F(TestNode, testProbabilisticModelForward) {
 
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 6;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   layers.updateMap(0, 0, 0);  // 0, 0, 0 is robot pose
 //  printMap(*(layers.getCostmap()));
@@ -320,13 +320,13 @@ TEST_F(TestNode, testProbabilisticModelDownward) {
   transform.child_frame_id = "base_link";
   transform.transform.translation.y = 3;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::RangeSensorLayer> rlayer{nullptr};
-  addRangeLayer(layers, tf_manager_, node_, rlayer);
+  addRangeLayer(layers, transform_manager_, node_, rlayer);
 
   sensor_msgs::msg::Range msg;
   msg.min_range = 1.0;
@@ -345,7 +345,7 @@ TEST_F(TestNode, testProbabilisticModelDownward) {
 
   transform.transform.translation.y = 5;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   layers.updateMap(0, 0, 0);  // 0, 0, 0 is robot pose
 //  printMap(*(layers.getCostmap()));
@@ -354,7 +354,7 @@ TEST_F(TestNode, testProbabilisticModelDownward) {
 
   transform.transform.translation.y = 7;
   transform.transform.translation.x = 2;
-  tf_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
+  transform_manager_.getRawBuffer()->setTransform(transform, "default_authority", true);
 
   layers.updateMap(0, 0, 0);  // 0, 0, 0 is robot pose
 //  printMap(*(layers.getCostmap()));

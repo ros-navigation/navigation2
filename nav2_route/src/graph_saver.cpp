@@ -14,7 +14,7 @@
 
 #include <memory>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_route/graph_saver.hpp"
 
 namespace nav2_route
@@ -22,13 +22,13 @@ namespace nav2_route
 
 GraphSaver::GraphSaver(
   nav2::LifecycleNode::SharedPtr node,
-  nav2::TransformManager::SharedPtr tf_manager,
+  nav2::TransformManager::SharedPtr transform_manager,
   const std::string frame)
 : plugin_loader_("nav2_route", "nav2_route::GraphFileSaver"),
   default_plugin_id_("GeoJsonGraphFileSaver")
 {
   logger_ = node->get_logger();
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   route_frame_ = frame;
 
   graph_filepath_ = node->declare_or_get_parameter(
@@ -109,7 +109,7 @@ bool GraphSaver::transformGraph(Graph & graph)
     if (cached_transforms.find(node_frame) == cached_transforms.end()) {
       tf2::Transform tf_transform;
       std::string transform_error;
-      const auto transform = tf_manager_->getLatestTransform(route_frame_, node_frame, 0.0,
+      const auto transform = transform_manager_->getLatestTransform(route_frame_, node_frame, 0.0,
           &transform_error);
 
       if (!transform) {
