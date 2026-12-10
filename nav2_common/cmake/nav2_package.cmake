@@ -60,6 +60,15 @@ macro(nav2_package)
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --coverage")
   endif()
 
+  # Keep libraries mapped after dlclose(). A node can still reference objects that
+  # a plugin created on it, such as publishers, after pluginlib unloads the plugin's library.
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "LINKER:-z,nodelete" NAV2_LINKER_HAS_NODELETE)
+  if(NAV2_LINKER_HAS_NODELETE)
+    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,nodelete")
+    set(CMAKE_MODULE_LINKER_FLAGS "${CMAKE_MODULE_LINKER_FLAGS} -Wl,-z,nodelete")
+  endif()
+
   # Defaults for Microsoft C++ compiler
   if(MSVC)
     # https://blog.kitware.com/create-dlls-on-windows-without-declspec-using-new-cmake-export-all-feature/
