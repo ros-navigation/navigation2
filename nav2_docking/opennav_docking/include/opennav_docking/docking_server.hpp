@@ -148,7 +148,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server);
 
   /**
