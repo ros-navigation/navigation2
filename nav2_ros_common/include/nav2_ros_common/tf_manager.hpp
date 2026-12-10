@@ -305,6 +305,45 @@ public:
   }
 
   /**
+   * @brief Get the pose of source_frame expressed in target_frame at a specified time.
+   *
+   * Wraps getStampedTransform and converts its translation and rotation into the
+   * pose of the source frame's origin and axes. Preserves the transform header.
+   * Does not apply an age check against the current clock. Equal frames return an
+   * identity pose stamped with stamp.
+   *
+   * With a zero stamp and a positive transform_tolerance this returns the latest
+   * pose, waiting up to transform_tolerance for it to become available. Use
+   * getLatestPose instead when the pose must not be older than a threshold and the
+   * call must not block.
+   *
+   * @param target_frame Frame in which to express the pose.
+   * @param source_frame Frame whose pose is requested.
+   * @param stamp Lookup timestamp in the TF time domain. Zero requests the latest
+   *   common time along the TF chain, without a staleness check.
+   * @param transform_tolerance Maximum lookup wait duration in seconds; must be nonnegative.
+   *   Zero performs the lookup without waiting. This does not permit timestamp
+   *   error or extrapolation. Waiting requires a dedicated thread servicing the TF buffer.
+   * @param error_msg Optional failure details, including the TF exception text.
+   *   Cleared on success.
+   * @return Pose if getStampedTransform succeeds; std::nullopt otherwise.
+   */
+  [[nodiscard]] std::optional<geometry_msgs::msg::PoseStamped> getStampedPose(
+    const std::string & target_frame,
+    const std::string & source_frame,
+    const rclcpp::Time & stamp,
+    double transform_tolerance,
+    std::string * error_msg = nullptr) const
+  {
+    const auto transform = getStampedTransform(
+      target_frame, source_frame, stamp, transform_tolerance, error_msg);
+    if (!transform) {
+      return std::nullopt;
+    }
+    return transformToPoseStamped(*transform);
+  }
+
+  /**
    * @brief Get a transform from source_frame into target_frame at a specified time.
    *
    * Interpolates within available TF history when necessary. Does not apply an
