@@ -44,6 +44,7 @@ public:
     std::string fixed_frame, std::string base_frame)
   : ControllerManager(node, tf_manager, base_frame), fixed_frame_(fixed_frame)
   {
+    initialize(node, {});
   }
 
   ~ControllerFixture() = default;
@@ -214,6 +215,7 @@ TEST(ControllerTests, ObjectLifecycle)
 
   auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, tf_manager, "test_base_frame");
+  EXPECT_TRUE(controller->initialize(node, {}));
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
@@ -232,6 +234,7 @@ TEST(ControllerTests, DynamicParameters) {
   auto node = std::make_shared<nav2::LifecycleNode>("test");
   auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
+  EXPECT_TRUE(controller->initialize(node, {}));
 
   auto params = std::make_shared<rclcpp::AsyncParametersClient>(
     node->get_node_base_interface(), node->get_node_topics_interface(),

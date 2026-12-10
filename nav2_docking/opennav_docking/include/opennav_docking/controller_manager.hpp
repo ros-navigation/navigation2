@@ -87,18 +87,19 @@ public:
     const double & dt);
 
   /**
-   * @brief Check if a controller is loaded
-   * @param name Controller name
-   * @return True if a controller with this name is loaded
+   * @brief Load the controller plugins and assign a controller to each dock type
+   * @param node Lifecycle node
+   * @param dock_types Dock types to assign a controller to
+   * @return True if the controllers are loaded and every dock type has a loaded controller
    */
-  bool hasController(const std::string & name) const;
+  bool initialize(
+    const nav2::LifecycleNode::SharedPtr & node, const std::vector<std::string> & dock_types);
 
   /**
-   * @brief Select the controller used by the following control calls
-   * @param name Controller name
-   * @return True if a controller with this name is loaded
+   * @brief Select the controller of a dock type for the following control calls
+   * @param dock_type Dock type
    */
-  bool selectController(const std::string & name);
+  void selectController(const std::string & dock_type);
 
 protected:
   /**
@@ -158,7 +159,9 @@ protected:
   // Loaded controllers by name and destroyed before their pluginlib class loader
   std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
   // Name of the selected controller
-  std::string selected_controller_name_{"controller"};
+  std::string selected_controller_name_;
+  // Controller name of each dock type
+  std::unordered_map<std::string, std::string> dock_type_controllers_;
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;

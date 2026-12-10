@@ -60,34 +60,6 @@ ControllerManager::ControllerManager(
   rotate_to_heading_angular_vel_ = declare("rotate_to_heading_angular_vel", 1.0);
   rotate_to_heading_max_angular_accel_ = declare("rotate_to_heading_max_angular_accel", 3.2);
 
-  std::vector<std::string> controller_names =
-    node->declare_or_get_parameter("controllers", std::vector<std::string>{});
-  for (const auto & name : controller_names) {
-    if (name == "controller") {
-      throw std::runtime_error(
-              "Controller name 'controller' is reserved for the default controller, "
-              "do not list it in the controllers parameter.");
-    }
-  }
-  // The default controller is always created
-  controller_names.insert(controller_names.begin(), "controller");
-
-  for (const auto & name : controller_names) {
-    if (controllers_.count(name)) {
-      throw std::runtime_error("Controller " + name + " is listed more than once.");
-    }
-    const std::string plugin_type = name == "controller" ?
-      std::string("opennav_docking::GracefulController") :
-      nav2::get_plugin_type_param(node, name);
-    auto controller = controller_loader_.createSharedInstance(plugin_type);
-    RCLCPP_INFO(
-      logger_, "Created docking controller plugin %s of type %s",
-      name.c_str(), plugin_type.c_str());
-    controller->configure(node, name);
-    controller->reset();
-    controllers_.insert({name, controller});
-  }
-
   // Add callback for dynamic parameters
   post_set_params_handler_ = node->add_post_set_parameters_callback(
     std::bind(
@@ -120,19 +92,75 @@ ControllerManager::~ControllerManager()
   footprint_sub_.reset();
 }
 
-bool ControllerManager::hasController(const std::string & name) const
+bool ControllerManager::initialize(
+  const nav2::LifecycleNode::SharedPtr & node, const std::vector<std::string> & dock_types)
 {
-  return controllers_.count(name) > 0;
-}
-
-bool ControllerManager::selectController(const std::string & name)
-{
-  if (!controllers_.count(name)) {
+  const std::vector<std::string> default_controller_ids{"controller"};
+  const std::vector<std::string> controller_ids =
+    node->declare_or_get_parameter("controllers", default_controller_ids);
+  if (controller_ids.empty()) {
+    RCLCPP_ERROR(logger_, "Docking controller plugins empty.");
     return false;
   }
-  selected_controller_name_ = name;
-  controllers_[selected_controller_name_]->reset();
+  if (controller_ids == default_controller_ids) {
+    nav2::declare_parameter_if_not_declared(
+      node, "controller.plugin",
+      rclcpp::ParameterValue(std::string("opennav_docking::GracefulController")));
+  }
+
+  for (const auto & name : controller_ids) {
+    try {
+      if (controllers_.count(name)) {
+        throw std::runtime_error("Controller " + name + " is listed more than once.");
+      }
+      const std::string plugin_type = nav2::get_plugin_type_param(node, name);
+      auto controller = controller_loader_.createSharedInstance(plugin_type);
+      RCLCPP_INFO(
+        logger_, "Created docking controller plugin %s of type %s",
+        name.c_str(), plugin_type.c_str());
+      controller->configure(node, name);
+      controller->reset();
+      controllers_.insert({name, controller});
+    } catch (const std::exception & ex) {
+      RCLCPP_FATAL(logger_, "Failed to create docking controller. Exception: %s", ex.what());
+      return false;
+    }
+  }
+
+  selected_controller_name_ = controller_ids.front();
+
+  for (const auto & dock_type : dock_types) {
+    std::string name = node->declare_or_get_parameter(
+      dock_type + ".controller", std::string(""));
+    if (name.empty()) {
+      if (controllers_.size() > 1) {
+        RCLCPP_ERROR(
+          logger_, "Dock type %s must set its controller when more than one controller is loaded.",
+          dock_type.c_str());
+        return false;
+      }
+      name = controller_ids.front();
+    }
+    if (!controllers_.count(name)) {
+      RCLCPP_ERROR(
+        logger_, "Controller %s of dock type %s is not loaded.",
+        name.c_str(), dock_type.c_str());
+      return false;
+    }
+    dock_type_controllers_[dock_type] = name;
+  }
   return true;
+}
+
+void ControllerManager::selectController(const std::string & dock_type)
+{
+  if (dock_type.empty() && dock_type_controllers_.size() == 1) {
+    // If only one dock type and type not set, use the default dock type
+    selected_controller_name_ = dock_type_controllers_.begin()->second;
+  } else {
+    selected_controller_name_ = dock_type_controllers_.at(dock_type);
+  }
+  controllers_.at(selected_controller_name_)->reset();
 }
 
 bool ControllerManager::computeVelocityCommand(
@@ -142,7 +170,7 @@ bool ControllerManager::computeVelocityCommand(
   bool is_docking, bool backward)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  cmd = controllers_[selected_controller_name_]->computeVelocityCommand(pose, backward);
+  cmd = controllers_.at(selected_controller_name_)->computeVelocityCommand(pose, backward);
   return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
     backward);
 }
@@ -193,7 +221,7 @@ bool ControllerManager::isTrajectoryCollisionFree(
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = controllers_[selected_controller_name_]->predictNextPose(
+    next_pose.pose = controllers_.at(selected_controller_name_)->predictNextPose(
       simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization

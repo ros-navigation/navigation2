@@ -155,23 +155,10 @@ public:
 
   std::string getName() {return name_;}
 
-  /**
-   * @brief Set the name of the controller used to dock and undock with this dock type.
-   * @param controller_name Controller name
-   */
-  void setControllerName(const std::string & controller_name) {controller_name_ = controller_name;}
-
-  /**
-   * @brief Get the name of the controller used to dock and undock with this dock type.
-   * @return std::string Controller name
-   */
-  std::string getControllerName() const {return controller_name_;}
-
 protected:
   std::string name_;
   DockDirection dock_direction_{DockDirection::UNKNOWN};
   bool rotate_to_dock_{false};
-  std::string controller_name_{"controller"};
 };
 
 }  // namespace opennav_docking_core
