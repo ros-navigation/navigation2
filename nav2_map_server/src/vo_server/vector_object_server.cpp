@@ -24,7 +24,6 @@
 #include "rclcpp/create_timer.hpp"
 
 #include "nav2_util/occ_grid_values.hpp"
-#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::placeholders;
 
@@ -381,12 +380,6 @@ void VectorObjectServer::addShapesCallback(
   const std::shared_ptr<nav2_msgs::srv::AddShapes::Request> request,
   std::shared_ptr<nav2_msgs::srv::AddShapes::Response> response)
 {
-  if (!nav2::validateMsg(*request)) {
-    RCLCPP_ERROR(get_logger(), "Received add shapes request is malformed. Rejecting.");
-    response->success = false;
-    return;
-  }
-
   // Initialize result with true. If one of the required vector object was not added properly,
   // set it to false.
   response->success = true;

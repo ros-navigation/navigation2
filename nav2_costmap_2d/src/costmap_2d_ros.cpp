@@ -953,12 +953,6 @@ void Costmap2DROS::getCostsCallback(
   const std::shared_ptr<nav2_msgs::srv::GetCosts::Request> request,
   const std::shared_ptr<nav2_msgs::srv::GetCosts::Response> response)
 {
-  if (!nav2::validateMsg(*request)) {
-    RCLCPP_ERROR(get_logger(), "Received get costs request is malformed. Rejecting.");
-    response->success = false;
-    return;
-  }
-
   unsigned int mx, my;
 
   Costmap2D * costmap = layered_costmap_->getCostmap();

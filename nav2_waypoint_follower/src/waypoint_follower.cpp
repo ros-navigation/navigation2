@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "nav2_ros_common/rate.hpp"
-#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_waypoint_follower
 {
@@ -156,18 +155,10 @@ bool WaypointFollower::goalReceived(std::shared_ptr<const typename T::Goal> goal
         get_logger(), "Empty vector of GPS waypoints passed to waypoint following action.");
       return false;
     }
-    if (!nav2::validateMsg(*goal)) {
-      RCLCPP_ERROR(get_logger(), "Received goal is malformed. Rejecting.");
-      return false;
-    }
   } else {
     if (goal->poses.empty()) {
       RCLCPP_ERROR(
         get_logger(), "Empty vector of waypoints passed to waypoint following action.");
-      return false;
-    }
-    if (!nav2::validateMsg(*goal)) {
-      RCLCPP_ERROR(get_logger(), "Received goal is malformed. Rejecting.");
       return false;
     }
   }

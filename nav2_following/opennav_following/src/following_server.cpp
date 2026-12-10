@@ -56,14 +56,7 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   following_action_server_ = node->create_action_server<FollowObject>(
     "follow_object",
     std::bind(&FollowingServer::followObject, this),
-    [this](std::shared_ptr<const FollowObject::Goal> goal) {
-      if (!nav2::validateMsg(*goal)) {
-        RCLCPP_ERROR(get_logger(), "Received follow object goal is malformed. Rejecting.");
-        return false;
-      }
-      return true;
-    },
-    nullptr, std::chrono::milliseconds(500),
+    nullptr, nullptr, std::chrono::milliseconds(500),
     true);
 
   // Create the controller

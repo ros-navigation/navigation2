@@ -16,7 +16,6 @@
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
 #include "opennav_docking/docking_server.hpp"
-#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -53,27 +52,13 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
   docking_action_server_ = node->create_action_server<DockRobot>(
     "dock_robot",
     std::bind(&DockingServer::dockRobot, this),
-    [this](std::shared_ptr<const DockRobot::Goal> goal) {
-      if (!nav2::validateMsg(*goal)) {
-        RCLCPP_ERROR(get_logger(), "Received dock goal is malformed. Rejecting.");
-        return false;
-      }
-      return true;
-    },
-    nullptr, std::chrono::milliseconds(500),
+    nullptr, nullptr, std::chrono::milliseconds(500),
     true);
 
   undocking_action_server_ = node->create_action_server<UndockRobot>(
     "undock_robot",
     std::bind(&DockingServer::undockRobot, this),
-    [this](std::shared_ptr<const UndockRobot::Goal> goal) {
-      if (!nav2::validateMsg(*goal)) {
-        RCLCPP_ERROR(get_logger(), "Received undock goal is malformed. Rejecting.");
-        return false;
-      }
-      return true;
-    },
-    nullptr, std::chrono::milliseconds(500),
+    nullptr, nullptr, std::chrono::milliseconds(500),
     true);
 
   // Create composed utilities

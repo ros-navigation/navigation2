@@ -332,15 +332,6 @@ void SimpleChargingDock::jointStateCallback(
     return;
   }
 
-  if (state->velocity.size() != state->name.size() ||
-    state->effort.size() != state->name.size())
-  {
-    RCLCPP_ERROR(
-      node_->get_logger(),
-      "Joint state message has no velocity or effort for every joint. Ignoring.");
-    return;
-  }
-
   double velocity = 0.0;
   double effort = 0.0;
   for (size_t i = 0; i < state->name.size(); ++i) {

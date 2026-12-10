@@ -455,11 +455,6 @@ bool ControllerServer::findPathHandlerId(
 
 bool ControllerServer::goalReceived(std::shared_ptr<const Action::Goal> goal)
 {
-  if (!nav2::validateMsg(*goal)) {
-    RCLCPP_ERROR(get_logger(), "Received goal is malformed. Rejecting.");
-    return false;
-  }
-
   std::string current_controller;
   if (!findControllerId(goal->controller_id, current_controller)) {
     RCLCPP_WARN(

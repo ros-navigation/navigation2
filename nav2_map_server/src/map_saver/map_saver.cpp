@@ -124,12 +124,6 @@ void MapSaver::saveMapCallback(
   const std::shared_ptr<nav2_msgs::srv::SaveMap::Request> request,
   std::shared_ptr<nav2_msgs::srv::SaveMap::Response> response)
 {
-  if (!nav2::validateMsg(*request)) {
-    RCLCPP_ERROR(get_logger(), "Received save map request is malformed. Rejecting.");
-    response->result = false;
-    return;
-  }
-
   // Set input arguments and call saveMapTopicToFile()
   SaveParameters save_parameters;
   save_parameters.map_file_name = request->map_url;

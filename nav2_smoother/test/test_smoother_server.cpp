@@ -203,7 +203,6 @@ public:
 
     auto goal = SmoothAction::Goal();
     goal.smoother_id = smoother_id;
-    goal.path.header.frame_id = "map";
     pose.pose.position.x = x_start;
     pose.pose.position.y = y_start;
     goal.path.poses.push_back(pose);

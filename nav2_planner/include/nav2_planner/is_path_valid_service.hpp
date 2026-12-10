@@ -181,7 +181,7 @@ private:
     response->success = true;
     response->is_valid = true;
 
-    if (!nav2::validateMsg(*request)) {
+    if (!nav2::validateMsg(request->path)) {
       RCLCPP_ERROR(logger_, "Received is path valid request is malformed. Rejecting.");
       response->success = false;
       response->is_valid = false;

@@ -96,11 +96,6 @@ NavigateToPoseNavigator::cleanup()
 bool
 NavigateToPoseNavigator::goalReceived(ActionT::Goal::ConstSharedPtr goal)
 {
-  if (!nav2::validateMsg(*goal)) {
-    RCLCPP_ERROR(logger_, "Received goal is malformed. Rejecting.");
-    return false;
-  }
-
   return initializeGoalPose(goal);
 }
 
