@@ -695,6 +695,8 @@ void DockingServer::undockRobot()
     // Check if the robot is docked before proceeding
     if (!dock->isDocked() && (!dock->isCharger() || !dock->isCharging())) {
       RCLCPP_INFO(get_logger(), "Robot is not in the dock, no need to undock");
+      result->success = true;
+      undocking_action_server_->succeeded_current(result);
       return;
     }
 
