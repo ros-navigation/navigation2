@@ -252,7 +252,7 @@ protected:
    */
   void integrateStateVelocities(
     models::Trajectories & trajectories,
-    const models::State & state) const;
+    const models::State & state);
 
   /**
    * @brief Rollout velocities in state to poses
@@ -322,6 +322,15 @@ protected:
   models::Path path_;
   geometry_msgs::msg::Pose goal_;
   Eigen::ArrayXf costs_;
+
+  // scratch buffers for rollout
+  Eigen::ArrayXXf yaw_cos_;
+  Eigen::ArrayXXf yaw_sin_;
+  Eigen::ArrayXf last_yaws_;
+  Eigen::ArrayXf last_x_;
+  Eigen::ArrayXf last_y_;
+  Eigen::ArrayXXf dx_;
+  Eigen::ArrayXXf dy_;
 
   CriticData critics_data_ = {
     state_, generated_trajectories_, path_, goal_,

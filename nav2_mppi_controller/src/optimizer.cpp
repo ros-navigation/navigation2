@@ -250,6 +250,13 @@ void Optimizer::reset(bool reset_dynamic_speed_limits)
 
   costs_.setZero(settings_.batch_size);
   generated_trajectories_.reset(settings_.batch_size, settings_.time_steps);
+  yaw_cos_.setZero(settings_.batch_size, settings_.time_steps);
+  yaw_sin_.setZero(settings_.batch_size, settings_.time_steps);
+  last_yaws_.setZero(settings_.batch_size);
+  last_x_.setZero(settings_.batch_size);
+  last_y_.setZero(settings_.batch_size);
+  dx_.setZero(settings_.batch_size, settings_.time_steps);
+  dy_.setZero(settings_.batch_size, settings_.time_steps);
 
   noise_generator_.reset(settings_, isHolonomic());
   motion_model_->setConstraints(settings_.constraints, settings_.model_dt,
@@ -591,44 +598,40 @@ void Optimizer::integrateStateVelocities(
 
 void Optimizer::integrateStateVelocities(
   models::Trajectories & trajectories,
-  const models::State & state) const
+  const models::State & state)
 {
   auto initial_yaw = static_cast<float>(tf2::getYaw(state.pose.pose.orientation));
   const size_t n_cols = trajectories.yaws.cols();
 
-  Eigen::ArrayXf last_yaws = Eigen::ArrayXf::Constant(trajectories.yaws.rows(), initial_yaw);
+  last_yaws_.setConstant(trajectories.yaws.rows(), initial_yaw);
   for (size_t i = 0; i != n_cols; i++) {
-    last_yaws += state.wz.col(i) * settings_.model_dt;
-    trajectories.yaws.col(i) = last_yaws;
+    last_yaws_ += state.wz.col(i) * settings_.model_dt;
+    trajectories.yaws.col(i) = last_yaws_;
   }
 
-  Eigen::ArrayXXf yaw_cos = trajectories.yaws.cos();
-  Eigen::ArrayXXf yaw_sin = trajectories.yaws.sin();
-  utils::shiftColumnsByOnePlace(yaw_cos, 1);
-  utils::shiftColumnsByOnePlace(yaw_sin, 1);
-  yaw_cos.col(0) = cosf(initial_yaw);
-  yaw_sin.col(0) = sinf(initial_yaw);
+  yaw_cos_ = trajectories.yaws.cos();
+  yaw_sin_ = trajectories.yaws.sin();
+  utils::shiftColumnsByOnePlace(yaw_cos_, 1);
+  utils::shiftColumnsByOnePlace(yaw_sin_, 1);
+  yaw_cos_.col(0) = cosf(initial_yaw);
+  yaw_sin_.col(0) = sinf(initial_yaw);
 
-  auto dx = (state.vx * yaw_cos).eval();
-  auto dy = (state.vx * yaw_sin).eval();
+  dx_ = state.vx * yaw_cos_;
+  dy_ = state.vx * yaw_sin_;
 
   if (isHolonomic()) {
-    dx -= state.vy * yaw_sin;
-    dy += state.vy * yaw_cos;
+    dx_ -= state.vy * yaw_sin_;
+    dy_ += state.vy * yaw_cos_;
   }
 
-  Eigen::ArrayXf last_x = Eigen::ArrayXf::Constant(
-    trajectories.x.rows(),
-    state.pose.pose.position.x);
-  Eigen::ArrayXf last_y = Eigen::ArrayXf::Constant(
-    trajectories.y.rows(),
-    state.pose.pose.position.y);
+  last_x_.setConstant(trajectories.x.rows(), state.pose.pose.position.x);
+  last_y_.setConstant(trajectories.y.rows(), state.pose.pose.position.y);
 
   for (size_t i = 0; i != n_cols; i++) {
-    last_x += dx.col(i) * settings_.model_dt;
-    last_y += dy.col(i) * settings_.model_dt;
-    trajectories.x.col(i) = last_x;
-    trajectories.y.col(i) = last_y;
+    last_x_ += dx_.col(i) * settings_.model_dt;
+    last_y_ += dy_.col(i) * settings_.model_dt;
+    trajectories.x.col(i) = last_x_;
+    trajectories.y.col(i) = last_y_;
   }
 }
 
