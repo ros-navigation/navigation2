@@ -58,7 +58,7 @@ FootprintSubscriber::getFootprintInRobotFrame(
 
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_result = tf_manager_.getStampedPose(
+  const auto current_pose_result = transform_manager_.getStampedPose(
     footprint_header.frame_id, robot_base_frame_, rclcpp::Time(footprint_header.stamp),
     transform_tolerance_, &tf_error_details);
   if (!current_pose_result) {

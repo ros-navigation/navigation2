@@ -42,12 +42,12 @@ public:
   /**
    * @brief A constructor for nav2_route::GraphSaver
    * @param node Lifecycle node encapsulated by the GraphSaver
-   * @param tf_manager A transform manager
+   * @param transform_manager A transform manager
    * @param frame Coordinate frame that the graph belongs to
    */
   explicit GraphSaver(
     nav2::LifecycleNode::SharedPtr node,
-    nav2::TransformManager::SharedPtr tf_manager,
+    nav2::TransformManager::SharedPtr transform_manager,
     const std::string frame);
 
   /**
@@ -74,7 +74,7 @@ public:
 
 protected:
   std::string route_frame_, graph_filepath_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::Logger logger_{rclcpp::get_logger("GraphSaver")};
 
   // Graph Parser

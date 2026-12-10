@@ -47,11 +47,11 @@ public:
   /**
    * @param  parent pointer to user's node
    * @param  name The name of this planner
-   * @param  tf_manager A pointer to a transform manager
+   * @param  transform_manager A pointer to a transform manager
    */
   virtual void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string & name, nav2::TransformManager::SharedPtr tf_manager);
+    const std::string & name, nav2::TransformManager::SharedPtr transform_manager);
 
   /**
    * @brief Method to cleanup resources used on shutdown.
@@ -163,7 +163,7 @@ protected:
   double staging_yaw_offset_;
 
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Detector control parameters
   std::string detector_service_name_;

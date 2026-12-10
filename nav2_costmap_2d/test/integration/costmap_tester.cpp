@@ -54,7 +54,7 @@ std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
 class CostmapTester : public testing::Test
 {
 public:
-  explicit CostmapTester(nav2::TransformManager & tf_manager);
+  explicit CostmapTester(nav2::TransformManager & transform_manager);
   void checkConsistentCosts();
   void compareCellToNeighbors(
     nav2_costmap_2d::Costmap2D & costmap,
@@ -65,9 +65,9 @@ public:
   virtual void TestBody() {}
 };
 
-CostmapTester::CostmapTester(nav2::TransformManager & tf_manager)
+CostmapTester::CostmapTester(nav2::TransformManager & transform_manager)
 {
-  costmap_ros_ = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap", tf_manager);
+  costmap_ros_ = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap", transform_manager);
 }
 
 void CostmapTester::checkConsistentCosts()
@@ -150,7 +150,7 @@ void CostmapTester::compareCells(
 }   // namespace nav2_costmap_2d
 
 nav2_costmap_2d::CostmapTester * map_tester = NULL;
-nav2::TransformManager * tf_manager_;
+nav2::TransformManager * transform_manager_;
 
 TEST(CostmapTester, checkConsistentCosts) {
   map_tester->checkConsistentCosts();
@@ -168,8 +168,8 @@ int main(int argc, char ** argv)
   auto node = nav2::LifecycleNode::make_shared("costmap_tester");
   testing::InitGoogleTest(&argc, argv);
 
-  tf_manager_ = new nav2::TransformManager(node);
-  map_tester = new nav2_costmap_2d::CostmapTester(*tf_manager_);
+  transform_manager_ = new nav2::TransformManager(node);
+  map_tester = new nav2_costmap_2d::CostmapTester(*transform_manager_);
   rclcpp::TimerBase::SharedPtr timer = node->create_wall_timer(30000ms, testCallback);
   rclcpp::spin(costmap_ros_);
   rclcpp::shutdown();

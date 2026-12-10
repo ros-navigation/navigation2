@@ -168,7 +168,7 @@ public:
     transform.child_frame_id = "base_link";
     transform.header.stamp = now();
     transform.transform.rotation.w = 1.0;
-    tf_manager_->getRawBuffer()->setTransform(transform, "test", false);
+    transform_manager_->getRawBuffer()->setTransform(transform, "test", false);
   }
 };
 

@@ -297,7 +297,7 @@ void RangeSensorLayer::updateCostmap(
   geometry_msgs::msg::TransformStamped transform;
 
   std::string tf_error_details;
-  const auto transform_result = tf_manager_->getStampedTransform(
+  const auto transform_result = transform_manager_->getStampedTransform(
     global_frame_, in.header.frame_id, rclcpp::Time(in.header.stamp),
     transform_tolerance_, &tf_error_details);
   if (!transform_result) {

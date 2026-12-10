@@ -85,17 +85,17 @@ void prepareAndRunBenchmark(
   options.parameter_overrides(params);
   auto node = getDummyNode(options);
 
-  auto tf_manager = nav2::create_transform_manager(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   auto map_odom_broadcaster = std::async(
-    std::launch::async, sendTf, "map", "odom", tf_manager, node,
+    std::launch::async, sendTf, "map", "odom", transform_manager, node,
     20);
 
   auto odom_base_link_broadcaster = std::async(
-    std::launch::async, sendTf, "odom", "base_link", tf_manager, node,
+    std::launch::async, sendTf, "odom", "base_link", transform_manager, node,
     20);
 
-  auto controller = getDummyController(node, tf_manager, costmap_ros);
+  auto controller = getDummyController(node, transform_manager, costmap_ros);
 
   // evalControl args
   auto pose = getDummyPointStamped(node, start_pose);

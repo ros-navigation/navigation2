@@ -24,7 +24,7 @@ namespace nav2_route
 
 void CostmapScorer::configure(
   const nav2::LifecycleNode::SharedPtr node,
-  const nav2::TransformManager::SharedPtr/* tf_manager */,
+  const nav2::TransformManager::SharedPtr/* transform_manager */,
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
   const std::string & name)
 {

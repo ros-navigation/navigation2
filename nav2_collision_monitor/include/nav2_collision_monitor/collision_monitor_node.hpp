@@ -222,7 +222,7 @@ protected:
   // ----- Variables -----
 
   /// @brief Transform manager
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   /// @brief Polygons array
   std::vector<std::shared_ptr<Polygon>> polygons_;

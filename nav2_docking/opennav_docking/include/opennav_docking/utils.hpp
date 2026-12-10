@@ -176,7 +176,7 @@ inline geometry_msgs::msg::PoseStamped getDockPoseStamped(
 }
 
 inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
-  nav2::TransformManager & tf_manager,
+  nav2::TransformManager & transform_manager,
   const geometry_msgs::msg::PoseStamped & pose,
   const std::string & target_frame,
   const double transform_staleness_threshold)
@@ -185,7 +185,7 @@ inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
     return pose;
   }
   std::string transform_error;
-  const auto transform = tf_manager.getLatestTransform(
+  const auto transform = transform_manager.getLatestTransform(
     target_frame, pose.header.frame_id, transform_staleness_threshold, &transform_error);
   if (!transform) {
     throw nav2_core::DockingTFError(

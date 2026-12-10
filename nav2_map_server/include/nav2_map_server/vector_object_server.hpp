@@ -181,7 +181,7 @@ protected:
 
 protected:
   /// @brief Transform manager
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   /// @brief All shapes vector
   std::vector<std::shared_ptr<Shape>> shapes_;

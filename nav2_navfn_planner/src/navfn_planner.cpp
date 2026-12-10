@@ -47,7 +47,7 @@ namespace nav2_navfn_planner
 {
 
 NavfnPlanner::NavfnPlanner()
-: tf_manager_(nullptr), costmap_(nullptr)
+: transform_manager_(nullptr), costmap_(nullptr)
 {
 }
 
@@ -61,10 +61,10 @@ NavfnPlanner::~NavfnPlanner()
 void
 NavfnPlanner::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformManager::SharedPtr tf_manager,
+  std::string name, nav2::TransformManager::SharedPtr transform_manager,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   name_ = name;
   costmap_ = costmap_ros->getCostmap();
   global_frame_ = costmap_ros->getGlobalFrameID();

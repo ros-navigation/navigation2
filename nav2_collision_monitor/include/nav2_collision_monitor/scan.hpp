@@ -37,7 +37,7 @@ public:
    * @brief Scan constructor
    * @param node Collision Monitor node pointer
    * @param source_name Name of data source
-   * @param tf_manager Shared pointer to a TF manager
+   * @param transform_manager Shared pointer to a TF manager
    * @param base_frame_id Robot base frame ID. The output data will be transformed into this frame.
    * @param global_frame_id Global frame ID for correct transform calculation
    * @param transform_tolerance Transform tolerance
@@ -48,7 +48,7 @@ public:
   Scan(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,

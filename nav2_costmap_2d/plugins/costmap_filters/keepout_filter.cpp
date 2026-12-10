@@ -212,7 +212,7 @@ void KeepoutFilter::updateBounds(
     pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(robot_yaw);
     geometry_msgs::msg::Pose mask_pose;
     std::string mask_transform_error;
-    const auto mask_transform = tf_manager_->getLatestTransform(
+    const auto mask_transform = transform_manager_->getLatestTransform(
       filter_mask_frame_, global_frame_, transform_staleness_threshold_,
         &mask_transform_error);
     if (mask_transform) {
@@ -289,7 +289,7 @@ void KeepoutFilter::process(
     // prepare frame transformation if mask_frame != global_frame_
 
     std::string mask_transform_error;
-    const auto mask_transform = tf_manager_->getLatestTransform(
+    const auto mask_transform = transform_manager_->getLatestTransform(
       mask_frame, global_frame_, transform_staleness_threshold_, &mask_transform_error);
     if (!mask_transform) {
       RCLCPP_ERROR(logger_, "KeepoutFilter: Failed to transform global frame to mask frame: %s",

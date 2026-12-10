@@ -58,7 +58,7 @@ public:
    */
   void configure(
     const nav2::LifecycleNode::SharedPtr node,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
     const std::string & name) override;
 
@@ -82,7 +82,7 @@ public:
 protected:
   rclcpp::Logger logger_{rclcpp::get_logger("StartPoseOrientationScorer")};
   std::string name_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   double orientation_tolerance_;
   float orientation_weight_;
   bool use_orientation_threshold_;

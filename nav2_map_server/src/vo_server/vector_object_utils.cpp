@@ -21,11 +21,11 @@ namespace nav2_map_server
 bool lookupShapeTransform(
   const std_msgs::msg::Header & header,
   const std::string & target_frame,
-  const nav2::TransformManager::SharedPtr & tf_manager,
+  const nav2::TransformManager::SharedPtr & transform_manager,
   const double transform_tolerance,
   geometry_msgs::msg::TransformStamped & transform, std::string * error_msg)
 {
-  const auto result = tf_manager->getStampedTransform(
+  const auto result = transform_manager->getStampedTransform(
     target_frame, header.frame_id, rclcpp::Time(header.stamp),
     transform_tolerance, error_msg);
   if (!result) {

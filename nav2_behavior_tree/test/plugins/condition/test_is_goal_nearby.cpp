@@ -49,7 +49,8 @@ public:
       factory_->registerBuilder<nav2_behavior_tree::IsGoalNearbyCondition>("IsGoalNearby", builder);
     } catch (BT::BehaviorTreeException const &) {
     }
-    tf_manager_ = config_->blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+    transform_manager_ =
+      config_->blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
   }
 
   void TearDown() override {tree_.reset();}
@@ -66,7 +67,7 @@ protected:
     tf.transform.translation.z = 0.0;
     tf.transform.rotation.w = 1.0;
 
-    tf_manager_->getRawBuffer()->setTransform(tf, "unit_test", true);
+    transform_manager_->getRawBuffer()->setTransform(tf, "unit_test", true);
   }
 
   static nav_msgs::msg::Path makePathInMap(const std::vector<std::pair<double, double>> & pts)
@@ -98,7 +99,7 @@ protected:
   }
 
 protected:
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   static std::shared_ptr<BT::Tree> tree_;
 };
 

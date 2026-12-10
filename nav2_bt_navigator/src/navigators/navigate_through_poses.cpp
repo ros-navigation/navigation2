@@ -149,7 +149,7 @@ NavigateThroughPosesNavigator::onLoop()
 
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_result = feedback_utils_.tf_manager->getLatestPose(
+  const auto current_pose_result = feedback_utils_.transform_manager->getLatestPose(
     feedback_utils_.global_frame, feedback_utils_.robot_frame, transform_staleness_threshold_,
       &tf_error_details);
   if (!current_pose_result) {
@@ -247,7 +247,7 @@ NavigateThroughPosesNavigator::initializeGoalPoses(ActionT::Goal::ConstSharedPtr
 {
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_result = feedback_utils_.tf_manager->getLatestPose(
+  const auto current_pose_result = feedback_utils_.transform_manager->getLatestPose(
     feedback_utils_.global_frame, feedback_utils_.robot_frame, transform_staleness_threshold_,
       &tf_error_details);
   if (!current_pose_result) {
@@ -261,7 +261,7 @@ NavigateThroughPosesNavigator::initializeGoalPoses(ActionT::Goal::ConstSharedPtr
   nav_msgs::msg::Goals goals_array = goal->poses;
   int i = 0;
   for (auto & goal_pose : goals_array.goals) {
-    const auto goal_pose_result = feedback_utils_.tf_manager->transformStampedPose(
+    const auto goal_pose_result = feedback_utils_.transform_manager->transformStampedPose(
       feedback_utils_.global_frame, goal_pose,
       feedback_utils_.transform_tolerance, &tf_error_details);
     if (!goal_pose_result) {

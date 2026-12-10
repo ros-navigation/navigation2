@@ -87,7 +87,7 @@ PathSearchResult distance_from_path(
 bool transformPathInTargetFrame(
   const nav_msgs::msg::Path & input_path,
   nav_msgs::msg::Path & transformed_path,
-  nav2::TransformManager & tf_manager, const std::string target_frame,
+  nav2::TransformManager & transform_manager, const std::string target_frame,
   const double transform_timeout)
 {
   static rclcpp::Logger logger = rclcpp::get_logger("transformPathInTargetFrame");
@@ -106,7 +106,7 @@ bool transformPathInTargetFrame(
   }
 
   std::string tf_error_details;
-  const auto transform_result = tf_manager.getStampedTransform(
+  const auto transform_result = transform_manager.getStampedTransform(
     target_frame, input_path.header.frame_id, rclcpp::Time(input_path.header.stamp),
     transform_timeout, &tf_error_details);
   if (!transform_result) {

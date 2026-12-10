@@ -82,8 +82,9 @@ void prepareAndRunBenchmark(
   auto node = getDummyNode(optimizer_settings, critics);
   std::string name = "test";
   auto parameters_handler = std::make_unique<mppi::ParametersHandler>(node, name);
-  auto tf_manager = nav2::create_transform_manager(node);
-  auto optimizer = getDummyOptimizer(node, costmap_ros, tf_manager, parameters_handler.get());
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto optimizer = getDummyOptimizer(node, costmap_ros, transform_manager,
+    parameters_handler.get());
 
   // evalControl args
   auto pose = getDummyPointStamped(node, start_pose);

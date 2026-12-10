@@ -235,7 +235,7 @@ protected:
   std::string planner_ids_concat_;
 
   // Transform manager
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Global Costmap
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;

@@ -53,7 +53,7 @@ public:
    * @brief Construct a CostmapSource.
    * @param node Weak pointer to the lifecycle node.
    * @param source_name Logical name of this source instance (for params/logs).
-   * @param tf_manager Shared TF manager for frame transforms.
+   * @param transform_manager Shared TF manager for frame transforms.
    * @param base_frame_id Robot base frame (e.g., "base_footprint").
    * @param global_frame_id Global frame of the costmap (e.g., "odom" or "map").
    * @param transform_tolerance Allowed TF age for transforms.
@@ -63,7 +63,7 @@ public:
   CostmapSource(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
@@ -90,7 +90,7 @@ public:
    *
    * @details
    * - Returns false if no message has arrived or data are older than @ref source_timeout_.
-   * - Transforms points from costmap frame to @ref base_frame_id using @ref tf_manager_.
+   * - Transforms points from costmap frame to @ref base_frame_id using @ref transform_manager_.
    * - Applies @ref cost_threshold_ and @ref treat_unknown_as_obstacle_.
    */
   bool getSourceData(

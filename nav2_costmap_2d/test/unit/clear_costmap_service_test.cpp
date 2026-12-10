@@ -54,13 +54,13 @@ protected:
     costmap_ = std::make_shared<nav2_costmap_2d::Costmap2DROS>("costmap");
 
     // Send identity transform to ensure costmap can transform robot poses during service calls
-    auto tf_manager = nav2::create_transform_manager(costmap_, false);
+    auto transform_manager = nav2::create_transform_manager(costmap_, false);
     geometry_msgs::msg::TransformStamped transform;
     transform.header.frame_id = "map";
     transform.child_frame_id = "base_link";
     transform.header.stamp = costmap_->now();
     transform.transform.rotation.w = 1.0;
-    tf_manager->sendStaticTransform(transform);
+    transform_manager->sendStaticTransform(transform);
 
     clear_costmap_client_ = costmap_->create_client<ServiceT>(service_name_);
     costmap_->on_configure(rclcpp_lifecycle::State());
@@ -155,7 +155,7 @@ private:
   void waitForTransform()
   {
     auto transformAvailable = [this]()-> bool {
-        return costmap_->getTfManager()->getStampedTransform(
+        return costmap_->getTransformManager()->getStampedTransform(
           "map", "base_link", rclcpp::Time(0), 1.0).has_value();
       };
 

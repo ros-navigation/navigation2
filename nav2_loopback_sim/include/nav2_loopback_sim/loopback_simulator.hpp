@@ -202,7 +202,7 @@ protected:
   geometry_msgs::msg::TransformStamped t_odom_to_base_link_;
 
   // ROS interfaces
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   nav2::Subscription<geometry_msgs::msg::PoseWithCovarianceStamped>::SharedPtr
     initial_pose_sub_;

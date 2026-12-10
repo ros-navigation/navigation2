@@ -57,7 +57,7 @@ public:
    */
   void configure(
     nav2::LifecycleNode::SharedPtr node,
-    nav2::TransformManager::SharedPtr tf_manager,
+    nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
     typename ActionServerTrack::SharedPtr action_server,
     const std::string & route_frame,
@@ -127,7 +127,7 @@ protected:
   nav2::LifecycleNode::WeakPtr node_;
   typename ActionServerTrack::SharedPtr action_server_;
   std::unique_ptr<OperationsManager> operations_manager_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace nav2_route

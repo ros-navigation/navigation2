@@ -100,7 +100,7 @@ protected:
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   double goal_reached_tol_;
   double transform_staleness_threshold_;

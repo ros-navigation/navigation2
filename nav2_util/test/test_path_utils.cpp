@@ -382,7 +382,7 @@ TEST(TransformPathTest, SuccessfulTransform)
 {
   rclcpp::init(0, nullptr);
   rclcpp::Node::SharedPtr node_ = std::make_shared<rclcpp::Node>("test_transform_path");
-  nav2::TransformManager::SharedPtr tf_manager_ =
+  nav2::TransformManager::SharedPtr transform_manager_ =
     nav2::create_transform_manager(node_);
 
   geometry_msgs::msg::TransformStamped tf;
@@ -394,7 +394,7 @@ TEST(TransformPathTest, SuccessfulTransform)
   tf.transform.translation.z = 0.0;
   tf.transform.rotation.w = 1.0;
 
-  tf_manager_->getRawBuffer()->setTransform(tf, "test_authority");
+  transform_manager_->getRawBuffer()->setTransform(tf, "test_authority");
   nav_msgs::msg::Path input_path, transformed_path;
   input_path.header.frame_id = "map";
   input_path.header.stamp = rclcpp::Time(0.0);
@@ -406,7 +406,7 @@ TEST(TransformPathTest, SuccessfulTransform)
   input_path.poses.push_back(pose);
 
   EXPECT_TRUE(nav2_util::transformPathInTargetFrame(
-    input_path, transformed_path, *tf_manager_, "base_link", 1.0));
+    input_path, transformed_path, *transform_manager_, "base_link", 1.0));
 
   EXPECT_EQ(transformed_path.header.frame_id, "base_link");
   EXPECT_EQ(transformed_path.poses.size(), 1u);
@@ -419,7 +419,7 @@ TEST(TransformPathTest, PathAlreadyInTargetFrame)
 {
   rclcpp::init(0, nullptr);
   rclcpp::Node::SharedPtr node_ = std::make_shared<rclcpp::Node>("test_transform_path");
-  nav2::TransformManager::SharedPtr tf_manager_ =
+  nav2::TransformManager::SharedPtr transform_manager_ =
     nav2::create_transform_manager(node_);
   nav_msgs::msg::Path input_path, transformed_path;
   input_path.header.frame_id = "map";
@@ -431,7 +431,7 @@ TEST(TransformPathTest, PathAlreadyInTargetFrame)
   input_path.poses.push_back(pose);
 
   EXPECT_TRUE(nav2_util::transformPathInTargetFrame(
-    input_path, transformed_path, *tf_manager_, "map", 0.1));
+    input_path, transformed_path, *transform_manager_, "map", 0.1));
 
   EXPECT_EQ(transformed_path.header.frame_id, "map");
   EXPECT_EQ(transformed_path.poses.size(), 1u);
@@ -442,7 +442,7 @@ TEST(TransformPathTest, MissingTransform)
 {
   rclcpp::init(0, nullptr);
   rclcpp::Node::SharedPtr node_ = std::make_shared<rclcpp::Node>("test_transform_path");
-  nav2::TransformManager::SharedPtr tf_manager_ =
+  nav2::TransformManager::SharedPtr transform_manager_ =
     nav2::create_transform_manager(node_);
   nav_msgs::msg::Path input_path, transformed_path;
   input_path.header.frame_id = "odom";
@@ -454,7 +454,7 @@ TEST(TransformPathTest, MissingTransform)
   input_path.poses.push_back(pose);
 
   EXPECT_FALSE(nav2_util::transformPathInTargetFrame(
-    input_path, transformed_path, *tf_manager_, "base_link", 0.1));
+    input_path, transformed_path, *transform_manager_, "base_link", 0.1));
   rclcpp::shutdown();
 }
 
@@ -462,7 +462,7 @@ TEST(TransformPathTest, ZeroStampUsesLatestTransform)
 {
   rclcpp::init(0, nullptr);
   auto node = std::make_shared<rclcpp::Node>("test_path_zero_stamp");
-  auto tf_manager = nav2::create_transform_manager(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   const rclcpp::Time now(100, 0, RCL_ROS_TIME);
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "map";
@@ -470,27 +470,27 @@ TEST(TransformPathTest, ZeroStampUsesLatestTransform)
   transform.header.stamp = now - rclcpp::Duration::from_seconds(5.0);
   transform.transform.translation.x = 1.0;
   transform.transform.rotation.w = 1.0;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
   nav_msgs::msg::Path path;
   path.header.frame_id = "odom";
   path.poses.push_back(createPoseStamped(2.0, 0.0));
   nav_msgs::msg::Path output;
   ASSERT_TRUE(nav2_util::transformPathInTargetFrame(
-    path, output, *tf_manager, "map", 0.0));
+    path, output, *transform_manager, "map", 0.0));
   EXPECT_DOUBLE_EQ(output.poses.front().pose.position.x, 3.0);
 
   output = nav_msgs::msg::Path();
   transform.header.stamp = now;
   transform.transform.translation.x = 4.0;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
   ASSERT_TRUE(nav2_util::transformPathInTargetFrame(
-    path, output, *tf_manager, "map", 0.0));
+    path, output, *transform_manager, "map", 0.0));
   EXPECT_DOUBLE_EQ(output.poses.front().pose.position.x, 6.0);
 
   output = nav_msgs::msg::Path();
   path.header.stamp = now - rclcpp::Duration::from_seconds(5.0);
   ASSERT_TRUE(nav2_util::transformPathInTargetFrame(
-    path, output, *tf_manager, "map", 0.0));
+    path, output, *transform_manager, "map", 0.0));
   EXPECT_DOUBLE_EQ(output.poses.front().pose.position.x, 3.0);
   rclcpp::shutdown();
 }

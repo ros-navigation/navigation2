@@ -515,7 +515,7 @@ void Tester::setGlobalHeightParams(const std::string & source_name, const double
 
 void Tester::sendTransforms(const rclcpp::Time & stamp)
 {
-  nav2::TransformManager::SharedPtr tf_manager =
+  nav2::TransformManager::SharedPtr transform_manager =
     nav2::create_transform_manager(cm_, false);
 
   geometry_msgs::msg::TransformStamped transform;
@@ -532,12 +532,12 @@ void Tester::sendTransforms(const rclcpp::Time & stamp)
     // base_frame -> source_frame transform
     transform.header.frame_id = BASE_FRAME_ID;
     transform.child_frame_id = SOURCE_FRAME_ID;
-    tf_manager->sendTransform(transform);
+    transform_manager->sendTransform(transform);
 
     // odom_frame -> base_frame transform
     transform.header.frame_id = ODOM_FRAME_ID;
     transform.child_frame_id = BASE_FRAME_ID;
-    tf_manager->sendTransform(transform);
+    transform_manager->sendTransform(transform);
   }
 }
 

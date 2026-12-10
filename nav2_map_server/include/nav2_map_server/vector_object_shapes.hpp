@@ -120,14 +120,14 @@ public:
    * @brief Transforms shape coordinates to a new frame.
    * Empty virtual method intended to be used in child implementations
    * @param to_frame Frame ID to transform to
-   * @param tf_manager TF manager to use for the transformation
+   * @param transform_manager TF manager to use for the transformation
    * @param transform_tolerance Transform tolerance
    * @param error_msg Optional TF failure details; cleared on success
    * @return Whether it was transformed successfully
    */
   virtual bool toFrame(
     const std::string & to_frame,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const double transform_tolerance,
     std::string * error_msg = nullptr) = 0;
 
@@ -261,14 +261,14 @@ public:
   /**
    * @brief Transforms shape coordinates to a new frame.
    * @param to_frame Frame ID to transform to
-   * @param tf_manager TF manager to use for the transformation
+   * @param transform_manager TF manager to use for the transformation
    * @param transform_tolerance Transform tolerance
    * @param error_msg Optional TF failure details; cleared on success
    * @return Whether it was transformed successfully
    */
   bool toFrame(
     const std::string & to_frame,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const double transform_tolerance,
     std::string * error_msg = nullptr);
 
@@ -380,14 +380,14 @@ public:
   /**
    * @brief Transforms shape coordinates to a new frame.
    * @param to_frame Frame ID to transform to
-   * @param tf_manager TF manager to use for the transformation
+   * @param transform_manager TF manager to use for the transformation
    * @param transform_tolerance Transform tolerance
    * @param error_msg Optional TF failure details; cleared on success
    * @return Whether it was transformed successfully
    */
   bool toFrame(
     const std::string & to_frame,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const double transform_tolerance,
     std::string * error_msg = nullptr);
 

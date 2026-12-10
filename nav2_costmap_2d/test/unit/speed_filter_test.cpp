@@ -319,7 +319,7 @@ private:
   nav2::LifecycleNode::SharedPtr node_;
   rclcpp::executors::SingleThreadedExecutor node_executor_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::unique_ptr<geometry_msgs::msg::TransformStamped> transform_;
 
   std::shared_ptr<TestMask> mask_;
@@ -434,7 +434,7 @@ bool TestNode::createSpeedFilter(
   const PathLookaheadParams & params)
 {
   node_ = std::make_shared<nav2::LifecycleNode>("test_node");
-  tf_manager_ = nav2::create_transform_manager(node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
   nav2_costmap_2d::LayeredCostmap layers(global_frame, false, false);
 
@@ -486,7 +486,7 @@ bool TestNode::createSpeedFilter(
   }
 
   speed_filter_ = std::make_shared<nav2_costmap_2d::SpeedFilter>();
-  speed_filter_->initialize(&layers, FILTER_NAME, tf_manager_.get(), node_, nullptr);
+  speed_filter_->initialize(&layers, FILTER_NAME, transform_manager_.get(), node_, nullptr);
   speed_filter_->initializeFilter(INFO_TOPIC);
 
   speed_limit_subscriber_ = std::make_shared<SpeedLimitSubscriber>(SPEED_LIMIT_TOPIC);
@@ -521,9 +521,9 @@ void TestNode::createTFBroadcaster(const std::string & mask_frame, const std::st
   transform_->transform.rotation.z = 0.0;
   transform_->transform.rotation.w = 1.0;
 
-  tf_manager_->sendTransform(*transform_);
+  transform_manager_->sendTransform(*transform_);
 
-  // Allow tf_manager_ to be filled by listener
+  // Allow transform_manager_ to be filled by listener
   waitSome(100ms);
 }
 
@@ -531,7 +531,7 @@ void TestNode::publishTransform()
 {
   if (transform_) {
     transform_->header.stamp = node_->now() + rclcpp::Duration(100ms);
-    tf_manager_->sendTransform(*transform_);
+    transform_manager_->sendTransform(*transform_);
   }
 }
 
@@ -804,7 +804,7 @@ void TestNode::reset()
   speed_filter_.reset();
   node_.reset();
   transform_.reset();
-  tf_manager_.reset();
+  transform_manager_.reset();
 }
 
 TEST_F(TestNode, testPercentSpeedLimit)
@@ -1087,11 +1087,11 @@ TEST(SpeedFilterTF, LookaheadPathTransformFailure)
   node->declare_parameter(std::string(FILTER_NAME) + ".enable_path_lookahead", true);
   node->declare_parameter(std::string(FILTER_NAME) + ".min_lookahead", 3.0);
   node->declare_parameter(std::string(FILTER_NAME) + ".transform_tolerance", 0.0);
-  auto tf_manager = nav2::create_transform_manager(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   nav2_costmap_2d::LayeredCostmap layers("map", false, false);
   layers.resizeMap(4, 1, 1.0, 0.0, 0.0);
   SpeedFilterTFTestable filter;
-  filter.initialize(&layers, FILTER_NAME, tf_manager.get(), node, nullptr);
+  filter.initialize(&layers, FILTER_NAME, transform_manager.get(), node, nullptr);
   filter.initializeFilter(INFO_TOPIC);
 
   auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
@@ -1129,7 +1129,7 @@ TEST(SpeedFilterTF, LookaheadPathTransformFailure)
   path_transform.header.frame_id = "map";
   path_transform.child_frame_id = "plan";
   path_transform.transform.rotation.w = 1.0;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(path_transform, "test", true));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(path_transform, "test", true));
   filter.process(grid, 0, 0, 4, 1, pose);
   EXPECT_EQ(filter.publishedLimit(), 40.0);
   filter.resetFilter();
@@ -1140,7 +1140,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   auto node = std::make_shared<nav2::LifecycleNode>("tf_test");
   node->declare_parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC);
   node->declare_parameter(std::string(FILTER_NAME) + ".transform_staleness_threshold", 0.5);
-  auto tf_manager = nav2::create_transform_manager(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   nav2_costmap_2d::LayeredCostmap layers("odom", false, false);
   layers.resizeMap(4, 1, 1.0, 0.0, 0.0);
   auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
@@ -1154,7 +1154,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   transform.child_frame_id = "odom";
   transform.transform.rotation.w = 1.0;
   transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
   geometry_msgs::msg::Pose pose;
   pose.position.x = 0.5;
   pose.position.y = 0.5;
@@ -1163,7 +1163,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   node->declare_parameter(std::string(FILTER_NAME) + ".enable_path_lookahead", true);
   node->declare_parameter(std::string(FILTER_NAME) + ".min_lookahead", 3.0);
   SpeedFilterTFTestable filter;
-  filter.initialize(&layers, FILTER_NAME, tf_manager.get(), node, nullptr);
+  filter.initialize(&layers, FILTER_NAME, transform_manager.get(), node, nullptr);
   filter.initializeFilter(INFO_TOPIC);
   mask->data = {80, 40, 20, 0};
   filter.maskCallback(mask);
@@ -1171,7 +1171,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   EXPECT_EQ(filter.publishedLimit(), nav2_costmap_2d::NO_SPEED_LIMIT);
 
   transform.header.stamp = node->now();
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
   filter.process(grid, 0, 0, 4, 1, pose);
   EXPECT_EQ(filter.publishedLimit(), 80.0);
 
@@ -1194,7 +1194,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   path_transform.header.frame_id = "odom";
   path_transform.child_frame_id = "plan";
   path_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(path_transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(path_transform, "test", false));
   mask = std::make_shared<nav_msgs::msg::OccupancyGrid>(*mask);
   mask->data = {80, 40, 10, 0};
   filter.maskCallback(mask);
@@ -1202,7 +1202,7 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   EXPECT_EQ(filter.publishedLimit(), 10.0);
 
   path_transform.header.stamp = node->now();
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(path_transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(path_transform, "test", false));
   filter.process(grid, 0, 0, 4, 1, pose);
   EXPECT_EQ(filter.publishedLimit(), 10.0);
 
@@ -1210,10 +1210,10 @@ TEST(SpeedFilterTF, FreshnessAndLookaheadFrames)
   // must not change that interpretation.
   const auto measurement_time = node->now() - rclcpp::Duration::from_seconds(1.0);
   path_transform.header.stamp = measurement_time;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(path_transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(path_transform, "test", false));
   path_transform.header.stamp = node->now();
   path_transform.transform.translation.x = 20.0;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(path_transform, "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(path_transform, "test", false));
   path = std::make_shared<nav_msgs::msg::Path>(*path);
   path->header.stamp = measurement_time;
   filter.pathCallback(path);

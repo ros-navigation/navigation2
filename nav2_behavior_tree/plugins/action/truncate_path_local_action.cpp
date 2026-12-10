@@ -36,7 +36,7 @@ TruncatePathLocal::TruncatePathLocal(
   const BT::NodeConfiguration & conf)
 : BT::ActionNodeBase(name, conf)
 {
-  tf_manager_ =
+  transform_manager_ =
     config().blackboard->template get<nav2::TransformManager::SharedPtr>(
     "transform_manager");
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
@@ -127,7 +127,7 @@ inline bool TruncatePathLocal::getRobotPose(
       return false;
     }
     std::string pose_result_error;
-    const auto pose_result = tf_manager_->getLatestPose(
+    const auto pose_result = transform_manager_->getLatestPose(
       path_frame_id, robot_frame, transform_staleness_threshold_, &pose_result_error);
     if (!pose_result) {
       RCLCPP_WARN(

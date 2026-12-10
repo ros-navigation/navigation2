@@ -125,7 +125,7 @@ private:
     const geometry_msgs::msg::PoseStamped & pose2,
     const double angular_distance_weight);
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   double transform_staleness_threshold_{0.0};
 
   nav_msgs::msg::Path path_;

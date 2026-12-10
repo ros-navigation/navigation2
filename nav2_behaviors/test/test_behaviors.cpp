@@ -137,7 +137,7 @@ protected:
     std::string global_footprint_topic = node_lifecycle_->declare_or_get_parameter(
       "global_footprint_topic", std::string("global_costmap/published_footprint"));
 
-    tf_manager_ = nav2::create_transform_manager(node_lifecycle_);
+    transform_manager_ = nav2::create_transform_manager(node_lifecycle_);
 
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> local_costmap_sub_ =
       std::make_shared<nav2_costmap_2d::CostmapSubscriber>(
@@ -149,11 +149,11 @@ protected:
 
     std::shared_ptr<nav2_costmap_2d::FootprintSubscriber> local_footprint_sub_ =
       std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
-      node_lifecycle_, local_footprint_topic, *tf_manager_);
+      node_lifecycle_, local_footprint_topic, *transform_manager_);
 
     std::shared_ptr<nav2_costmap_2d::FootprintSubscriber> global_footprint_sub_ =
       std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
-      node_lifecycle_, global_footprint_topic, *tf_manager_);
+      node_lifecycle_, global_footprint_topic, *transform_manager_);
 
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker_ =
       std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -169,7 +169,7 @@ protected:
     behavior_->configure(
       node_lifecycle_,
       "Behavior",
-      tf_manager_,
+      transform_manager_,
       local_collision_checker_,
       global_collision_checker_);
     behavior_->activate();
@@ -244,7 +244,7 @@ protected:
   std::shared_ptr<rclcpp_action::ClientGoalHandle<BehaviorAction>> goal_handle_;
   nav2::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_vel_sub_;
   std::vector<double> velocities_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 // Define the tests

@@ -157,10 +157,10 @@ public:
   FakeSource(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id)
   : nav2_collision_monitor::Source(
-      node, source_name, tf_manager, base_frame_id, base_frame_id,
+      node, source_name, transform_manager, base_frame_id, base_frame_id,
       TRANSFORM_TOLERANCE, SOURCE_TIMEOUT, false)
   {
   }
@@ -190,14 +190,14 @@ public:
   ExclusionZoneTester()
   {
     node_ = std::make_shared<nav2::LifecycleNode>("exclusion_zone_test_node");
-    tf_manager_ = std::make_shared<nav2::TransformManager>(node_, false, false);
+    transform_manager_ = std::make_shared<nav2::TransformManager>(node_, false, false);
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
     executor_->add_node(node_->get_node_base_interface());
   }
 
   ~ExclusionZoneTester() override
   {
-    tf_manager_.reset();
+    transform_manager_.reset();
     node_.reset();
   }
 
@@ -220,7 +220,7 @@ protected:
     tf_msg.header.stamp = stamp;
     tf_msg.transform.translation.x = tx;
     tf_msg.transform.translation.y = ty;
-    ASSERT_TRUE(tf_manager_->getRawBuffer()->setTransform(tf_msg, "test", is_static));
+    ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(tf_msg, "test", is_static));
   }
 
   // Declare the parameters describing a zone before it is configured.
@@ -237,12 +237,12 @@ protected:
     bool base_shift_correction = false)
   {
     return std::make_shared<nav2_collision_monitor::ExclusionZone>(
-      node_, ZONE_NAME, tf_manager_, BASE_FRAME_ID, GLOBAL_FRAME_ID,
+      node_, ZONE_NAME, transform_manager_, BASE_FRAME_ID, GLOBAL_FRAME_ID,
       base_shift_correction);
   }
 
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
 };  // ExclusionZoneTester
 
@@ -775,7 +775,7 @@ TEST_F(ExclusionZoneTester, SourceMasksOnlyNewlyAddedPoints)
     rclcpp::ParameterValue(std::vector<std::string>{ZONE_NAME}));
   setTransform(ZONE_FRAME_ID, 0.0, 0.0);
 
-  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, tf_manager_, BASE_FRAME_ID);
+  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, transform_manager_, BASE_FRAME_ID);
   ASSERT_TRUE(source->setupExclusionZones());
 
   // The source will append one point inside the zone and one outside.
@@ -799,7 +799,7 @@ TEST_F(ExclusionZoneTester, SourceWithoutZonesLeavesDataUnchanged)
     std::string(SOURCE_NAME) + ".exclusion_zones",
     rclcpp::ParameterValue(std::vector<std::string>{}));
 
-  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, tf_manager_, BASE_FRAME_ID);
+  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, transform_manager_, BASE_FRAME_ID);
   ASSERT_TRUE(source->setupExclusionZones());
 
   source->points_to_add = {{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
@@ -824,7 +824,7 @@ TEST_F(ExclusionZoneTester, SourceActivatePublishDeactivateForwardsToZones)
     [&](geometry_msgs::msg::PolygonStamped::ConstSharedPtr msg) {received = msg;},
     nav2::qos::StandardTopicQoS());
 
-  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, tf_manager_, BASE_FRAME_ID);
+  auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, transform_manager_, BASE_FRAME_ID);
   ASSERT_TRUE(source->setupExclusionZones());
 
   // The source must forward activate() / publishExclusionZones() to its zones,
@@ -854,7 +854,7 @@ protected:
       std::string(SOURCE_NAME) + ".exclusion_zones",
       rclcpp::ParameterValue(std::vector<std::string>{}));
 
-    source_ = std::make_shared<FakeSource>(node_, SOURCE_NAME, tf_manager_, BASE_FRAME_ID);
+    source_ = std::make_shared<FakeSource>(node_, SOURCE_NAME, transform_manager_, BASE_FRAME_ID);
     ASSERT_TRUE(source_->setupExclusionZones());
     source_->activate();
 

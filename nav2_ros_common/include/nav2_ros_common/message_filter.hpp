@@ -41,7 +41,7 @@ struct MessageFilter : tf2_ros::MessageFilter<MessageT>
 /**
  * @brief Create a message filter for transform-aware message subscription
  * @param sub Subscriber to filter
- * @param tf_manager Transform manager reference
+ * @param transform_manager Transform manager reference
  * @param target_frame Target frame for transforms
  * @param queue_size Queue size for the filter
  * @param node Pointer-like node (shared_ptr or raw pointer)
@@ -50,11 +50,11 @@ struct MessageFilter : tf2_ros::MessageFilter<MessageT>
  */
 template<typename MessageT, typename SubscriberT, typename NodeT>
 inline typename nav2::MessageFilter<MessageT>::SharedPtr create_message_filter(
-  SubscriberT & sub, nav2::TransformManager & tf_manager,
+  SubscriberT & sub, nav2::TransformManager & transform_manager,
   const std::string & target_frame, uint32_t queue_size,
   const NodeT & node, double tolerance)
 {
-  auto buffer = tf_manager.getRawBuffer();
+  auto buffer = transform_manager.getRawBuffer();
   // The buffer must outlive the TF message filter's base destructor.
   auto delete_filter = [buffer](nav2::MessageFilter<MessageT> * filter) mutable {
       delete filter;

@@ -68,8 +68,8 @@ public:
   DummyFootprintSubscriber(
     nav2::LifecycleNode::SharedPtr node,
     std::string & topic_name,
-    nav2::TransformManager & tf_manager)
-  : FootprintSubscriber(node, topic_name, tf_manager)
+    nav2::TransformManager & transform_manager)
+  : FootprintSubscriber(node, topic_name, transform_manager)
   {}
 
   void setFootprint(geometry_msgs::msg::PolygonStamped::SharedPtr msg)
@@ -104,7 +104,7 @@ public:
     RCLCPP_INFO(get_logger(), "Configuring");
     callback_group_ = create_callback_group(
       rclcpp::CallbackGroupType::MutuallyExclusive, false);
-    tf_manager_ = nav2::create_transform_manager(shared_from_this());
+    transform_manager_ = nav2::create_transform_manager(shared_from_this());
 
     std::string costmap_topic = "costmap_raw";
     std::string footprint_topic = "published_footprint";
@@ -116,7 +116,7 @@ public:
     footprint_sub_ = std::make_shared<DummyFootprintSubscriber>(
       shared_from_this(),
       footprint_topic,
-      *tf_manager_);
+      *transform_manager_);
 
     collision_checker_ = std::make_unique<nav2_costmap_2d::CostmapTopicCollisionChecker>(
       *costmap_sub_, *footprint_sub_, get_name());
@@ -124,7 +124,7 @@ public:
     layers_ = new nav2_costmap_2d::LayeredCostmap("map", false, false);
     // Add Static Layer
     std::shared_ptr<nav2_costmap_2d::StaticLayer> slayer = nullptr;
-    addStaticLayer(*layers_, *tf_manager_, shared_from_this(), slayer, callback_group_);
+    addStaticLayer(*layers_, *transform_manager_, shared_from_this(), slayer, callback_group_);
     rclcpp::executors::SingleThreadedExecutor executor;
     executor.add_node(this->get_node_base_interface());
     while (!slayer->isCurrent()) {
@@ -132,7 +132,7 @@ public:
     }
     // Add Inflation Layer
     std::shared_ptr<nav2_costmap_2d::InflationLayer> ilayer = nullptr;
-    addInflationLayer(*layers_, *tf_manager_, shared_from_this(), ilayer, callback_group_);
+    addInflationLayer(*layers_, *transform_manager_, shared_from_this(), ilayer, callback_group_);
 
     executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
     executor_->add_callback_group(callback_group_, get_node_base_interface());
@@ -162,7 +162,7 @@ public:
     layers_ = nullptr;
 
     executor_thread_.reset();
-    tf_manager_.reset();
+    transform_manager_.reset();
 
     footprint_sub_.reset();
     costmap_sub_.reset();
@@ -240,7 +240,7 @@ protected:
     tf_stamped.transform.translation.x = x;
     tf_stamped.transform.translation.y = y;
     tf_stamped.transform.rotation.w = 1.0;
-    tf_manager_->sendTransform(tf_stamped);
+    transform_manager_->sendTransform(tf_stamped);
   }
 
   nav2_msgs::msg::Costmap
@@ -273,7 +273,7 @@ protected:
     return costmap_msg;
   }
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   rclcpp::CallbackGroup::SharedPtr callback_group_;
   rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;

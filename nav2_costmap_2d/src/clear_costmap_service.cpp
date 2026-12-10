@@ -138,7 +138,7 @@ bool ClearCostmapService::clearAroundPose(
   const std::vector<std::string> & plugins)
 {
   std::string global_pose_error;
-  const auto global_pose = costmap_.getTfManager()->transformStampedPose(
+  const auto global_pose = costmap_.getTransformManager()->transformStampedPose(
     costmap_.getGlobalFrameID(), pose, 0.0, &global_pose_error);
   if (!global_pose) {
     RCLCPP_ERROR(

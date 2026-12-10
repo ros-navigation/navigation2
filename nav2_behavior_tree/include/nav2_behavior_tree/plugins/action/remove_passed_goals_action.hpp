@@ -88,7 +88,7 @@ private:
   double viapoint_achieved_radius_;
   double transform_staleness_threshold_;
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::string robot_base_frame_;
 };
 

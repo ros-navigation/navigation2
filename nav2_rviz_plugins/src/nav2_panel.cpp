@@ -676,7 +676,7 @@ Nav2Panel::Nav2Panel(QWidget * parent)
     "navigate_through_poses");
 
   // Setting up tf for initial pose
-  tf_manager_ = nav2::create_transform_manager(client_node_);
+  transform_manager_ = nav2::create_transform_manager(client_node_);
 
   navigation_goal_ = nav2_msgs::action::NavigateToPose::Goal();
   waypoint_follower_goal_ = nav2_msgs::action::FollowWaypoints::Goal();
@@ -1144,7 +1144,7 @@ Nav2Panel::onAccumulatedWp()
     // Looking up transform to get initial pose
     if (store_initial_pose_) {
       std::string initial_pose_error;
-      const auto initial_pose = tf_manager_->getLatestPose(
+      const auto initial_pose = transform_manager_->getLatestPose(
         acummulated_poses_.goals[0].header.frame_id, base_frame_, 0.0, &initial_pose_error);
       if (!initial_pose) {
         RCLCPP_INFO(

@@ -87,7 +87,7 @@ private:
   BT::NodeStatus tick() override;
 
   rclcpp::Logger logger_{rclcpp::get_logger("ConcatenatePaths")};
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   double transform_tolerance_{0.1};
 };
 

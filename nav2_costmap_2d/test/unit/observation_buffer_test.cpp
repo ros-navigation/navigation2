@@ -32,7 +32,7 @@ protected:
     tf_msg.child_frame_id = sensor_frame_;
     tf_msg.header.frame_id = global_frame_;
     tf_msg.transform = tf2::toMsg(tf2::Transform::getIdentity());
-    tf_manager_.getRawBuffer()->setTransform(tf_msg, "", true);
+    transform_manager_.getRawBuffer()->setTransform(tf_msg, "", true);
   }
 
   ~ObservationBufferFixture()
@@ -103,9 +103,9 @@ protected:
 
   nav2::LifecycleNode::SharedPtr node_{std::make_shared<nav2::LifecycleNode>(
       "observation_buffer_test_node")};
-  nav2::TransformManager tf_manager_{node_, false};
+  nav2::TransformManager transform_manager_{node_, false};
   nav2_costmap_2d::ObservationBuffer buffer_{node_, "/observations", 10.0, 0.1, 0.0,
-    std::numeric_limits<double>::max(), 10.0, 1.0, 5.0, 2.0, tf_manager_, global_frame_,
+    std::numeric_limits<double>::max(), 10.0, 1.0, 5.0, 2.0, transform_manager_, global_frame_,
     sensor_frame_, 0.0};
 };
 

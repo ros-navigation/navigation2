@@ -215,7 +215,7 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   nomotion_update_srv_.reset();
   initial_pose_sub_.reset();
   laser_scan_connection_.disconnect();
-  tf_manager_.reset();
+  transform_manager_.reset();
   laser_scan_filter_.reset();
   laser_scan_sub_.reset();
 
@@ -297,7 +297,7 @@ AmclNode::getOdomPose(
 {
   // Get the robot's pose at the sensor timestamp.
   std::string tf_error;
-  const auto odom_pose_result = tf_manager_->getStampedPose(
+  const auto odom_pose_result = transform_manager_->getStampedPose(
     odom_frame_id_, frame_id, sensor_timestamp, 0.0, &tf_error);
   if (!odom_pose_result) {
     ++scan_error_count_;
@@ -455,7 +455,7 @@ AmclNode::handleInitialPose(geometry_msgs::msg::PoseWithCovarianceStamped & msg)
 
   // Check if the transform is available
   std::string tx_odom_result_error;
-  const auto tx_odom_result = tf_manager_->getStampedTransform(
+  const auto tx_odom_result = transform_manager_->getStampedTransform(
     base_frame_id_, rclcpp::Time(msg.header.stamp), base_frame_id_, rclcpp_time,
     odom_frame_id_, 0.0, &tx_odom_result_error);
   if (!tx_odom_result) {
@@ -638,7 +638,7 @@ bool AmclNode::addNewScanner(
   laser_index = frame_to_laser_.size();
 
   std::string tf_error_details;
-  const auto laser_pose_result = tf_manager_->getStampedPose(
+  const auto laser_pose_result = transform_manager_->getStampedPose(
     base_frame_id_, laser_scan_frame_id, rclcpp::Time(0, 0, get_clock()->get_clock_type()),
     transform_tolerance_, &tf_error_details);
   if (!laser_pose_result) {
@@ -696,7 +696,7 @@ bool AmclNode::updateFilter(
   inc_q.header = min_q.header;
   inc_q.quaternion = orientationAroundZAxis(laser_scan->angle_min + laser_scan->angle_increment);
   std::string tf_error_details;
-  const auto min_q_transform = tf_manager_->getStampedTransform(
+  const auto min_q_transform = transform_manager_->getStampedTransform(
     base_frame_id_, min_q.header.frame_id, rclcpp::Time(min_q.header.stamp), 0.0,
       &tf_error_details);
   if (!min_q_transform) {
@@ -901,7 +901,7 @@ AmclNode::calculateMaptoOdomTransform(
   tf2::toMsg(tmp_tf.inverse(), tmp_tf_stamped.pose);
 
   std::string tf_error;
-  const auto odom_to_map = tf_manager_->transformStampedPose(
+  const auto odom_to_map = transform_manager_->transformStampedPose(
     odom_frame_id_, tmp_tf_stamped, 0.0, &tf_error);
   if (!odom_to_map) {
     RCLCPP_DEBUG(get_logger(), "Failed to subtract base to odom transform: (%s)",
@@ -923,7 +923,7 @@ AmclNode::sendMapToOdomTransform(const tf2::TimePoint & transform_expiration)
   tmp_tf_stamped.header.stamp = tf2_ros::toMsg(transform_expiration);
   tmp_tf_stamped.child_frame_id = odom_frame_id_;
   tf2::impl::Converter<false, true>::convert(latest_tf_.inverse(), tmp_tf_stamped.transform);
-  tf_manager_->sendTransform(tmp_tf_stamped);
+  transform_manager_->sendTransform(tmp_tf_stamped);
 }
 
 std::unique_ptr<nav2_amcl::Laser>
@@ -1390,7 +1390,7 @@ AmclNode::initTransforms()
   RCLCPP_INFO(get_logger(), "initTransforms");
 
   // Initialize transform listener and broadcaster
-  tf_manager_ = nav2::create_transform_manager(this, true, true, callback_group_);
+  transform_manager_ = nav2::create_transform_manager(this, true, true, callback_group_);
 
   sent_first_transform_ = false;
   latest_tf_valid_ = false;
@@ -1414,7 +1414,7 @@ AmclNode::initMessageFilters()
   #endif
 
   laser_scan_filter_ = nav2::create_message_filter<sensor_msgs::msg::LaserScan>(
-    *laser_scan_sub_, *tf_manager_, odom_frame_id_, 10,
+    *laser_scan_sub_, *transform_manager_, odom_frame_id_, 10,
     this, transform_tolerance_);
 
 

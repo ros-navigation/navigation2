@@ -30,13 +30,13 @@ namespace nav2_collision_monitor
 Source::Source(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & source_name,
-  const nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   const std::string & global_frame_id,
   double transform_tolerance,
   const rclcpp::Duration & source_timeout,
   const bool base_shift_correction)
-: node_(node), source_name_(source_name), tf_manager_(tf_manager),
+: node_(node), source_name_(source_name), transform_manager_(transform_manager),
   base_frame_id_(base_frame_id), global_frame_id_(global_frame_id),
   transform_tolerance_(transform_tolerance), source_timeout_(source_timeout),
   base_shift_correction_(base_shift_correction)
@@ -72,7 +72,7 @@ bool Source::configure()
 
   for (const std::string & zone_name : zone_names) {
     auto zone = std::make_shared<ExclusionZone>(
-      node, zone_name, tf_manager_, base_frame_id_, global_frame_id_,
+      node, zone_name, transform_manager_, base_frame_id_, global_frame_id_,
       base_shift_correction_);
     if (!zone->configure()) {
       RCLCPP_ERROR(
@@ -264,7 +264,7 @@ void Source::addExclusionZoneCallback(
 
   auto node = node_.lock();
   auto zone = std::make_shared<ExclusionZone>(
-    node, desc.zone_name, tf_manager_, base_frame_id_, global_frame_id_,
+    node, desc.zone_name, transform_manager_, base_frame_id_, global_frame_id_,
     base_shift_correction_);
   if (!zone->configure(desc)) {
     response->success = false;
@@ -331,7 +331,7 @@ bool Source::getTransform(
 {
   if (base_shift_correction_) {
     std::string transform_error;
-    const auto transform = tf_manager_->getStampedTransform(
+    const auto transform = transform_manager_->getStampedTransform(
       base_frame_id_, rclcpp::Time(curr_time), data_header.frame_id,
       rclcpp::Time(data_header.stamp), global_frame_id_, transform_tolerance_, &transform_error);
     if (!transform) {
@@ -342,7 +342,7 @@ bool Source::getTransform(
     tf2::fromMsg(transform->transform, tf_transform);
   } else {
     std::string transform_msg_error;
-    const auto transform_msg = tf_manager_->getLatestTransform(
+    const auto transform_msg = transform_manager_->getLatestTransform(
       base_frame_id_, data_header.frame_id, transform_staleness_threshold_, &transform_msg_error);
     if (!transform_msg) {
       RCLCPP_ERROR(logger_, "Failed to transform collision monitor source into base frame: %s",

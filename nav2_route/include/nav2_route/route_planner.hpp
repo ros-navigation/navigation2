@@ -52,12 +52,12 @@ public:
   /**
    * @brief Configure the route planner, get parameters
    * @param node Node object to get parametersfrom
-   * @param tf_manager TF manager to use for transformations
+   * @param transform_manager TF manager to use for transformations
    * @param costmap_subscriber Costmap subscriber to use for blocked nodes
    */
   void configure(
     nav2::LifecycleNode::SharedPtr node,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber);
 
   /**
@@ -154,7 +154,7 @@ protected:
   unsigned int goal_id_{0};
   NodeQueue queue_;
   std::unique_ptr<EdgeScorer> edge_scorer_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace nav2_route

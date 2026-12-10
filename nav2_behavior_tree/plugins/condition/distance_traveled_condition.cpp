@@ -37,7 +37,8 @@ void DistanceTraveledCondition::initialize()
   getInput("distance", distance_);
 
   node_ = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
-  tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
   transform_staleness_threshold_ = node_->declare_or_get_parameter(
     "transform_staleness_threshold", 0.0);
 
@@ -52,7 +53,7 @@ BT::NodeStatus DistanceTraveledCondition::tick()
   if (!BT::isStatusActive(status())) {
     initialize();
     std::string tf_error;
-    const auto start_pose_result = tf_manager_->getLatestPose(
+    const auto start_pose_result = transform_manager_->getLatestPose(
       global_frame_, robot_base_frame_, transform_staleness_threshold_, &tf_error);
     if (!start_pose_result) {
       RCLCPP_DEBUG(node_->get_logger(), "Current robot pose is not available: %s",
@@ -66,7 +67,7 @@ BT::NodeStatus DistanceTraveledCondition::tick()
   // Determine distance travelled since we've started this iteration
 
   std::string tf_error;
-  const auto current_pose = tf_manager_->getLatestPose(
+  const auto current_pose = transform_manager_->getLatestPose(
     global_frame_, robot_base_frame_, transform_staleness_threshold_, &tf_error);
   if (!current_pose) {
     RCLCPP_DEBUG(node_->get_logger(), "Current robot pose is not available: %s",

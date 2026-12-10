@@ -56,12 +56,12 @@ public:
    * @brief Configure controller state machine
    * @param parent WeakPtr to node
    * @param name Name of plugin
-   * @param tf_manager Transform manager
+   * @param transform_manager Transform manager
    * @param costmap_ros Costmap2DROS object of environment
    */
   void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    std::string name, nav2::TransformManager::SharedPtr tf_manager,
+    std::string name, nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
 
   /**
@@ -226,7 +226,7 @@ protected:
    */
   void validateOrientations(std::vector<geometry_msgs::msg::PoseStamped> & path);
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::string plugin_name_;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
   std::unique_ptr<nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *>>

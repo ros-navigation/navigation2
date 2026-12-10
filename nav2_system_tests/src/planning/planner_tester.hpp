@@ -92,7 +92,7 @@ public:
     nav_msgs::msg::Path & path)
   {
     std::string start_error;
-    const auto start = tf_manager_->getLatestPose("map", "base_link", 0.0, &start_error);
+    const auto start = transform_manager_->getLatestPose("map", "base_link", 0.0, &start_error);
     if (!start) {
       RCLCPP_ERROR(get_logger(), "Failed to get robot start pose for planning: %s",
         start_error.c_str());
@@ -217,7 +217,7 @@ private:
 
   // The tester must provide the robot pose through a transform
   std::unique_ptr<geometry_msgs::msg::TransformStamped> base_transform_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::TimerBase::SharedPtr transform_timer_;
   void publishRobotTransform();
   void startRobotTransform();

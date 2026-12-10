@@ -29,9 +29,9 @@ namespace opennav_docking
 {
 
 Controller::Controller(
-  const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr transform_manager,
   std::string base_frame)
-: tf_manager_(tf_manager), base_frame_(base_frame)
+: transform_manager_(transform_manager), base_frame_(base_frame)
 {
   logger_ = node->get_logger();
 
@@ -197,7 +197,7 @@ void Controller::configureCollisionChecker(
 {
   costmap_sub_ = std::make_unique<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
   footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
-    node, footprint_topic, *tf_manager_, base_frame_, transform_tolerance);
+    node, footprint_topic, *transform_manager_, base_frame_, transform_tolerance);
   collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_, *footprint_sub_, node->get_name());
 }

@@ -29,7 +29,7 @@ void GoalIntentExtractor::configure(
   nav2::LifecycleNode::SharedPtr node,
   Graph & graph,
   GraphToIDMap * id_to_graph_map,
-  nav2::TransformManager::SharedPtr tf_manager,
+  nav2::TransformManager::SharedPtr transform_manager,
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
   const std::string & route_frame,
   const std::string & base_frame)
@@ -37,7 +37,7 @@ void GoalIntentExtractor::configure(
   logger_ = node->get_logger();
   id_to_graph_map_ = id_to_graph_map;
   graph_ = &graph;
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   clock_ = node->get_clock();
   costmap_subscriber_ = costmap_subscriber;
   route_frame_ = route_frame;
@@ -81,7 +81,7 @@ geometry_msgs::msg::PoseStamped GoalIntentExtractor::transformPose(
       "Request pose in %s frame. Converting to route server frame: %s.",
       pose.header.frame_id.c_str(), target_frame.c_str());
     std::string pose_result_error;
-    const auto pose_result = tf_manager_->transformStampedPose(
+    const auto pose_result = transform_manager_->transformStampedPose(
       target_frame, pose, 0.1, &pose_result_error);
     if (!pose_result) {
       throw nav2_core::RouteTFError("Failed to transform starting pose to: " + target_frame + ": " +
@@ -121,7 +121,7 @@ GoalIntentExtractor::findStartandGoal(const std::shared_ptr<const GoalT> goal)
     start_pose = goal->start;
   } else {
     std::string tf_error_details;
-    const auto start_pose_result = tf_manager_->getLatestPose(
+    const auto start_pose_result = transform_manager_->getLatestPose(
       route_frame_, base_frame_, transform_staleness_threshold_, &tf_error_details);
     if (!start_pose_result) {
       throw nav2_core::RouteTFError("Failed to obtain starting pose in: " + route_frame_ + ": " +

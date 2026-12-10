@@ -46,7 +46,7 @@ void waitSome(const std::chrono::nanoseconds & duration, TNode & node)
 
 void sendTf(
   std::string_view source, std::string_view dest,
-  nav2::TransformManager::SharedPtr tf_manager,
+  nav2::TransformManager::SharedPtr transform_manager,
   nav2::LifecycleNode::SharedPtr node, size_t n)
 {
   while (--n != 0u) {
@@ -63,9 +63,9 @@ void sendTf(
     t.transform.rotation.z = 0.0;
     t.transform.rotation.w = 1.0;
 
-    tf_manager->sendTransform(t);
+    transform_manager->sendTransform(t);
 
-    // Allow tf_manager_ to be filled by listener
+    // Allow transform_manager_ to be filled by listener
     waitSome(10ms, node);
   }
 }

@@ -22,9 +22,9 @@ namespace nav2_collision_monitor
 
 VelocityPolygon::VelocityPolygon(
   const nav2::LifecycleNode::WeakPtr & node, const std::string & polygon_name,
-  const nav2::TransformManager::SharedPtr tf_manager, const std::string & base_frame_id,
+  const nav2::TransformManager::SharedPtr transform_manager, const std::string & base_frame_id,
   double transform_tolerance)
-: Polygon::Polygon(node, polygon_name, tf_manager, base_frame_id, transform_tolerance)
+: Polygon::Polygon(node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
 {
   RCLCPP_INFO(logger_, "[%s]: Creating VelocityPolygon", polygon_name_.c_str());
 }

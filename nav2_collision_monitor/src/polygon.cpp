@@ -35,12 +35,12 @@ namespace nav2_collision_monitor
 Polygon::Polygon(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & polygon_name,
-  const nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   double transform_tolerance)
 : node_(node), polygon_name_(polygon_name), action_type_(DO_NOTHING),
   slowdown_ratio_(0.0), linear_limit_(0.0), angular_limit_(0.0),
-  footprint_sub_(nullptr), tf_manager_(tf_manager),
+  footprint_sub_(nullptr), transform_manager_(transform_manager),
   base_frame_id_(base_frame_id), transform_tolerance_(transform_tolerance),
   node_clock_(nullptr)
 {
@@ -87,7 +87,7 @@ bool Polygon::configure()
       "[%s]: Making footprint subscriber on %s topic",
       polygon_name_.c_str(), footprint_topic.c_str());
     footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
-      node, footprint_topic, *tf_manager_,
+      node, footprint_topic, *transform_manager_,
       base_frame_id_, transform_tolerance_);
   }
 
@@ -274,7 +274,7 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
     // Get the transform from PolygonStamped frame to base_frame_id_
     tf2::Stamped<tf2::Transform> tf_transform;
     std::string transform_error;
-    const auto transform = tf_manager_->getLatestTransform(
+    const auto transform = transform_manager_->getLatestTransform(
       base_frame_id_, polygon_.header.frame_id, transform_staleness_threshold_, &transform_error);
     if (!transform) {
       RCLCPP_ERROR(logger_, "Failed to transform collision monitor polygon into base frame: %s",
@@ -622,7 +622,7 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
   // Get the transform from PolygonStamped frame to base_frame_id_
   tf2::Stamped<tf2::Transform> tf_transform;
   std::string transform_error;
-  const auto transform = tf_manager_->getLatestTransform(
+  const auto transform = transform_manager_->getLatestTransform(
     base_frame_id_, msg->header.frame_id, transform_staleness_threshold_, &transform_error);
   if (!transform) {
     RCLCPP_ERROR(logger_, "Failed to transform collision monitor polygon into base frame: %s",

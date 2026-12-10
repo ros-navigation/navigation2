@@ -218,7 +218,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   geometry_msgs::msg::TransformStamped transform;
   if (need_transform) {
     std::string tf_error;
-    const auto transform_result = tf_manager_->getLatestTransform(
+    const auto transform_result = transform_manager_->getLatestTransform(
       global_frame, path_frame, transform_staleness_threshold_, &tf_error);
     if (!transform_result) {
       RCLCPP_WARN_THROTTLE(

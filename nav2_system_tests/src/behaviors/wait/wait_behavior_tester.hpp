@@ -70,7 +70,7 @@ private:
   bool is_active_;
   bool initial_pose_received_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   rclcpp::Node::SharedPtr node_;
 

@@ -153,7 +153,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   // Create the transform-related objects
   // Keep TF reception on an auxiliary node, outside the costmap's child namespace.
-  tf_manager_ = nav2::create_transform_manager(this, true, true, callback_group_, true);
+  transform_manager_ = nav2::create_transform_manager(this, true, true, callback_group_, true);
 
   // Then load and add the plug-ins to the costmap
   for (unsigned int i = 0; i < plugin_names_.size(); ++i) {
@@ -165,7 +165,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     try {
       plugin->initialize(
-        layered_costmap_.get(), plugin_names_[i], tf_manager_.get(),
+        layered_costmap_.get(), plugin_names_[i], transform_manager_.get(),
         shared_from_this(), callback_group_);
     } catch (const std::exception & e) {
       RCLCPP_ERROR(
@@ -185,7 +185,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
     layered_costmap_->addFilter(filter);
 
     filter->initialize(
-      layered_costmap_.get(), filter_names_[i], tf_manager_.get(),
+      layered_costmap_.get(), filter_names_[i], transform_manager_.get(),
       shared_from_this(), callback_group_);
 
     RCLCPP_INFO(get_logger(), "Initialized costmap filter \"%s\"", filter_names_[i].c_str());
@@ -264,7 +264,7 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
   const auto initial_transform_timeout_point = now() + initial_transform_timeout;
   std::string tf_error;
   while (rclcpp::ok() &&
-    !tf_manager_->getLatestTransform(global_frame_, robot_base_frame_,
+    !transform_manager_->getLatestTransform(global_frame_, robot_base_frame_,
       transform_staleness_threshold_, &tf_error).has_value())
   {
     RCLCPP_INFO(
@@ -353,7 +353,7 @@ Costmap2DROS::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   clear_costmap_service_.reset();
 
   layer_publishers_.clear();
-  tf_manager_.reset();
+  transform_manager_.reset();
   layered_costmap_.reset();
 
   footprint_sub_.reset();
@@ -766,7 +766,7 @@ bool
 Costmap2DROS::getRobotPose(geometry_msgs::msg::PoseStamped & global_pose)
 {
   std::string tf_error_details;
-  const auto global_pose_result = tf_manager_->getLatestPose(
+  const auto global_pose_result = transform_manager_->getLatestPose(
     global_frame_, robot_base_frame_, transform_staleness_threshold_, &tf_error_details);
   if (!global_pose_result) {
     RCLCPP_ERROR(get_logger(), "Failed to obtain costmap pose: %s",
@@ -783,7 +783,7 @@ Costmap2DROS::transformPoseToGlobalFrame(
   geometry_msgs::msg::PoseStamped & transformed_pose)
 {
   std::string result_error;
-  const auto result = tf_manager_->transformStampedPose(
+  const auto result = transform_manager_->transformStampedPose(
     global_frame_, input_pose, transform_tolerance_, &result_error);
   if (!result) {
     RCLCPP_ERROR(get_logger(), "Failed to transform pose into costmap global frame: %s",
@@ -837,7 +837,7 @@ rcl_interfaces::msg::SetParametersResult Costmap2DROS::validateParameterUpdatesC
       // and the global frame is available
       RCLCPP_INFO(get_logger(), "Checking transform");
       std::string tf_error;
-      if (!tf_manager_->getStampedTransform(
+      if (!transform_manager_->getStampedTransform(
         global_frame_, parameter.as_string(), rclcpp::Time(0),
           1.0, &tf_error).has_value())
       {

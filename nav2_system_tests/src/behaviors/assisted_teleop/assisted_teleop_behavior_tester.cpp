@@ -41,7 +41,7 @@ AssistedTeleopBehaviorTester::AssistedTeleopBehaviorTester()
     rclcpp::NodeOptions().parameter_overrides(
       {rclcpp::Parameter("use_sim_time", true)}));
 
-  tf_manager_ = nav2::create_transform_manager(node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
   client_ptr_ = rclcpp_action::create_client<AssistedTeleop>(
     node_->get_node_base_interface(),
@@ -78,7 +78,7 @@ AssistedTeleopBehaviorTester::AssistedTeleopBehaviorTester()
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
     node_,
     footprint_topic,
-    *tf_manager_);
+    *transform_manager_);
 
   collision_checker_ = std::make_unique<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_,
@@ -229,7 +229,7 @@ bool AssistedTeleopBehaviorTester::defaultAssistedTeleopTest(
   RCLCPP_INFO(node_->get_logger(), "result received");
 
   std::string current_pose_error;
-  const auto current_pose = tf_manager_->getLatestPose("odom", "base_link", 0.0,
+  const auto current_pose = transform_manager_->getLatestPose("odom", "base_link", 0.0,
       &current_pose_error);
   if (!current_pose) {
     RCLCPP_ERROR(node_->get_logger(), "Current robot pose is not available: %s",
