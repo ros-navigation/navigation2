@@ -211,40 +211,6 @@ LoadParameters loadMapYaml(const std::string & yaml_filename)
   return load_parameters;
 }
 
-// Grayscale-to-occupancy lookup table shared by the loader and the scale saver
-// so the two mappings cannot drift apart.
-static std::array<int8_t, 256> occupancyLut(
-  double free_thresh, double occupied_thresh, bool negate, MapMode mode)
-{
-  std::array<int8_t, 256> lut;
-  // Float arithmetic keeps its original order so boundary pixels classify
-  // bit-for-bit identically.
-  const float free = static_cast<float>(free_thresh);
-  const float occupied = static_cast<float>(occupied_thresh);
-  const float span = static_cast<float>(occupied_thresh - free_thresh);
-
-  for (int g = 0; g < 256; ++g) {
-    float occ = static_cast<float>(g) / 255.0f;
-    if (!negate) {
-      occ = 1.0f - occ;
-    }
-
-    int8_t value = nav2_util::OCC_GRID_UNKNOWN;
-    // Free after occupied so it wins when the thresholds overlap, as in the original.
-    if (occ >= occupied) {
-      value = nav2_util::OCC_GRID_OCCUPIED;
-    }
-    if (occ <= free) {
-      value = nav2_util::OCC_GRID_FREE;
-    }
-    if (mode == MapMode::Scale && occ > free && occ < occupied) {
-      value = static_cast<int8_t>(std::round(((occ - free) / span) * 100.0f));
-    }
-    lut[g] = value;
-  }
-  return lut;
-}
-
 void loadMapFromFile(
   const LoadParameters & load_parameters,
   nav_msgs::msg::OccupancyGrid & map)
@@ -300,9 +266,36 @@ void loadMapFromFile(
   std::array<int8_t, 256> lut;
 
   if (load_parameters.mode == MapMode::Trinary || load_parameters.mode == MapMode::Scale) {
-    lut = occupancyLut(
-      load_parameters.free_thresh, load_parameters.occupied_thresh,
-      load_parameters.negate, load_parameters.mode);
+    // A grayscale pixel has only 256 possible values, so classification collapses
+    // into a lookup table, avoiding every width*height intermediate buffer. The
+    // float arithmetic is kept in its original order so that boundary pixels
+    // classify bit-for-bit identically.
+    const float free_thresh = static_cast<float>(load_parameters.free_thresh);
+    const float occupied_thresh = static_cast<float>(load_parameters.occupied_thresh);
+    const float scale_span =
+      static_cast<float>(load_parameters.occupied_thresh - load_parameters.free_thresh);
+
+    for (int g = 0; g < 256; ++g) {
+      float occ = static_cast<float>(g) / 255.0f;
+      if (!load_parameters.negate) {
+        occ = 1.0f - occ;
+      }
+
+      int8_t value = nav2_util::OCC_GRID_UNKNOWN;
+      // Free after occupied so it wins when the thresholds overlap, as in the original.
+      if (occ >= occupied_thresh) {
+        value = nav2_util::OCC_GRID_OCCUPIED;
+      }
+      if (occ <= free_thresh) {
+        value = nav2_util::OCC_GRID_FREE;
+      }
+      if (load_parameters.mode == MapMode::Scale &&
+        occ > free_thresh && occ < occupied_thresh)
+      {
+        value = static_cast<int8_t>(std::round(((occ - free_thresh) / scale_span) * 100.0f));
+      }
+      lut[g] = value;
+    }
 
     output_map = gray_matrix.unaryExpr([&lut](uint8_t g) -> int8_t {return lut[g];})
       .colwise().reverse();
@@ -543,25 +536,6 @@ void tryWriteMapToFile(
     int free_thresh_int = std::rint(save_parameters.free_thresh * 100.0);
     int occupied_thresh_int = std::rint(save_parameters.occupied_thresh * 100.0);
 
-    // Invert the loader's lookup table so a saved scale map reloads unchanged.
-    std::array<int, 101> scale_gray{};
-    if (save_parameters.mode == MapMode::Scale) {
-      const auto lut = occupancyLut(
-        save_parameters.free_thresh, save_parameters.occupied_thresh, false, MapMode::Scale);
-      for (int c = 0; c <= 100; ++c) {
-        const double ideal =
-          (1.0 - (save_parameters.free_thresh + (c / 100.0) *
-          (save_parameters.occupied_thresh - save_parameters.free_thresh))) * 255.0;
-        int best = -1;
-        for (int g = 0; g < 256; ++g) {
-          if (lut[g] == c && (best < 0 || std::abs(g - ideal) < std::abs(best - ideal))) {
-            best = g;
-          }
-        }
-        scale_gray[c] = best >= 0 ? best : static_cast<int>(std::round(ideal));
-      }
-    }
-
     for (size_t y = 0; y < map.info.height; y++) {
       for (size_t x = 0; x < map.info.width; x++) {
         int8_t map_cell = map.data[map.info.width * (map.info.height - y - 1) + x];
@@ -585,7 +559,12 @@ void tryWriteMapToFile(
               pixel = Magick::ColorGray{0.5};
               pixel.alphaQuantum(TransparentOpacity);
             } else {
-              pixel = Magick::ColorGray{scale_gray[map_cell] / 255.0};
+              // Mirror the loader's threshold scaling so a saved map reloads unchanged.
+              const double gray = 1.0 -
+                (save_parameters.free_thresh + (map_cell / 100.0) *
+                (save_parameters.occupied_thresh - save_parameters.free_thresh));
+              // Snap to an 8-bit level, otherwise the stored gray truncates and drops a step.
+              pixel = Magick::ColorGray{std::round(gray * 255.0) / 255.0};
             }
             break;
           case MapMode::Raw:
