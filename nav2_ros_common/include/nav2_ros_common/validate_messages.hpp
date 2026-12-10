@@ -191,8 +191,7 @@ inline bool validateMsg(const nav_msgs::msg::Path & msg)
   for (const auto & pose : msg.poses) {
     if (!validateMsg(pose.pose.position)) {return false;}
 
-    // some planners do not set an orientation
-    // only reject components that are NaN or inf.
+    // some planners do not set an orientation only reject components that are NaN or inf
     const auto & q = pose.pose.orientation;
     if (!validateMsg(q.x) || !validateMsg(q.y) || !validateMsg(q.z) || !validateMsg(q.w)) {
       return false;
@@ -203,7 +202,6 @@ inline bool validateMsg(const nav_msgs::msg::Path & msg)
 
 inline bool validateMsg(const nav_msgs::msg::Goals & msg)
 {
-  // check sub-type
   if (!validateMsg(msg.header)) {return false;}
   if (msg.goals.empty()) {return false;}
   for (const auto & goal : msg.goals) {
@@ -327,6 +325,7 @@ inline bool validateMsg(const nav2_msgs::msg::ExclusionZoneDescription & msg)
     return false;
   }
 
+  // inf means no limit 
   if (std::isnan(msg.min_height) || std::isnan(msg.max_height)) {return false;}
   if (msg.min_height > msg.max_height) {return false;}
 
@@ -475,7 +474,7 @@ inline bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
 
 inline bool validateMsg(const sensor_msgs::msg::BatteryState & msg)
 {
-  // frame_id is not required: drivers commonly leave the header frame empty
+  // frame_id is not required
   if (!validateMsg(msg.header.stamp)) {return false;}
 
   // NaN means "unknown" in this message, so only infinite values are rejected
@@ -492,7 +491,7 @@ inline bool validateMsg(const sensor_msgs::msg::BatteryState & msg)
 
 inline bool validateMsg(const sensor_msgs::msg::Image & msg)
 {
-  // frame_id is not required: the consumer only saves the pixels to disk
+  // frame_id is not required
   if (!validateMsg(msg.header.stamp)) {return false;}
   if (msg.height == 0 || msg.width == 0) {return false;}
   if (msg.encoding.empty()) {return false;}
@@ -503,7 +502,7 @@ inline bool validateMsg(const sensor_msgs::msg::Image & msg)
 
 inline bool validateMsg(const sensor_msgs::msg::JointState & msg)
 {
-  // frame_id is not required: joint states are not expressed in a frame
+  // frame_id is not required
   if (!validateMsg(msg.header.stamp)) {return false;}
 
   // position, velocity and effort are each either empty or have one value per joint name
@@ -520,11 +519,11 @@ inline bool validateMsg(const sensor_msgs::msg::LaserScan & msg)
   if (!validateMsg(msg.header)) {return false;}
   if (!std::isfinite(msg.angle_min)) {return false;}
   if (!std::isfinite(msg.angle_max)) {return false;}
-  if (msg.angle_min >= msg.angle_max) {return false;}
   if (!std::isfinite(msg.angle_increment)) {return false;}
   if (msg.angle_increment == 0.0f) {return false;}
   float intervals = (msg.angle_max - msg.angle_min) / msg.angle_increment;
-  if (!std::isfinite(intervals)) {return false;}
+  // the increment is negative for a clockwise scan, but it must point from min to max
+  if (!std::isfinite(intervals) || intervals <= 0.0f) {return false;}
   if (msg.ranges.empty()) {return false;}
   const size_t n = std::round(intervals);
   if (msg.ranges.size() - 1 != n && msg.ranges.size() != n) {return false;}

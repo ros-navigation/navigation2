@@ -1061,6 +1061,13 @@ TEST(ValidateMessagesTest, LaserScanCheck)
   extra_beam.ranges = {1.0f};
   EXPECT_TRUE(nav2::validateMsg(extra_beam));
 
+  // a clockwise scan has a negative increment
+  auto clockwise = valid;
+  clockwise.angle_min = 0.1f;
+  clockwise.angle_max = 0.0f;
+  clockwise.angle_increment = -0.1f;
+  EXPECT_TRUE(nav2::validateMsg(clockwise));
+
   // zero is allowed for range_min, scan_time and time_increment
   auto zeros = valid;
   zeros.range_min = 0.0f;
@@ -1116,6 +1123,11 @@ TEST(ValidateMessagesTest, LaserScanCheck)
 
   invalid = valid;
   invalid.angle_min = 0.2f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  // a negative increment never gets from min up to max
+  invalid = valid;
+  invalid.angle_increment = -0.1f;
   EXPECT_FALSE(nav2::validateMsg(invalid));
 
   invalid = valid;
