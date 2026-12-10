@@ -325,7 +325,7 @@ inline bool validateMsg(const nav2_msgs::msg::ExclusionZoneDescription & msg)
     return false;
   }
 
-  // inf means no limit 
+  // inf means no limit
   if (std::isnan(msg.min_height) || std::isnan(msg.max_height)) {return false;}
   if (msg.min_height > msg.max_height) {return false;}
 
