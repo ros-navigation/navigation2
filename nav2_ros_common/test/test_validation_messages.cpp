@@ -17,7 +17,6 @@
 #include <cmath>
 #include <limits>
 
-#include "geographic_msgs/msg/geo_pose.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
@@ -354,59 +353,6 @@ TEST(ValidateMessagesTest, PoseStampedCheck)
 
   invalid = valid;
   invalid.pose.orientation.w = 0.0;  // not a unit quaternion
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-}
-
-TEST(ValidateMessagesTest, CircleObjectCheck)
-{
-  nav2_msgs::msg::CircleObject valid;
-  valid.center.x = 1.0f;
-  valid.radius = 0.5f;
-  EXPECT_TRUE(nav2::validateMsg(valid));  // empty frame_id is allowed
-
-  auto zero = valid;
-  zero.radius = 0.0f;
-  EXPECT_TRUE(nav2::validateMsg(zero));
-
-  auto invalid = valid;
-  invalid.header.stamp.nanosec = 1000000000u;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.center.y = std::numeric_limits<float>::quiet_NaN();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.radius = -0.1f;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.radius = std::numeric_limits<float>::quiet_NaN();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.radius = std::numeric_limits<float>::infinity();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-}
-
-TEST(ValidateMessagesTest, PolygonObjectCheck)
-{
-  nav2_msgs::msg::PolygonObject valid;
-  valid.points.resize(3);
-  valid.points[1].x = 1.0f;
-  valid.points[2].y = 1.0f;
-  EXPECT_TRUE(nav2::validateMsg(valid));  // empty frame_id is allowed
-
-  auto invalid = valid;
-  invalid.header.stamp.nanosec = 1000000000u;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.points.pop_back();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = valid;
-  invalid.points[1].x = std::numeric_limits<float>::quiet_NaN();
   EXPECT_FALSE(nav2::validateMsg(invalid));
 }
 

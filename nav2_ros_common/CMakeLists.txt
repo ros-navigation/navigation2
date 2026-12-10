@@ -5,7 +5,6 @@ find_package(ament_cmake REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(bond REQUIRED)
 find_package(bondcpp REQUIRED)
-find_package(geographic_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(lifecycle_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
@@ -34,7 +33,6 @@ target_include_directories(${PROJECT_NAME}
 )
 
 target_link_libraries(${PROJECT_NAME} INTERFACE
-  geographic_msgs::geographic_msgs
   geometry_msgs::geometry_msgs
   nav2_msgs::nav2_msgs
   nav_msgs::nav_msgs
@@ -76,7 +74,6 @@ endif()
 
 ament_export_dependencies(
   bondcpp
-  geographic_msgs
   geometry_msgs
   nav2_msgs
   nav_msgs

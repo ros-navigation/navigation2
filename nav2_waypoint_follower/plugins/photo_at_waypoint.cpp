@@ -130,9 +130,7 @@ bool PhotoAtWaypoint::processAtWaypoint(
 void PhotoAtWaypoint::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr & msg)
 {
   if (!nav2::validateMsg(*msg)) {
-    static rclcpp::Clock steady_clock(RCL_STEADY_TIME);
-    RCLCPP_ERROR_THROTTLE(
-      logger_, steady_clock, 5000, "Received image message is malformed. Rejecting.");
+    RCLCPP_ERROR(logger_, "Received image message is malformed. Rejecting.");
     return;
   }
 

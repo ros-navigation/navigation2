@@ -224,17 +224,6 @@ void WaypointFollower::followWaypointsHandler(
     return;
   }
 
-  // GPS waypoints that failed conversion were skipped, so re-check the starting index
-  if (goal->goal_index >= poses.size()) {
-    result->error_code =
-      nav2_msgs::action::FollowWaypoints::Result::NO_VALID_WAYPOINTS;
-    result->error_msg =
-      "Starting goal index is outside the list of waypoints, probably due to conversion failure.";
-    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-    action_server->terminate_current(result);
-    return;
-  }
-
   nav2::Rate r(this, params_->loop_rate);
 
   // get the goal index, by default, the first in the list of waypoints given.
@@ -263,15 +252,6 @@ void WaypointFollower::followWaypointsHandler(
         result->error_msg =
           "Empty vector of Waypoints passed to waypoint following logic. "
           "Nothing to execute, returning with failure!";
-        RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
-        action_server->terminate_current(result);
-        return;
-      }
-      if (goal->goal_index >= poses.size()) {
-        result->error_code =
-          nav2_msgs::action::FollowWaypoints::Result::NO_VALID_WAYPOINTS;
-        result->error_msg =
-          "Starting goal index of the preempting goal is outside the list of waypoints.";
         RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
         action_server->terminate_current(result);
         return;

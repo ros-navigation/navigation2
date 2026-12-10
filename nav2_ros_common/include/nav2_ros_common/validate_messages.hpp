@@ -18,21 +18,17 @@
 
 #include <array>
 #include <cmath>
-#include <iostream>
 #include <limits>
 
-#include "geographic_msgs/msg/geo_pose.hpp"
 #include "nav_msgs/msg/goals.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
-#include "nav2_msgs/msg/circle_object.hpp"
 #include "nav2_msgs/msg/costmap.hpp"
 #include "nav2_msgs/msg/costmap_filter_info.hpp"
 #include "nav2_msgs/msg/costmap_meta_data.hpp"
 #include "nav2_msgs/msg/costmap_update.hpp"
 #include "nav2_msgs/msg/exclusion_zone_description.hpp"
-#include "nav2_msgs/msg/polygon_object.hpp"
 #include "nav2_msgs/msg/speed_limit.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/polygon.hpp"
@@ -41,7 +37,6 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
-#include "geometry_msgs/msg/twist_with_covariance.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "map_msgs/msg/occupancy_grid_update.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
@@ -50,7 +45,6 @@
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
-#include "sensor_msgs/msg/point_field.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
 
@@ -239,7 +233,7 @@ inline bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & ms
 
 inline bool validateMsg(const nav2_msgs::msg::CostmapFilterInfo & msg)
 {
-  // The header is not checked: the frame that matters is the one on the filter mask,
+  // the header is not checked: the frame that matters is the one on the filter mask,
   // and the info server publishes this message with an empty frame_id
   if (msg.filter_mask_topic.empty()) {return false;}
   if (!std::isfinite(msg.base) || !std::isfinite(msg.multiplier)) {return false;}
@@ -308,17 +302,10 @@ inline bool validateMsg(const geometry_msgs::msg::TwistStamped & msg)
   return true;
 }
 
-inline bool validateMsg(const geometry_msgs::msg::TwistWithCovariance & msg)
-{
-  if (!validateMsg(msg.twist)) {return false;}
-  if (!validateMsg(msg.covariance)) {return false;}
-  return true;
-}
-
 inline bool validateMsg(const nav_msgs::msg::Odometry & msg)
 {
-  // Consumers only read the stamp and the twist, so the frames, pose and covariances
-  // are not checked: velocity-only sources may leave them unset
+  // consumers only read the stamp and the twist, so the frames, pose and covariances
+  // are not checked
   if (!validateMsg(msg.header.stamp)) {return false;}
   if (!validateMsg(msg.twist.twist)) {return false;}
   return true;
@@ -347,24 +334,6 @@ inline bool validateMsg(const nav2_msgs::msg::ExclusionZoneDescription & msg)
     return false;
   }
 
-  return true;
-}
-
-inline bool validateMsg(const nav2_msgs::msg::CircleObject & msg)
-{
-  if (!validateMsg(msg.header.stamp)) {return false;}
-  if (!validateMsg(msg.center)) {return false;}
-  if (!validateMsg(msg.radius) || msg.radius < 0.0f) {return false;}
-  return true;
-}
-
-inline bool validateMsg(const nav2_msgs::msg::PolygonObject & msg)
-{
-  if (!validateMsg(msg.header.stamp)) {return false;}
-  if (msg.points.size() < 3) {return false;}
-  for (const auto & point : msg.points) {
-    if (!validateMsg(point)) {return false;}
-  }
   return true;
 }
 
