@@ -60,7 +60,7 @@ macro(nav2_package)
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --coverage")
   endif()
 
-  # Keep libraries mapped after dlclose(). 
+  # Keep libraries mapped after dlclose().
   # Allows nodes to clean up after entities that a plugin created, after plugin unload.
   include(CheckLinkerFlag)
   check_linker_flag(CXX "LINKER:-z,nodelete" NAV2_LINKER_HAS_NODELETE)
