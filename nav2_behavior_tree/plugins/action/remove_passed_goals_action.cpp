@@ -16,7 +16,7 @@
 #include <memory>
 #include <limits>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_util/geometry_utils.hpp"
 
@@ -36,7 +36,8 @@ void RemovePassedGoals::initialize()
 {
   getInput("radius", viapoint_achieved_radius_);
 
-  tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
   node_ = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
   transform_staleness_threshold_ = node_->declare_or_get_parameter(
     "transform_staleness_threshold", 0.0);
@@ -62,7 +63,7 @@ inline BT::NodeStatus RemovePassedGoals::tick()
   using namespace nav2_util::geometry_utils;  // NOLINT
 
   std::string current_pose_error;
-  const auto current_pose = tf_manager_->getLatestPose(
+  const auto current_pose = transform_manager_->getLatestPose(
     goal_poses.goals[0].header.frame_id, robot_base_frame_, transform_staleness_threshold_,
       &current_pose_error);
   if (!current_pose) {

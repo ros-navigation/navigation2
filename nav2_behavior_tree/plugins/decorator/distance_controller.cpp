@@ -18,7 +18,7 @@
 #include <memory>
 #include <cmath>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
@@ -37,7 +37,8 @@ DistanceController::DistanceController(
   first_time_(false)
 {
   node_ = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
-  tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
   transform_staleness_threshold_ = node_->declare_or_get_parameter(
     "transform_staleness_threshold", 0.0);
 
@@ -60,7 +61,7 @@ inline BT::NodeStatus DistanceController::tick()
     // Reset the starting position since we're starting a new iteration of
     // the distance controller (moving from IDLE to RUNNING)
     std::string tf_error_details;
-    const auto start_pose_result = tf_manager_->getLatestPose(
+    const auto start_pose_result = transform_manager_->getLatestPose(
       global_frame_, robot_base_frame_, transform_staleness_threshold_, &tf_error_details);
     if (!start_pose_result) {
       RCLCPP_DEBUG(node_->get_logger(), "Current robot pose is not available: %s",
@@ -76,7 +77,7 @@ inline BT::NodeStatus DistanceController::tick()
   // Determine distance travelled since we've started this iteration
 
   std::string current_pose_error;
-  const auto current_pose = tf_manager_->getLatestPose(
+  const auto current_pose = transform_manager_->getLatestPose(
     global_frame_, robot_base_frame_, transform_staleness_threshold_, &current_pose_error);
   if (!current_pose) {
     RCLCPP_DEBUG(node_->get_logger(), "Current robot pose is not available: %s",
@@ -103,7 +104,7 @@ inline BT::NodeStatus DistanceController::tick()
         return child_state;
       case BT::NodeStatus::SUCCESS: {
           std::string tf_error_details;
-          const auto start_pose_result = tf_manager_->getLatestPose(
+          const auto start_pose_result = transform_manager_->getLatestPose(
             global_frame_, robot_base_frame_, transform_staleness_threshold_,
             &tf_error_details);
           if (!start_pose_result) {

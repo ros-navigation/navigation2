@@ -127,7 +127,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(0.0, 0.0),
       is_preempted_false),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   // Should fail, action server set to succeed
   dummy_navigator_node->setReturn(false);
@@ -135,7 +135,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(10.0, 10.0),
       is_preempted_false),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   // First should fail, recursion should succeed
   dummy_navigator_node->setToggle();
@@ -150,7 +150,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(10.0, 10.0),
       is_preempted_true),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   navigator->deactivate();
   navigator.reset();

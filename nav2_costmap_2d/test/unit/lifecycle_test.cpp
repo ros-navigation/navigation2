@@ -50,7 +50,8 @@ TEST(LifecylceTest, CheckInitialTfTimeout) {
   geometry_msgs::msg::TransformStamped transform_global_to_robot{};
   transform_global_to_robot.header.frame_id = costmap->getGlobalFrameID();
   transform_global_to_robot.child_frame_id = costmap->getBaseFrameID();
-  costmap->getTfManager()->getRawBuffer()->setTransform(transform_global_to_robot, "test", true);
+  costmap->getTransformManager()->getRawBuffer()->setTransform(transform_global_to_robot, "test",
+    true);
   // Now the costmap should successful transition into the active state
   {
     const auto state_after_activate = costmap->activate();
@@ -102,8 +103,8 @@ TEST(LifecylceTest, ObstacleFiltersRetainBufferAfterManagerCleanup) {
     });
     auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>(options);
     EXPECT_EQ(costmap->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
-    std::weak_ptr<nav2::TransformManager> manager = costmap->getTfManager();
-    std::weak_ptr<tf2_ros::Buffer> buffer = costmap->getTfManager()->getRawBuffer();
+    std::weak_ptr<nav2::TransformManager> manager = costmap->getTransformManager();
+    std::weak_ptr<tf2_ros::Buffer> buffer = costmap->getTransformManager()->getRawBuffer();
     auto obstacle_layer = costmap->getLayeredCostmap()->getPlugins()->at(0);
 
     EXPECT_EQ(costmap->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
@@ -146,9 +147,9 @@ TEST(LifecylceTest, InternalListenerUsesProcessTfTopics) {
     bool received = false;
     while (std::chrono::steady_clock::now() < deadline) {
       broadcaster->sendTransform(transform);
-      const auto dynamic_result = costmap->getTfManager()->getLatestTransform(
+      const auto dynamic_result = costmap->getTransformManager()->getLatestTransform(
         "parent", "dynamic_child", 0.0);
-      const auto static_result = costmap->getTfManager()->getLatestTransform(
+      const auto static_result = costmap->getTransformManager()->getLatestTransform(
         "parent", "static_child", 0.0);
       if (dynamic_result && static_result) {
         EXPECT_DOUBLE_EQ(dynamic_result->transform.translation.x, 2.0);

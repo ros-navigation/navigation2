@@ -19,7 +19,7 @@
 #include <utility>
 #include <limits>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -175,7 +175,7 @@ ControllerServer::on_configure(const rclcpp_lifecycle::State & state)
         params_->controller_ids[i].c_str(), params_->controller_types[i].c_str());
       controller->configure(
         node, params_->controller_ids[i],
-        costmap_ros_->getTfManager(), costmap_ros_);
+        costmap_ros_->getTransformManager(), costmap_ros_);
       controllers_.insert({params_->controller_ids[i], controller});
     } catch (const pluginlib::PluginlibException & ex) {
       RCLCPP_FATAL(
@@ -254,7 +254,7 @@ ControllerServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   for (auto & ph : path_handlers_) {
     ph.second->initialize(
       node, get_logger(), ph.first, costmap_ros_,
-      costmap_ros_->getTfManager());
+      costmap_ros_->getTransformManager());
   }
 
   // create bond connection
@@ -724,7 +724,8 @@ void ControllerServer::transformedPlanAndGoal(
 {
   end_pose_.header.stamp = current_robot_pose.header.stamp;
   std::string tf_error_details;
-  const auto transformed_end_pose_result = costmap_ros_->getTfManager()->transformStampedPose(
+  const auto transformed_end_pose_result =
+    costmap_ros_->getTransformManager()->transformStampedPose(
     costmap_ros_->getGlobalFrameID(), end_pose_, transform_tolerance_,
       &tf_error_details);
   if (!transformed_end_pose_result) {
@@ -806,7 +807,7 @@ void ControllerServer::computeAndPublishVelocity(
     // Transform robot pose to path frame for path tracking calculations
 
     std::string tf_error_details;
-    const auto robot_pose_in_path_frame = costmap_ros_->getTfManager()->transformStampedPose(
+    const auto robot_pose_in_path_frame = costmap_ros_->getTransformManager()->transformStampedPose(
       current_path_.header.frame_id, current_robot_pose,
       transform_tolerance_, &tf_error_details);
     if (!robot_pose_in_path_frame) {
@@ -977,7 +978,7 @@ bool ControllerServer::isGoalReached(const geometry_msgs::msg::PoseStamped & cur
 geometry_msgs::msg::PoseStamped ControllerServer::getCurrentRobotPose()
 {
   std::string pose_result_error;
-  const auto pose_result = costmap_ros_->getTfManager()->getLatestPose(
+  const auto pose_result = costmap_ros_->getTransformManager()->getLatestPose(
     costmap_ros_->getGlobalFrameID(), costmap_ros_->getBaseFrameID(),
       params_->transform_staleness_threshold, &pose_result_error);
   if (!pose_result) {

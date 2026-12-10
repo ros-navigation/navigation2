@@ -91,8 +91,8 @@ TEST(DatabaseTests, findTests)
 
   db.findDockPlugin("");
   db.findDockPlugin("first_dock_t");
-  EXPECT_THROW(db.findDock("first_dock"), opennav_docking_core::DockNotValid);
-  EXPECT_THROW(db.findDock("bogus_dock"), opennav_docking_core::DockNotInDB);
+  EXPECT_THROW(db.findDock("first_dock"), nav2_core::DockNotValid);
+  EXPECT_THROW(db.findDock("bogus_dock"), nav2_core::DockNotInDB);
 
   db.populateTwo();
   db.findDockPlugin("");

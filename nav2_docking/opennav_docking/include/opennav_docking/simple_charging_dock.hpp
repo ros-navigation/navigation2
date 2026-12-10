@@ -25,11 +25,11 @@
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
 
 namespace opennav_docking
 {
@@ -47,11 +47,11 @@ public:
   /**
    * @param  parent pointer to user's node
    * @param  name The name of this planner
-   * @param  tf_manager A pointer to a transform manager
+   * @param  transform_manager A pointer to a transform manager
    */
   virtual void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string & name, nav2::TransformManager::SharedPtr tf_manager);
+    const std::string & name, nav2::TransformManager::SharedPtr transform_manager);
 
   /**
    * @brief Method to cleanup resources used on shutdown.
@@ -149,7 +149,7 @@ protected:
   double external_detection_translation_y_;
 
   // Filtering of detected poses
-  std::shared_ptr<PoseFilter> filter_;
+  std::shared_ptr<nav2_util::PoseFilter> filter_;
 
   // Threshold that battery current must exceed to be "charging" (in Amperes)
   double charging_threshold_;
@@ -163,7 +163,7 @@ protected:
   double staging_yaw_offset_;
 
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Detector control parameters
   std::string detector_service_name_;

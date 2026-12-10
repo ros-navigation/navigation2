@@ -24,7 +24,7 @@
 #include <iomanip>
 
 #include "wait_behavior_tester.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::chrono;  // NOLINT
@@ -41,7 +41,7 @@ WaitBehaviorTester::WaitBehaviorTester()
     rclcpp::NodeOptions().parameter_overrides(
       {rclcpp::Parameter("use_sim_time", true)}));
 
-  tf_manager_ = nav2::create_transform_manager(node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
   client_ptr_ = rclcpp_action::create_client<Wait>(
     node_->get_node_base_interface(),
