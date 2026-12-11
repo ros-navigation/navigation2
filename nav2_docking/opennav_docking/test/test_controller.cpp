@@ -63,7 +63,10 @@ public:
 
   void setCollisionTolerance(double tolerance)
   {
-    dock_collision_threshold_ = tolerance;
+    auto & controller = controllers_.at(selected_controller_name_);
+    auto params = controller->getCollisionParams();
+    params.dock_collision_threshold = tolerance;
+    controller->setCollisionParams(params);
   }
 
 private:

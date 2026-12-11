@@ -13,13 +13,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <memory>
 
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter.hpp"
 #include "opennav_docking/controller_manager.hpp"
-#include "opennav_docking/utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "nav2_util/string_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
@@ -55,9 +56,6 @@ ControllerManager::ControllerManager(
   footprint_topic = declare("footprint_topic",
     std::string("local_costmap/published_footprint"));
   transform_tolerance_ = declare("transform_tolerance", 0.1);
-  projection_time_ = declare("projection_time", 5.0);
-  simulation_time_step_ = declare("simulation_time_step", 0.1);
-  dock_collision_threshold_ = declare("dock_collision_threshold", 0.3);
   rotate_to_heading_angular_vel_ = declare("rotate_to_heading_angular_vel", 1.0);
   rotate_to_heading_max_angular_accel_ = declare("rotate_to_heading_max_angular_accel", 3.2);
 
@@ -134,6 +132,14 @@ bool ControllerManager::initialize(
         logger_, "Created docking controller plugin %s of type %s",
         name.c_str(), plugin_type.c_str());
       controller->configure(node, name);
+      opennav_docking_core::CollisionParams params;
+      params.projection_time = node->declare_or_get_parameter(
+        name + ".projection_time", params.projection_time);
+      params.simulation_time_step = node->declare_or_get_parameter(
+        name + ".simulation_time_step", params.simulation_time_step);
+      params.dock_collision_threshold = node->declare_or_get_parameter(
+        name + ".dock_collision_threshold", params.dock_collision_threshold);
+      controller->setCollisionParams(params);
       controller->reset();
       controllers_.insert({name, controller});
     } catch (const std::exception & ex) {
@@ -230,14 +236,18 @@ bool ControllerManager::isTrajectoryCollisionFree(
   next_pose.header.frame_id = base_frame_;
   trajectory->poses.push_back(next_pose);
 
+  const auto & controller = controllers_.at(selected_controller_name_);
+  const auto & params = controller->getCollisionParams();
+
   // Generate path
   double distance = std::numeric_limits<double>::max();
-  unsigned int max_iter = static_cast<unsigned int>(ceil(projection_time_ / simulation_time_step_));
+  unsigned int max_iter =
+    static_cast<unsigned int>(ceil(params.projection_time / params.simulation_time_step));
 
   do{
     // Apply velocities to calculate next pose
-    next_pose.pose = controllers_.at(selected_controller_name_)->predictNextPose(
-      simulation_time_step_, target_pose, next_pose.pose, backward);
+    next_pose.pose = controller->predictNextPose(
+      params.simulation_time_step, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization
     trajectory->poses.push_back(next_pose);
@@ -257,7 +267,7 @@ bool ControllerManager::isTrajectoryCollisionFree(
 
     // If this distance is greater than the dock_collision_threshold, check for collisions
     if (use_collision_detection_ &&
-      dock_collision_distance > dock_collision_threshold_ &&
+      dock_collision_distance > params.dock_collision_threshold &&
       !collision_checker_->isCollisionFree(local_pose.pose))
     {
       RCLCPP_WARN(
@@ -288,18 +298,18 @@ void ControllerManager::configureCollisionChecker(
 rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpdatesCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
+  static const std::vector<std::string> params_to_validate{
+    ".rotate_to_heading_angular_vel", ".rotate_to_heading_max_angular_accel",
+    ".projection_time", ".simulation_time_step", ".dock_collision_threshold"};
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
-    const std::string name = utils::stripControllerManagerPrefix(param_name);
-    if (name != "projection_time" &&
-      name != "simulation_time_step" &&
-      name != "dock_collision_threshold" &&
-      name != "rotate_to_heading_angular_vel" &&
-      name != "rotate_to_heading_max_angular_accel")
-    {
+    const bool is_validated = std::any_of(
+      params_to_validate.begin(), params_to_validate.end(),
+      [&](const std::string & suffix) {return param_name.ends_with(suffix);});
+    if (!is_validated) {
       continue;
     }
     if (param_type == ParameterType::PARAMETER_DOUBLE) {
@@ -320,24 +330,36 @@ ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter>
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
 
-  for (auto parameter : parameters) {
-    const auto & param_type = parameter.get_type();
-    const std::string param_name = utils::stripControllerManagerPrefix(parameter.get_name());
-    if (param_name.empty()) {
+  for (const auto & parameter : parameters) {
+    if (parameter.get_type() != ParameterType::PARAMETER_DOUBLE) {
       continue;
     }
-    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == "projection_time") {
-        projection_time_ = parameter.as_double();
-      } else if (param_name == "simulation_time_step") {
-        simulation_time_step_ = parameter.as_double();
-      } else if (param_name == "dock_collision_threshold") {
-        dock_collision_threshold_ = parameter.as_double();
-      } else if (param_name == "rotate_to_heading_angular_vel") {
-        rotate_to_heading_angular_vel_ = parameter.as_double();
-      } else if (param_name == "rotate_to_heading_max_angular_accel") {
-        rotate_to_heading_max_angular_accel_ = parameter.as_double();
+    const auto tokens = nav2_util::split(parameter.get_name(), '.');
+    if (tokens.size() != 2) {
+      continue;
+    }
+    const std::string & ns = tokens[0];
+    const std::string & name = tokens[1];
+    const double value = parameter.as_double();
+
+    if (ns == "controller_manager" || ns == "controller") {
+      if (name == "rotate_to_heading_angular_vel") {
+        rotate_to_heading_angular_vel_ = value;
+      } else if (name == "rotate_to_heading_max_angular_accel") {
+        rotate_to_heading_max_angular_accel_ = value;
       }
+    }
+    const auto it = controllers_.find(ns);
+    if (it != controllers_.end()) {
+      auto params = it->second->getCollisionParams();
+      if (name == "projection_time") {
+        params.projection_time = value;
+      } else if (name == "simulation_time_step") {
+        params.simulation_time_step = value;
+      } else if (name == "dock_collision_threshold") {
+        params.dock_collision_threshold = value;
+      }
+      it->second->setCollisionParams(params);
     }
   }
 }

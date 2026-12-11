@@ -27,6 +27,20 @@ namespace opennav_docking_core
 {
 
 /**
+ * @struct CollisionParams
+ * @brief Controller specific collision parameters
+ */
+struct CollisionParams
+{
+  // Time window to look ahead for collisions [s]
+  double projection_time{5.0};
+  // Time step for projection time window [s]
+  double simulation_time_step{0.1};
+  // Distance from the dock pose to ignore collisions [m]
+  double dock_collision_threshold{0.3};
+};
+
+/**
  * @class Controller
  * @brief Abstract interface for a docking controller for the docking server
  */
@@ -87,6 +101,21 @@ public:
   virtual geometry_msgs::msg::Pose predictNextPose(
     const double dt, const geometry_msgs::msg::Pose & target,
     const geometry_msgs::msg::Pose & current, bool backward) = 0;
+
+  /**
+   * @brief Get the collision parameters.
+   * @returns Collision parameters.
+   */
+  const CollisionParams & getCollisionParams() const {return collision_params_;}
+
+  /**
+   * @brief Set the collision parameters.
+   * @param params Collision parameters.
+   */
+  void setCollisionParams(const CollisionParams & params) {collision_params_ = params;}
+
+private:
+  CollisionParams collision_params_;
 };
 
 }  // namespace opennav_docking_core
