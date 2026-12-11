@@ -819,12 +819,16 @@ TEST_F(Tester, testPolygonGetPointsInside)
   points.push_back({0.0, 1.0});
   points.push_back({-1.0, 0.0});
   points.push_back({0.0, -1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 0);
+  ASSERT_EQ(
+    polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    0);
   ASSERT_EQ(triggering_points.size(), 0u);
 
   // Add one point inside
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 1);
+  ASSERT_EQ(
+    polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    1);
   ASSERT_EQ(triggering_points.size(), 1u);
   EXPECT_NEAR(triggering_points[0].x, -0.1, EPSILON);
   EXPECT_NEAR(triggering_points[0].y, 0.3, EPSILON);
@@ -852,11 +856,15 @@ TEST_F(Tester, testPolygonGetPointsInsideEdge)
   points.push_back({3.0, -1.0});
   points.push_back({3.0, 0.0});
   points.push_back({3.0, 1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 0);
+  ASSERT_EQ(
+    polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    0);
 
   // Add one point inside
   points.push_back({0.0, 0.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 1);
+  ASSERT_EQ(
+    polygon_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    1);
 }
 
 TEST_F(Tester, testCircleGetPointsInside)
@@ -867,12 +875,16 @@ TEST_F(Tester, testCircleGetPointsInside)
   std::vector<nav2_collision_monitor::TriggeringPoint> triggering_points;
   // Point out of radius
   points.push_back({1.0, 0.0});
-  ASSERT_EQ(circle_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 0);
+  ASSERT_EQ(
+    circle_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    0);
   ASSERT_EQ(triggering_points.size(), 0u);
 
   // Add one point inside
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(circle_->getPointsInside(points, OBSERVATION_SOURCE_NAME, triggering_points), 1);
+  ASSERT_EQ(
+    circle_->getPointsInside(points, OBSERVATION_SOURCE_NAME, {0.0, 0.0, 0.0}, triggering_points),
+    1);
   ASSERT_EQ(triggering_points.size(), 1u);
   EXPECT_NEAR(triggering_points[0].x, -0.1, EPSILON);
   EXPECT_NEAR(triggering_points[0].y, 0.3, EPSILON);

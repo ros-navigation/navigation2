@@ -165,23 +165,10 @@ public:
   virtual void updatePolygon(const Velocity & /*cmd_vel_in*/);
 
   /**
-   * @brief Gets number of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param source_name Name of the data source of the points
-   * @param out_triggering_points Output array of triggering points.
-   * @return Number of points inside polygon. If there are no points,
-   * returns zero value.
-   */
-  virtual int getPointsInside(
-    const std::vector<Point> & points,
-    const std::string & source_name,
-    std::vector<TriggeringPoint> & out_triggering_points) const;
-
-  /**
    * @brief Gets number of points inside the polygon as if it was moved to the given pose.
    * @param points Input array of points to be checked, in the initial frame
    * @param source_name Name of the data source of the points
-   * @param pose Pose of the polygon in the initial frame
+   * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
    * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon. If there are no points,
    * returns zero value.
@@ -231,21 +218,6 @@ private:
   bool isTriggeredInternal(int points_inside);
 
 protected:
-  /**
-   * @brief Gets number of points inside the polygon given by its vertices
-   * @param points Input array of points to be checked
-   * @param source_name Name of the data source of the points
-   * @param poly Polygon vertices, in the frame of the points
-   * @param out_triggering_points Output array of triggering points.
-   * @return Number of points inside polygon. If there are no points,
-   * returns zero value.
-   */
-  int getPointsInside(
-    const std::vector<Point> & points,
-    const std::string & source_name,
-    const std::vector<Point> & poly,
-    std::vector<TriggeringPoint> & out_triggering_points) const;
-
   /**
    * @brief Supporting routine obtaining ROS-parameters common for all shapes
    * @param polygon_pub_topic Output name of polygon or radius subscription topic.

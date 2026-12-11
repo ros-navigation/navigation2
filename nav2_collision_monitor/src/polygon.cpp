@@ -301,14 +301,6 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
 int Polygon::getPointsInside(
   const std::vector<Point> & points,
   const std::string & source_name,
-  std::vector<TriggeringPoint> & out_triggering_points) const
-{
-  return getPointsInside(points, source_name, poly_, out_triggering_points);
-}
-
-int Polygon::getPointsInside(
-  const std::vector<Point> & points,
-  const std::string & source_name,
   const Pose & pose,
   std::vector<TriggeringPoint> & out_triggering_points) const
 {
@@ -318,31 +310,20 @@ int Polygon::getPointsInside(
   const double sin_theta = std::sin(pose.theta);
   std::vector<Point> poly_at_pose;
   poly_at_pose.reserve(poly_.size());
-  for (const Point & vertex : poly_) {
-    poly_at_pose.push_back(
-      {vertex.x * cos_theta - vertex.y * sin_theta + pose.x,
-        vertex.x * sin_theta + vertex.y * cos_theta + pose.y});
-  }
-
-  return getPointsInside(points, source_name, poly_at_pose, out_triggering_points);
-}
-
-int Polygon::getPointsInside(
-  const std::vector<Point> & points,
-  const std::string & source_name,
-  const std::vector<Point> & poly,
-  std::vector<TriggeringPoint> & out_triggering_points) const
-{
-  // Bounding box of the polygon: most points are out of it and need no further check
+  // Bounding box of the moved polygon: most points are out of it and need no further check
   double min_x = std::numeric_limits<double>::max();
   double min_y = std::numeric_limits<double>::max();
   double max_x = std::numeric_limits<double>::lowest();
   double max_y = std::numeric_limits<double>::lowest();
-  for (const Point & vertex : poly) {
-    min_x = std::min(min_x, vertex.x);
-    min_y = std::min(min_y, vertex.y);
-    max_x = std::max(max_x, vertex.x);
-    max_y = std::max(max_y, vertex.y);
+  for (const Point & vertex : poly_) {
+    const Point moved{
+      vertex.x * cos_theta - vertex.y * sin_theta + pose.x,
+      vertex.x * sin_theta + vertex.y * cos_theta + pose.y};
+    poly_at_pose.push_back(moved);
+    min_x = std::min(min_x, moved.x);
+    min_y = std::min(min_y, moved.y);
+    max_x = std::max(max_x, moved.x);
+    max_y = std::max(max_y, moved.y);
   }
 
   int num = 0;
@@ -352,7 +333,7 @@ int Polygon::getPointsInside(
       (point.x >= min_x) & (point.x <= max_x) & (point.y >= min_y) & (point.y <= max_y);
     if (
       in_bounding_box &&
-      nav2_util::geometry_utils::isPointInsidePolygon(point.x, point.y, poly))
+      nav2_util::geometry_utils::isPointInsidePolygon(point.x, point.y, poly_at_pose))
     {
       out_triggering_points.push_back({point, source_name});
       num++;
@@ -368,11 +349,12 @@ int Polygon::getPointsInside(
   int num = 0;
   std::vector<std::string> polygon_sources_names = getSourcesNames();
 
-  // Sum the number of points from all sources associated with current polygon
+  // Sum the number of points from all sources associated with current polygon,
+  // which stays at its initial pose
   for (const auto & source_name : polygon_sources_names) {
     const auto & iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
-      num += getPointsInside(iter->second, source_name, out_triggering_points);
+      num += getPointsInside(iter->second, source_name, {0.0, 0.0, 0.0}, out_triggering_points);
     }
   }
 
