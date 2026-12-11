@@ -44,6 +44,7 @@
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
+#include "sensor_msgs/msg/point_field.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
 
@@ -519,6 +520,32 @@ inline bool validateMsg(const sensor_msgs::msg::PointCloud2 & msg)
 
   if (msg.point_step == 0) {return false;}
   if (msg.data.size() != static_cast<uint64_t>(msg.row_step) * msg.height) {return false;}
+
+  // every field must fit inside a point
+  for (const auto & field : msg.fields) {
+    uint64_t size = 0;
+    switch (field.datatype) {
+      case sensor_msgs::msg::PointField::INT8:
+      case sensor_msgs::msg::PointField::UINT8:
+        size = 1;
+        break;
+      case sensor_msgs::msg::PointField::INT16:
+      case sensor_msgs::msg::PointField::UINT16:
+        size = 2;
+        break;
+      case sensor_msgs::msg::PointField::INT32:
+      case sensor_msgs::msg::PointField::UINT32:
+      case sensor_msgs::msg::PointField::FLOAT32:
+        size = 4;
+        break;
+      case sensor_msgs::msg::PointField::FLOAT64:
+        size = 8;
+        break;
+      default:
+        return false;
+    }
+    if (field.offset + size * field.count > msg.point_step) {return false;}
+  }
 
   return true;
 }

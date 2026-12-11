@@ -1163,6 +1163,26 @@ TEST(ValidateMessagesTest, PointCloud2Check)
   invalid = valid;
   invalid.row_step = 40;  // data is 72, but row_step * height is 80
   EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].offset = 1000;  // starts past the end of the point
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].offset = 9;  // starts inside the point but ends past it
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].count = 2;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].datatype = sensor_msgs::msg::PointField::FLOAT64;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].datatype = 0;  // unknown datatype
+  EXPECT_FALSE(nav2::validateMsg(invalid));
 }
 
 // Add more test cases for other validateMsg functions if needed
