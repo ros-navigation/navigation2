@@ -29,9 +29,9 @@ namespace nav2_behavior_tree
  * @brief A BT::ActionNodeBase that outputs a route's edges one group at a time
  * @note It will reset its stored route when halted.
  *
- * Consecutive edges whose heading changes by at most max_merge_angle are output together,
- * so the robot can drive through their shared nodes without stopping. If the robot is not
- * on the route's first node, the first output goes from the robot to that node.
+ * Consecutive edges whose heading changes by at most max_merge_angle are output together
+ * in one group. If the robot is not on the route's first node, the first output starts with
+ * a segment from the robot to that node.
  *
  * Returns FAILURE with route_complete set once all edges have been output.
  *
@@ -94,13 +94,13 @@ private:
   BT::NodeStatus tick() override;
 
   /**
-   * @brief Stores the route, restarting from its first edge if it is new
+   * @brief If the route has a new stamp, stores it and restarts from its first edge
    */
   void updateRoute(const nav2_msgs::msg::Route & route);
 
   /**
-   * @brief Appends the following edges that are within max_merge_angle of the heading of
-   * the last edge of next_edges
+   * @brief Appends the following edges one at a time while each turns by at most
+   * max_merge_angle from the edge before it
    * @param next_edges Route to extend, with at least one edge
    * @param max_merge_angle Largest heading change between consecutive edges (rad)
    */

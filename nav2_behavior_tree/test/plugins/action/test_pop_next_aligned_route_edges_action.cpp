@@ -348,22 +348,38 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merges_aligned_edges)
   EXPECT_TRUE(routeComplete());
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_never_merged)
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_merged_when_aligned)
 {
   useMergeAngle(0.1);
   setRobotPose(-1.0, 0.0);
-  // The approach is aligned with the first two edges, but is off the route
+  // The approach is aligned with the first two edges
   blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}}, 1));
 
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  expectNodes({{-1.0, 0.0}, {0.0, 0.0}});
+  expectNodes({{-1.0, 0.0}, {0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}});
+  EXPECT_NEAR(heading(), 0.0, 1e-9);
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{2.0, 0.0}, {2.0, 1.0}});
+
+  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
+  EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_not_merged_when_not_aligned)
+{
+  useMergeAngle(0.1);
+  setRobotPose(0.0, -1.0);
+  // The approach goes up to the first node, the first edges go right
+  blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, 1));
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{0.0, -1.0}, {0.0, 0.0}});
+  EXPECT_NEAR(heading(), M_PI_2, 1e-9);
 
   // Route edges still merge
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}});
-
-  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  expectNodes({{2.0, 0.0}, {2.0, 1.0}});
 
   EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
   EXPECT_TRUE(routeComplete());

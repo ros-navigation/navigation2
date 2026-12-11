@@ -124,7 +124,8 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   nav2_msgs::msg::Route next_edges;
   next_edges.header = route_.header;
 
-  // Drive to the route's first node if the robot is not on it
+  // If the robot is not on its first node, start the output with a segment from the robot
+  // to that node
   if (!approach_checked_) {
     geometry_msgs::msg::PoseStamped current_pose;
     if (!getInput("current_pose", current_pose)) {
@@ -144,7 +145,6 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
     const auto & first_node = route_.nodes.front();
     const double dist = nav2_util::geometry_utils::euclidean_distance(robot, first_node.position);
     if (dist > node_tolerance) {
-      // The approach is off the route, so it is never merged with route edges
       nav2_msgs::msg::RouteEdge approach;
       approach.start = robot;
       approach.end = first_node.position;
@@ -162,9 +162,9 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
     next_edges.nodes.push_back(route_.nodes[next_edge_idx_]);
     appendEdge(next_edges, next_edge_idx_);
     ++next_edge_idx_;
-
-    appendAlignedEdges(next_edges, max_merge_angle);
   }
+
+  appendAlignedEdges(next_edges, max_merge_angle);
 
   const auto & first_edge = next_edges.edges.front();
   setOutput("next_edges", next_edges);
