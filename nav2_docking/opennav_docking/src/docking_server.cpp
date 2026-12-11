@@ -264,27 +264,12 @@ void DockingServer::dockRobot()
 
     // Docking control loop: while not docked, run controller
     while (rclcpp::ok()) {
-      // Stop if cancelled/preempted
-      if (checkAndWarnIfCancelled<DockRobot>(docking_action_server_, "dock_robot") ||
-        checkAndWarnIfPreempted<DockRobot>(docking_action_server_, "dock_robot"))
-      {
-        publishZeroVelocity();
-        dock->plugin->stopDetectionProcess();
-        stashDockData(goal->use_dock_id, dock, false);
-        docking_action_server_->terminate_all(result);
-        return;
-      }
-
       try {
         // Perform a 180º to face away from the dock if needed
-        if (dock->plugin->shouldRotateToDock() &&
-          !rotateToDock(dock_pose, docking_action_server_, "dock_robot"))
+        if ((!dock->plugin->shouldRotateToDock() ||
+          rotateToDock(dock_pose, docking_action_server_, "dock_robot")) &&
+          approachDock(dock, dock_pose, dock_backward))
         {
-          // Cancelled or preempted; the check at the top of the loop ends the action.
-          continue;
-        }
-        // Approach the dock using control law
-        if (approachDock(dock, dock_pose, dock_backward)) {
           // We are docked, wait for charging to begin
           RCLCPP_INFO(
             get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
@@ -787,8 +772,10 @@ void DockingServer::undockRobot()
         if (dock->shouldRotateToDock() &&
           !rotateToDock(staging_pose, undocking_action_server_, "undock_robot"))
         {
-          // Cancelled or preempted; the check at the top of the loop ends the action.
-          continue;
+          // Cancelled or preempted during the rotation ends the action.
+          publishZeroVelocity();
+          undocking_action_server_->terminate_all(result);
+          return;
         }
 
         // Have reached staging_pose

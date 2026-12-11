@@ -741,7 +741,8 @@ TEST(DockingServerTests, CanCancelDuringRotateToDock)
   identity_transform.header.frame_id = "odom";
   identity_transform.child_frame_id = "odom";
   identity_transform.transform.rotation.w = 1.0;
-  node->getTfManager()->getRawBuffer()->setTransform(identity_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(identity_transform, "test_authority",
+      true);
 
   node->on_activate(rclcpp_lifecycle::State());
 
