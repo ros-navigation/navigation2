@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <cmath>
 #include <string>
 
+#include "angles/angles.h"
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
@@ -41,9 +41,7 @@ BT::NodeStatus ComputeRelativeHeading::tick()
   }
 
   const double robot_yaw = tf2::getYaw(current_pose.pose.orientation);
-  const double diff = target_heading - robot_yaw;
-  // Wrap to [-pi, pi]
-  setOutput("spin_dist", std::atan2(std::sin(diff), std::cos(diff)));
+  setOutput("spin_dist", angles::shortest_angular_distance(robot_yaw, target_heading));
   return BT::NodeStatus::SUCCESS;
 }
 

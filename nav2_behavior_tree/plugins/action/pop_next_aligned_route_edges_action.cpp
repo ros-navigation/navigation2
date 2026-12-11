@@ -15,6 +15,8 @@
 #include <cmath>
 #include <string>
 
+#include "angles/angles.h"
+#include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "nav2_behavior_tree/plugins/action/pop_next_aligned_route_edges_action.hpp"
@@ -26,11 +28,6 @@ namespace
 {
 // Edges shorter than this have no heading and are skipped
 constexpr double kMinSegmentLength = 1e-3;
-
-double segmentLength(const geometry_msgs::msg::Point & a, const geometry_msgs::msg::Point & b)
-{
-  return std::hypot(b.x - a.x, b.y - a.y);
-}
 
 double segmentHeading(const geometry_msgs::msg::Point & a, const geometry_msgs::msg::Point & b)
 {
@@ -77,7 +74,7 @@ void PopNextAlignedRouteEdges::skipZeroLengthEdges()
 {
   while (next_edge_idx_ < route_.edges.size()) {
     const auto & edge = route_.edges[next_edge_idx_];
-    if (segmentLength(edge.start, edge.end) > kMinSegmentLength) {
+    if (nav2_util::geometry_utils::euclidean_distance(edge.start, edge.end) > kMinSegmentLength) {
       return;
     }
     ++next_edge_idx_;
@@ -115,13 +112,13 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
 
     const auto & edge = route_.edges[next_edge_idx_];
     const auto & last = next_edges.edges.back();
-    if (segmentLength(last.end, edge.start) > kMinSegmentLength) {
+    if (nav2_util::geometry_utils::euclidean_distance(last.end, edge.start) > kMinSegmentLength) {
       return;
     }
 
-    const double turn = segmentHeading(edge.start, edge.end) -
-      segmentHeading(last.start, last.end);
-    if (std::fabs(std::atan2(std::sin(turn), std::cos(turn))) > max_merge_angle) {
+    const double turn = angles::shortest_angular_distance(
+      segmentHeading(last.start, last.end), segmentHeading(edge.start, edge.end));
+    if (std::fabs(turn) > max_merge_angle) {
       return;
     }
 
@@ -174,7 +171,7 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
 
     const auto & robot = current_pose.pose.position;
     const auto & first_node = route_.nodes.front();
-    const double dist = segmentLength(robot, first_node.position);
+    const double dist = nav2_util::geometry_utils::euclidean_distance(robot, first_node.position);
     if (dist > node_tolerance && dist > kMinSegmentLength) {
       // The approach is off the route, so it is never merged with route edges
       nav2_msgs::msg::RouteEdge approach;

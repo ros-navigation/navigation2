@@ -4,6 +4,7 @@ project(nav2_behavior_tree CXX)
 find_package(ament_cmake REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(angles REQUIRED)
 find_package(behaviortree_cpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
@@ -295,6 +296,7 @@ foreach(bt_plugin ${plugin_libs})
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
   target_link_libraries(${bt_plugin} PUBLIC
+    angles::angles
     behaviortree_cpp::behaviortree_cpp
     geometry_msgs::geometry_msgs
     nav_msgs::nav_msgs
@@ -356,6 +358,7 @@ endif()
 
 ament_export_dependencies(
   action_msgs
+  angles
   behaviortree_cpp
   geometry_msgs
   nav2_msgs
