@@ -12,95 +12,119 @@
       │   └── FollowPath
       └── LastMile
 
-  The corridor layer reads the route path published on /plan.
+  The corridor layer reads the route path published on /route_plan.
+  Clear the corridor layer in both costmaps after navigation succeeds or goal aborted,
 -->
 <root BTCPP_format="4" main_tree_to_execute="NavigateWithRouteTrackingWRecovery">
   <BehaviorTree ID="NavigateWithRouteTrackingWRecovery">
 
-    <!-- If navigation fails, try recovery and retry up to six times. -->
-    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
-      <Sequence name="NavigateWithRouteTracking">
+    <Fallback name="NavigateAndClearCostmaps">
+      <Sequence name="NavigateAndClearOnSuccess">
+        <!-- If navigation fails, try recovery and retry up to six times. -->
+        <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+          <Sequence name="NavigateWithRouteTracking">
 
-        <!-- Choose the controller and planner. Use the defaults if none are selected. -->
-        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
-        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+            <!-- Choose the controller and planner. Use the defaults if none are selected. -->
+            <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+            <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
 
-        <!-- Find a route to the goal and get its starting pose. -->
-        <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
-        <GetPoseFromPath path="{route_path}" index="0" pose="{route_start_pose}"/>
+            <!-- Find a route to the goal and get its starting pose. -->
+            <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
+            <GetPoseFromPath path="{route_path}" index="0" pose="{route_start_pose}"/>
 
-        <!--
-          If the robot is within 0.1 m of the route start, continue.
-          Otherwise, plan and follow a path to the route start.
-        -->
-        <Fallback name="FirstMile">
-          <Sequence>
-            <GetCurrentPose current_pose="{current_pose}"/>
-            <ArePosesNear ref_pose="{current_pose}" target_pose="{route_start_pose}" tolerance="0.1"/>
+            <!--
+              If the robot is within 0.1 m of the route start, continue.
+              Otherwise, plan and follow a path to the route start.
+            -->
+            <Fallback name="FirstMile">
+              <Sequence>
+                <GetCurrentPose current_pose="{current_pose}"/>
+                <ArePosesNear ref_pose="{current_pose}" target_pose="{route_start_pose}" tolerance="0.1"/>
+              </Sequence>
+              <Sequence>
+                <ComputePathToPose goal="{route_start_pose}" path="{connection_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
+                <FollowPath path="{connection_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
+              </Sequence>
+            </Fallback>
+
+            <!-- Compute a new route if a new goal is found or the path is no longer valid, with contextual recoveries.-->
+            <PipelineSequence name="FollowRouteWithReplanning">
+              <RecoveryNode number_of_retries="1" name="ComputeRoute">
+                <RateController hz="0.5" name="ComputeRouteRateController">
+                  <Fallback>
+                    <ReactiveSequence>
+                      <Inverter>
+                        <GlobalUpdatedGoal/>
+                      </Inverter>
+                      <!-- Recompute route if route path is blocked (if not also using Route Tracking, who's collision monitor would do this for you) -->
+                      <ValidatePath path="{route_path}"/>
+                    </ReactiveSequence>
+                    <!-- We only need the route path, do not convert them to goals -->
+                    <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
+                  </Fallback>
+                </RateController>
+                <Sequence>
+                  <Fallback>
+                    <WouldARouteRecoveryHelp error_code="{compute_route_error_code}"/>
+                  </Fallback>
+                  <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+                </Sequence>
+              </RecoveryNode>
+
+              <!-- Follow the route. -->
+              <FollowPath path="{route_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
+            </PipelineSequence>
+
+            <!--
+              If the robot is within 0.1 m of the goal, finish.
+              Otherwise, plan and follow a path to the goal.
+            -->
+            <Fallback name="LastMile">
+              <Sequence>
+                <GetCurrentPose current_pose="{current_pose}"/>
+                <ArePosesNear ref_pose="{current_pose}" target_pose="{goal}" tolerance="0.1"/>
+              </Sequence>
+              <Sequence>
+                <ComputePathToPose goal="{goal}" path="{connection_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
+                <FollowPath path="{connection_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
+              </Sequence>
+            </Fallback>
           </Sequence>
-          <Sequence>
-            <ComputePathToPose goal="{route_start_pose}" path="{connection_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
-            <FollowPath path="{connection_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
-          </Sequence>
-        </Fallback>
 
-        <!-- Compute a new route if a new goal is found or the path is no longer valid, with contextual recoveries.-->
-        <PipelineSequence name="FollowRouteWithReplanning">
-          <RecoveryNode number_of_retries="1" name="ComputeRoute">
-            <RateController hz="0.5" name="ComputeRouteRateController">
-              <Fallback>
-                <ReactiveSequence>
-                  <Inverter>
-                    <GlobalUpdatedGoal/>
-                  </Inverter>
-                  <!-- Recompute route if route path is blocked (if not also using Route Tracking, who's collision monitor would do this for you) -->
-                  <ValidatePath path="{route_path}"/>
-                </ReactiveSequence>
-                <!-- We only need the route path, do not convert them to goals -->
-                <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
-              </Fallback>
-            </RateController>
+          <!--
+            If the goal changes, stop recovery and retry navigation.
+            Otherwise, clear both costmaps and wait one second before retrying.
+            Keep checking for a new goal during recovery.
+          -->
+          <ReactiveFallback name="RecoveryFallback">
+            <GoalUpdated/>
             <Sequence>
-              <Fallback>
-                <WouldARouteRecoveryHelp error_code="{compute_route_error_code}"/>
-              </Fallback>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <Wait wait_duration="1.0" error_code_id="{wait_error_code}" error_msg="{wait_error_msg}"/>
             </Sequence>
-          </RecoveryNode>
-
-          <!-- Follow the route. -->
-          <FollowPath path="{route_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
-        </PipelineSequence>
-
-        <!--
-          If the robot is within 0.1 m of the goal, finish.
-          Otherwise, plan and follow a path to the goal.
-        -->
-        <Fallback name="LastMile">
-          <Sequence>
-            <GetCurrentPose current_pose="{current_pose}"/>
-            <ArePosesNear ref_pose="{current_pose}" target_pose="{goal}" tolerance="0.1"/>
-          </Sequence>
-          <Sequence>
-            <ComputePathToPose goal="{goal}" path="{connection_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}" error_msg="{compute_path_error_msg}"/>
-            <FollowPath path="{connection_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
-          </Sequence>
-        </Fallback>
+          </ReactiveFallback>
+        </RecoveryNode>
+        <!-- If goal succeed, clear route corridor layers -->
+        <SubTree ID="ClearCostmapsAfterNavigation" _autoremap="true"/>
       </Sequence>
+      <!-- If goal fails, also clear route corridor layers, but preserve the failed navigation result. -->
+      <ForceFailure>
+        <SubTree ID="ClearCostmapsAfterNavigation" _autoremap="true"/>
+      </ForceFailure>
+    </Fallback>
+  </BehaviorTree>
 
-      <!--
-        If the goal changes, stop recovery and retry navigation.
-        Otherwise, clear both costmaps and wait one second before retrying.
-        Keep checking for a new goal during recovery.
-      -->
-      <ReactiveFallback name="RecoveryFallback">
-        <GoalUpdated/>
-        <Sequence>
-          <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
-          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
-          <Wait wait_duration="1.0" error_code_id="{wait_error_code}" error_msg="{wait_error_msg}"/>
-        </Sequence>
-      </ReactiveFallback>
-    </RecoveryNode>
+  <!-- Clear both costmaps-->
+  <BehaviorTree ID="ClearCostmapsAfterNavigation">
+    <Sequence name="ClearCostmapsAfterNavigation">
+      <!-- Force success even if the layer is not loaded -->
+      <ForceSuccess>
+        <ClearEntireCostmap name="ClearGlobalCorridor" service_name="global_costmap/clear_entirely_global_costmap"/>
+      </ForceSuccess>
+      <ForceSuccess>
+        <ClearEntireCostmap name="ClearLocalCorridor" service_name="local_costmap/clear_entirely_local_costmap"/>
+      </ForceSuccess>
+    </Sequence>
   </BehaviorTree>
 </root>
