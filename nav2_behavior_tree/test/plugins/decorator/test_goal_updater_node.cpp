@@ -196,7 +196,6 @@ TEST_F(GoalUpdaterTestFixture, test_get_latest_goal_update)
   goal.header.stamp = node_->now();
   goal.header.frame_id = "map";
   goal.pose.position.x = 1.0;
-  goal.pose.orientation.w = 1.0;
   goals.goals.push_back(goal);
   config_->blackboard->set("goal", goal);
   config_->blackboard->set("goals", goals);
@@ -207,7 +206,6 @@ TEST_F(GoalUpdaterTestFixture, test_get_latest_goal_update)
   goal_to_update_1.header.stamp = node_->now();
   goal_to_update_1.header.frame_id = "map";
   goal_to_update_1.pose.position.x = 2.0;
-  goal_to_update_1.pose.orientation.w = 1.0;
   goals_to_update_1.header.stamp = goal_to_update_1.header.stamp;
   goals_to_update_1.header.frame_id = "map";
   goals_to_update_1.goals.push_back(goal_to_update_1);
@@ -217,7 +215,6 @@ TEST_F(GoalUpdaterTestFixture, test_get_latest_goal_update)
   goal_to_update_2.header.stamp = node_->now();
   goal_to_update_2.header.frame_id = "map";
   goal_to_update_2.pose.position.x = 3.0;
-  goal_to_update_2.pose.orientation.w = 1.0;
   goals_to_update_2.header.stamp = goal_to_update_2.header.stamp;
   goals_to_update_2.header.frame_id = "map";
   goals_to_update_2.goals.push_back(goal_to_update_2);

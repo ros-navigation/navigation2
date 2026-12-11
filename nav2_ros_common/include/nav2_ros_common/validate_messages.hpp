@@ -28,7 +28,6 @@
 #include "nav2_msgs/msg/costmap_filter_info.hpp"
 #include "nav2_msgs/msg/costmap_meta_data.hpp"
 #include "nav2_msgs/msg/costmap_update.hpp"
-#include "nav2_msgs/msg/exclusion_zone_description.hpp"
 #include "nav2_msgs/msg/speed_limit.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/polygon.hpp"
@@ -189,13 +188,7 @@ inline bool validateMsg(const nav_msgs::msg::Path & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   for (const auto & pose : msg.poses) {
-    if (!validateMsg(pose.pose.position)) {return false;}
-
-    // some planners do not set an orientation only reject components that are NaN or inf
-    const auto & q = pose.pose.orientation;
-    if (!validateMsg(q.x) || !validateMsg(q.y) || !validateMsg(q.z) || !validateMsg(q.w)) {
-      return false;
-    }
+    if (!validateMsg(pose.pose)) {return false;}
   }
   return true;
 }
@@ -306,33 +299,6 @@ inline bool validateMsg(const nav_msgs::msg::Odometry & msg)
   // are not checked
   if (!validateMsg(msg.header.stamp)) {return false;}
   if (!validateMsg(msg.twist.twist)) {return false;}
-  return true;
-}
-
-inline bool validateMsg(const nav2_msgs::msg::ExclusionZoneDescription & msg)
-{
-  if (msg.zone_name.empty()) {return false;}
-
-  // only the fields that belong to the zone type are checked
-  if (msg.type == "circle") {
-    if (!validateMsg(msg.radius) || msg.radius <= 0.0) {return false;}
-  } else if (msg.type == "polygon") {
-    if (msg.points.size() < 3) {return false;}
-    for (const auto & point : msg.points) {
-      if (!validateMsg(point)) {return false;}
-    }
-  } else {
-    return false;
-  }
-
-  // inf means no limit
-  if (std::isnan(msg.min_height) || std::isnan(msg.max_height)) {return false;}
-  if (msg.min_height > msg.max_height) {return false;}
-
-  if (!validateMsg(msg.transform_staleness_threshold) || msg.transform_staleness_threshold < 0.0) {
-    return false;
-  }
-
   return true;
 }
 
@@ -482,9 +448,11 @@ inline bool validateMsg(const sensor_msgs::msg::BatteryState & msg)
     return false;
   }
 
-  // when known, voltage and percentage cannot be negative
+  // when known, voltage cannot be negative and percentage is in [0, 1]
   if (!std::isnan(msg.voltage) && msg.voltage < 0.0f) {return false;}
-  if (!std::isnan(msg.percentage) && msg.percentage < 0.0f) {return false;}
+  if (!std::isnan(msg.percentage) && (msg.percentage < 0.0f || msg.percentage > 1.0f)) {
+    return false;
+  }
 
   return true;
 }

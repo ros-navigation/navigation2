@@ -340,7 +340,6 @@ TEST(ValidateMessagesTest, PoseStampedCheck)
 {
   geometry_msgs::msg::PoseStamped valid;
   valid.header.frame_id = "map";
-  valid.pose.orientation.w = 1.0;
   EXPECT_TRUE(nav2::validateMsg(valid));
 
   auto invalid = valid;
@@ -353,64 +352,6 @@ TEST(ValidateMessagesTest, PoseStampedCheck)
 
   invalid = valid;
   invalid.pose.orientation.w = 0.0;  // not a unit quaternion
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-}
-
-TEST(ValidateMessagesTest, ExclusionZoneDescriptionCheck)
-{
-  nav2_msgs::msg::ExclusionZoneDescription circle;
-  circle.zone_name = "zone";
-  circle.type = "circle";
-  circle.radius = 1.0;
-  EXPECT_TRUE(nav2::validateMsg(circle));  // no points needed for a circle
-
-  nav2_msgs::msg::ExclusionZoneDescription polygon;
-  polygon.zone_name = "zone";
-  polygon.type = "polygon";
-  polygon.points.resize(3);
-  polygon.points[1].x = 1.0f;
-  polygon.points[2].y = 1.0f;
-  EXPECT_TRUE(nav2::validateMsg(polygon));  // radius is ignored for a polygon
-
-  auto invalid = circle;
-  invalid.zone_name = "";
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.type = "square";
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.radius = 0.0;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.radius = std::numeric_limits<double>::quiet_NaN();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = polygon;
-  invalid.points.pop_back();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = polygon;
-  invalid.points[1].x = std::numeric_limits<float>::quiet_NaN();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.min_height = std::numeric_limits<double>::quiet_NaN();
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.min_height = 1.0;
-  invalid.max_height = 0.0;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.transform_staleness_threshold = -1.0;
-  EXPECT_FALSE(nav2::validateMsg(invalid));
-
-  invalid = circle;
-  invalid.transform_staleness_threshold = std::numeric_limits<double>::infinity();
   EXPECT_FALSE(nav2::validateMsg(invalid));
 }
 
@@ -512,7 +453,6 @@ TEST(ValidateMessagesTest, OdometryCheck)
   nav_msgs::msg::Odometry valid;
   valid.header.frame_id = "odom";
   valid.child_frame_id = "base_link";
-  valid.pose.pose.orientation.w = 1.0;
   valid.twist.twist.linear.x = 0.5;
   EXPECT_TRUE(nav2::validateMsg(valid));
 
@@ -657,10 +597,9 @@ TEST(ValidateMessagesTest, BatteryStateCheck)
   unknown.percentage = std::numeric_limits<float>::quiet_NaN();
   EXPECT_TRUE(nav2::validateMsg(unknown));
 
-  // some drivers publish percentage as 0 to 100
-  auto percent = valid;
-  percent.percentage = 80.0f;
-  EXPECT_TRUE(nav2::validateMsg(percent));
+  auto full = valid;
+  full.percentage = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(full));
 
   auto empty_frame = valid;
   empty_frame.header.frame_id = "";  // frame_id is not required
@@ -684,6 +623,10 @@ TEST(ValidateMessagesTest, BatteryStateCheck)
 
   invalid = valid;
   invalid.percentage = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.percentage = 80.0f;
   EXPECT_FALSE(nav2::validateMsg(invalid));
 }
 
@@ -761,7 +704,11 @@ TEST(ValidateMessagesTest, PathCheck)
   valid.header.frame_id = "map";
   valid.poses.resize(2);
   valid.poses[1].pose.position.x = 1.0;
-  EXPECT_TRUE(nav2::validateMsg(valid));  // all-zero orientation is allowed
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto zero_orientation = valid;
+  zero_orientation.poses[0].pose.orientation.w = 0.0;
+  EXPECT_FALSE(nav2::validateMsg(zero_orientation));
 
   auto empty = valid;
   empty.poses.clear();
@@ -784,7 +731,6 @@ TEST(ValidateMessagesTest, GoalsCheck)
 {
   geometry_msgs::msg::PoseStamped pose;
   pose.header.frame_id = "map";
-  pose.pose.orientation.w = 1.0;
 
   nav_msgs::msg::Goals valid;
   valid.header.frame_id = "map";
