@@ -18,7 +18,7 @@
 #include <cmath>
 #include <limits>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/transform_datatypes.hpp"
@@ -35,11 +35,11 @@ namespace nav2_collision_monitor
 ExclusionZone::ExclusionZone(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & zone_name,
-  const nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   const std::string & global_frame_id,
   const bool base_shift_correction)
-: node_(node), zone_name_(zone_name), tf_manager_(tf_manager),
+: node_(node), zone_name_(zone_name), transform_manager_(transform_manager),
   base_frame_id_(base_frame_id), global_frame_id_(global_frame_id),
   base_shift_correction_(base_shift_correction),
   min_height_(-std::numeric_limits<double>::max()),
@@ -285,7 +285,7 @@ bool ExclusionZone::getZoneToBaseTransform(
   tf_zone_to_global.setIdentity();
   if (frame_id_ != global_frame_id_) {
     std::string tf_error_details;
-    const auto zone_to_global_msg = tf_manager_->getLatestTransform(
+    const auto zone_to_global_msg = transform_manager_->getLatestTransform(
       global_frame_id_, frame_id_, transform_staleness_threshold_, &tf_error_details);
     if (!zone_to_global_msg) {
       RCLCPP_ERROR(logger_, "Failed to transform exclusion zone into global frame: %s",
@@ -301,10 +301,10 @@ bool ExclusionZone::getZoneToBaseTransform(
   tf2::Transform tf_global_to_base;
   std::string tf_error;
   const auto global_to_base = base_shift_correction_ ?
-    tf_manager_->getStampedTransform(
+    transform_manager_->getStampedTransform(
       base_frame_id_, curr_time, global_frame_id_, curr_time,
       global_frame_id_, non_blocking, &tf_error) :
-    tf_manager_->getLatestTransform(
+    transform_manager_->getLatestTransform(
       base_frame_id_, global_frame_id_, base_transform_staleness_threshold_, &tf_error);
   if (!global_to_base) {
     RCLCPP_WARN_THROTTLE(

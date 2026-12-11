@@ -17,7 +17,7 @@
 #include <memory>
 #include <set>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
 #include "utils/test_behavior_tree_fixture.hpp"
@@ -58,13 +58,13 @@ TEST_F(DistanceControllerTestFixture, test_behavior)
 {
   // Stop the periodic broadcaster so the directly seeded poses remain authoritative.
   transform_handler_->deactivate();
-  const auto tf_manager = transform_handler_->getTfManager();
+  const auto transform_manager = transform_handler_->getTransformManager();
   geometry_msgs::msg::PoseStamped pose;
   pose.header.frame_id = "map";
   pose.header.stamp = node_->now();
   pose.pose.orientation.w = 1.0;
-  ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(
-    tf_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+    transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
 
   EXPECT_EQ(bt_node_->status(), BT::NodeStatus::IDLE);
 
@@ -75,9 +75,9 @@ TEST_F(DistanceControllerTestFixture, test_behavior)
   for (int i = 1; i <= 20; i++) {
     pose.pose.position.x = i * 0.51;
     pose.header.stamp = node_->now();
-    ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(
-      tf_manager->poseToTransformStamped(pose, "base_link"), "test", false));
-    const auto current_pose = tf_manager->getLatestPose("map", "base_link");
+    ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+      transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+    const auto current_pose = transform_manager->getLatestPose("map", "base_link");
     ASSERT_TRUE(current_pose);
     EXPECT_DOUBLE_EQ(current_pose->pose.position.x, pose.pose.position.x);
 
@@ -107,7 +107,7 @@ TEST_F(DistanceControllerTestFixture, test_distance_from_blackboard)
   if (transform_handler_->isActive()) {
     transform_handler_->deactivate();
   }
-  const auto tf_manager = transform_handler_->getTfManager();
+  const auto transform_manager = transform_handler_->getTransformManager();
   geometry_msgs::msg::PoseStamped pose;
   pose.header.frame_id = "map";
   const double start_x = 0.0;
@@ -115,8 +115,8 @@ TEST_F(DistanceControllerTestFixture, test_distance_from_blackboard)
   auto move_robot_to = [&](double x) {
       pose.pose.position.x = x;
       pose.header.stamp = node_->now();
-      ASSERT_TRUE(tf_manager->getRawBuffer()->setTransform(
-        tf_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+      ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+        transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
     };
   move_robot_to(start_x);
 

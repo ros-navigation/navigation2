@@ -18,7 +18,7 @@
 #include <vector>
 #include <utility>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -40,14 +40,14 @@ RotationShimController::RotationShimController()
 
 void RotationShimController::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformManager::SharedPtr tf_manager,
+  std::string name, nav2::TransformManager::SharedPtr transform_manager,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
   plugin_name_ = name;
   node_ = parent;
   auto node = parent.lock();
 
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   costmap_ros_ = costmap_ros;
   logger_ = node->get_logger();
   clock_ = node->get_clock();
@@ -70,7 +70,8 @@ void RotationShimController::configure(
     return;
   }
 
-  primary_controller_->configure(parent, name + ".primary_controller", tf_manager, costmap_ros);
+  primary_controller_->configure(parent, name + ".primary_controller", transform_manager,
+      costmap_ros);
 
   // initialize collision checker and set costmap
   collision_checker_ = std::make_unique<nav2_costmap_2d::
@@ -244,7 +245,7 @@ geometry_msgs::msg::Pose
 RotationShimController::transformPoseToBaseFrame(const geometry_msgs::msg::PoseStamped & pt)
 {
   std::string pt_base_error;
-  const auto pt_base = tf_manager_->transformStampedPose(
+  const auto pt_base = transform_manager_->transformStampedPose(
     costmap_ros_->getBaseFrameID(), pt,
     costmap_ros_->getTransformTolerance(), &pt_base_error);
   if (!pt_base) {

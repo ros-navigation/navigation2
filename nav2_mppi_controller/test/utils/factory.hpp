@@ -159,26 +159,27 @@ getDummyNode(rclcpp::NodeOptions options, std::string node_name = std::string("d
 
 template<typename TNode, typename TCostMap, typename TFManager, typename TParamHandler>
 std::shared_ptr<mppi::Optimizer> getDummyOptimizer(
-  TNode node, TCostMap costmap_ros, TFManager tf_manager,
+  TNode node, TCostMap costmap_ros, TFManager transform_manager,
   TParamHandler * params_handler)
 {
   std::shared_ptr<mppi::Optimizer> optimizer = std::make_shared<mppi::Optimizer>();
   nav2::LifecycleNode::WeakPtr weak_ptr_node{node};
 
-  optimizer->initialize(weak_ptr_node, node->get_name(), costmap_ros, tf_manager, params_handler);
+  optimizer->initialize(weak_ptr_node, node->get_name(), costmap_ros, transform_manager,
+    params_handler);
 
   return optimizer;
 }
 
 template<typename TNode, typename TCostMap, typename TFManager>
 std::shared_ptr<nav2_mppi_controller::MPPIController> getDummyController(
-  TNode node, TFManager tf_manager,
+  TNode node, TFManager transform_manager,
   TCostMap costmap_ros)
 {
   auto controller = std::make_shared<nav2_mppi_controller::MPPIController>();
   nav2::LifecycleNode::WeakPtr weak_ptr_node{node};
 
-  controller->configure(weak_ptr_node, node->get_name(), tf_manager, costmap_ros);
+  controller->configure(weak_ptr_node, node->get_name(), transform_manager, costmap_ros);
   controller->activate();
   return controller;
 }

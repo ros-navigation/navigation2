@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "geometry_msgs/msg/point_stamped.hpp"
 #include "nav2_costmap_2d/range_sensor_layer.hpp"
@@ -297,7 +297,7 @@ void RangeSensorLayer::updateCostmap(
   geometry_msgs::msg::TransformStamped transform;
 
   std::string tf_error_details;
-  const auto transform_result = tf_manager_->getStampedTransform(
+  const auto transform_result = transform_manager_->getStampedTransform(
     global_frame_, in.header.frame_id, rclcpp::Time(in.header.stamp),
     transform_tolerance_, &tf_error_details);
   if (!transform_result) {
