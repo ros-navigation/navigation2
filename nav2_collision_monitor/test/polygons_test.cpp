@@ -930,38 +930,6 @@ TEST_F(Tester, testCircleGetPointsInsideAtPose)
   EXPECT_EQ(triggering_points[0].source, OBSERVATION_SOURCE_NAME);
 }
 
-TEST_F(Tester, testPolygonGetBoundingBox)
-{
-  createPolygon("stop", true);
-
-  nav2_collision_monitor::Point min, max;
-  polygon_->getBoundingBox({2.0, 1.0, 0.0}, min, max);
-  EXPECT_NEAR(min.x, 2.0 - SQUARE_POLYGON[0], EPSILON);
-  EXPECT_NEAR(min.y, 1.0 - SQUARE_POLYGON[0], EPSILON);
-  EXPECT_NEAR(max.x, 2.0 + SQUARE_POLYGON[0], EPSILON);
-  EXPECT_NEAR(max.y, 1.0 + SQUARE_POLYGON[0], EPSILON);
-
-  // Rotated by 45 degrees, the box of the square grows up to its corners
-  const double corner = SQUARE_POLYGON[0] * std::sqrt(2.0);
-  polygon_->getBoundingBox({2.0, 1.0, M_PI / 4.0}, min, max);
-  EXPECT_NEAR(min.x, 2.0 - corner, EPSILON);
-  EXPECT_NEAR(min.y, 1.0 - corner, EPSILON);
-  EXPECT_NEAR(max.x, 2.0 + corner, EPSILON);
-  EXPECT_NEAR(max.y, 1.0 + corner, EPSILON);
-}
-
-TEST_F(Tester, testCircleGetBoundingBox)
-{
-  createCircle("stop", true);
-
-  nav2_collision_monitor::Point min, max;
-  circle_->getBoundingBox({2.0, 1.0, M_PI / 4.0}, min, max);
-  EXPECT_NEAR(min.x, 2.0 - CIRCLE_RADIUS, EPSILON);
-  EXPECT_NEAR(min.y, 1.0 - CIRCLE_RADIUS, EPSILON);
-  EXPECT_NEAR(max.x, 2.0 + CIRCLE_RADIUS, EPSILON);
-  EXPECT_NEAR(max.y, 1.0 + CIRCLE_RADIUS, EPSILON);
-}
-
 TEST_F(Tester, testPolygonGetCollisionTime)
 {
   createPolygon("approach", false);
@@ -1049,7 +1017,7 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   EXPECT_TRUE(triggering_points.empty());
 }
 
-TEST_F(Tester, testPolygonGetCollisionTimeSweptArea)
+TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
 {
   createPolygon("approach", true);
 
@@ -1067,7 +1035,7 @@ TEST_F(Tester, testPolygonGetCollisionTimeSweptArea)
   EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
   EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
 
-  // Points inside the swept area, but never inside the polygon
+  // Points next to the path of the polygon, but never inside of it
   points_map.clear();
   triggering_points.clear();
   points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, 0.51}, {0.9, -0.51}}});
@@ -1092,7 +1060,7 @@ TEST_F(Tester, testCircleGetCollisionTime)
   EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
   EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
 
-  // Next to the corner of the bounding box of the circle on its path, but out of the circle
+  // Next to the path of the circle, but never inside of it
   points_map.clear();
   triggering_points.clear();
   points_map.insert({OBSERVATION_SOURCE_NAME, {{0.95, 0.45}, {0.95, -0.45}}});

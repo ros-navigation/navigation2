@@ -83,12 +83,6 @@ int Circle::getPointsInside(
   return num;
 }
 
-void Circle::getBoundingBox(const Pose & pose, Point & min, Point & max) const
-{
-  min = {pose.x - radius_, pose.y - radius_};
-  max = {pose.x + radius_, pose.y + radius_};
-}
-
 bool Circle::isShapeSet()
 {
   if (radius_squared_ == -1.0) {

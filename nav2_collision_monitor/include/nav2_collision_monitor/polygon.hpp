@@ -205,13 +205,6 @@ public:
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     std::vector<TriggeringPoint> & out_triggering_points) const;
 
-  /**
-   * @brief Gets the axis-aligned bounding box of the polygon as if it was moved to the given pose
-   * @param pose Pose of the polygon in the initial frame
-   * @param min Output corner of the box with the lowest coordinates
-   * @param max Output corner of the box with the highest coordinates
-   */
-  virtual void getBoundingBox(const Pose & pose, Point & min, Point & max) const;
 
   /**
    * @brief Obtains estimated (simulated) time before a collision.
@@ -239,11 +232,19 @@ private:
 
 protected:
   /**
-   * @brief Gets polygon points as if the polygon was moved to the given pose
-   * @param pose Pose of the polygon in the initial frame
-   * @return Polygon points (vertices) in the initial frame
+   * @brief Gets number of points inside the polygon given by its vertices
+   * @param points Input array of points to be checked
+   * @param source_name Name of the data source of the points
+   * @param poly Polygon vertices, in the frame of the points
+   * @param out_triggering_points Output array of triggering points.
+   * @return Number of points inside polygon. If there are no points,
+   * returns zero value.
    */
-  std::vector<Point> getPolygonAtPose(const Pose & pose) const;
+  int getPointsInside(
+    const std::vector<Point> & points,
+    const std::string & source_name,
+    const std::vector<Point> & poly,
+    std::vector<TriggeringPoint> & out_triggering_points) const;
 
   /**
    * @brief Supporting routine obtaining ROS-parameters common for all shapes
