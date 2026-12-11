@@ -18,11 +18,11 @@
         <KeepRunningUntilFailure>
           <Sequence name="DriveOneEdge">
             <GetCurrentPose current_pose="{current_pose}"/>
-            <PopNextRouteEdge route="{route}" current_pose="{current_pose}" path_density="0.05"
-                              max_merge_angle="0.1"
-                              edge_path="{edge_path}" edge_heading="{edge_heading}"
-                              route_complete="{route_complete}"
-                              route_stamp="{edge_route_stamp}"/>
+            <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
+                                      max_merge_angle="0.1" next_edges="{next_edges}"
+                                      heading="{edge_heading}" route_complete="{route_complete}"
+                                      route_stamp="{edge_route_stamp}"/>
+            <RouteToPath route="{next_edges}" path_density="0.05" path="{edge_path}"/>
             <!-- On a reroute, stop driving the old route's path and pop from the new one -->
             <ReactiveFallback name="StopOnReroute">
               <RouteUpdated route="{route}" route_stamp="{edge_route_stamp}"/>

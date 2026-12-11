@@ -12,47 +12,46 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ROUTE_EDGE_ACTION_HPP_
-#define NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ROUTE_EDGE_ACTION_HPP_
+#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_
+#define NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_
 
 #include <string>
-#include <vector>
 
 #include "behaviortree_cpp/action_node.h"
 #include "builtin_interfaces/msg/time.hpp"
-#include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav_msgs/msg/path.hpp"
 #include "nav2_msgs/msg/route.hpp"
 
 namespace nav2_behavior_tree
 {
 
 /**
- * @brief A BT::ActionNodeBase that outputs a route's edges one at a time as straight paths
+ * @brief A BT::ActionNodeBase that outputs a route's edges one group at a time
  * @note It will reset its stored route when halted.
  *
- * Consecutive edges whose heading changes by at most max_merge_angle are merged into one
- * path, so the robot drives through their shared nodes without stopping.
+ * Consecutive edges whose heading changes by at most max_merge_angle are output together,
+ * so the robot can drive through their shared nodes without stopping. If the robot is not
+ * on the route's first node, the first output goes from the robot to that node.
  *
  * Returns FAILURE with route_complete set once all edges have been output.
  *
  * Usage in XML:
  * @code
- * <PopNextRouteEdge route="{route}" current_pose="{current_pose}" path_density="0.05"
- *                   max_merge_angle="0.1" edge_path="{edge_path}" edge_heading="{edge_heading}"
- *                   route_complete="{route_complete}" route_stamp="{edge_route_stamp}"/>
+ * <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
+ *                           max_merge_angle="0.1" next_edges="{next_edges}"
+ *                           heading="{edge_heading}" route_complete="{route_complete}"
+ *                           route_stamp="{edge_route_stamp}"/>
  * @endcode
  */
-class PopNextRouteEdge : public BT::ActionNodeBase
+class PopNextAlignedRouteEdges : public BT::ActionNodeBase
 {
 public:
   /**
-   * @brief A nav2_behavior_tree::PopNextRouteEdge constructor
+   * @brief A nav2_behavior_tree::PopNextAlignedRouteEdges constructor
    * @param xml_tag_name Name for the XML tag for this node
    * @param conf BT node configuration
    */
-  PopNextRouteEdge(
+  PopNextAlignedRouteEdges(
     const std::string & xml_tag_name,
     const BT::NodeConfiguration & conf);
 
@@ -66,21 +65,19 @@ public:
       BT::InputPort<nav2_msgs::msg::Route>("route", "Route to split into edges"),
       BT::InputPort<geometry_msgs::msg::PoseStamped>("current_pose", "Current robot pose"),
       BT::InputPort<double>(
-        "path_density", 0.05, "Distance between poses of the output path (m)"),
-      BT::InputPort<double>(
         "node_tolerance", 0.1,
         "Distance from the route's first node within which the robot is considered on it (m)"),
       BT::InputPort<double>(
         "max_merge_angle", 0.0,
-        "Merge following edges into the same path while the heading change between "
-        "consecutive edges is at most this (rad). 0 disables merging"),
-      BT::OutputPort<nav_msgs::msg::Path>(
-        "edge_path", "Straight-line path along the next edge, or the next merged edges"),
-      BT::OutputPort<double>("edge_heading", "Heading of the next (first merged) edge (rad)"),
+        "Output following edges together while the heading change between "
+        "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
+      BT::OutputPort<nav2_msgs::msg::Route>(
+        "next_edges", "Route made of the next edge, or the next aligned edges"),
+      BT::OutputPort<double>("heading", "Heading of the first of next_edges (rad)"),
       BT::OutputPort<bool>(
         "route_complete", "Whether all edges of the route have been output"),
       BT::OutputPort<builtin_interfaces::msg::Time>(
-        "route_stamp", "Stamp of the route edge_path comes from"),
+        "route_stamp", "Stamp of the route next_edges comes from"),
     };
   }
 
@@ -107,21 +104,19 @@ private:
   void skipZeroLengthEdges();
 
   /**
-   * @brief Appends the following edges that are within max_merge_angle of the last point's
-   * heading and continue from it
-   * @param points Polyline to extend, with at least two points
+   * @brief Appends the following edges that continue from the last edge of next_edges
+   * and are within max_merge_angle of its heading
+   * @param next_edges Route to extend, with at least one edge
    * @param max_merge_angle Largest heading change between consecutive edges (rad)
    */
-  void mergeAlignedEdges(std::vector<geometry_msgs::msg::Point> & points, double max_merge_angle);
+  void appendAlignedEdges(nav2_msgs::msg::Route & next_edges, double max_merge_angle);
 
   /**
-   * @brief Creates a path along a polyline of straight segments
-   * @param points Polyline to follow, with at least two points
-   * @param density Distance between poses of the path (m)
+   * @brief Appends an edge and its end node to next_edges
+   * @param next_edges Route to extend
+   * @param edge_idx Index of the edge in the stored route
    */
-  nav_msgs::msg::Path makePolylinePath(
-    const std::vector<geometry_msgs::msg::Point> & points,
-    double density) const;
+  void appendEdge(nav2_msgs::msg::Route & next_edges, size_t edge_idx) const;
 
   nav2_msgs::msg::Route route_;
   bool has_route_{false};
@@ -131,4 +126,4 @@ private:
 
 }  // namespace nav2_behavior_tree
 
-#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ROUTE_EDGE_ACTION_HPP_
+#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_

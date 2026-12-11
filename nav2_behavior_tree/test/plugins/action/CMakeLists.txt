@@ -76,9 +76,14 @@ plugin_add_test(
   nav2_extract_route_nodes_as_goals_action_bt_node)
 
 plugin_add_test(
-  test_pop_next_route_edge_action
-  test_pop_next_route_edge_action.cpp
-  nav2_pop_next_route_edge_action_bt_node)
+  test_pop_next_aligned_route_edges_action
+  test_pop_next_aligned_route_edges_action.cpp
+  nav2_pop_next_aligned_route_edges_action_bt_node)
+
+plugin_add_test(
+  test_route_to_path_action
+  test_route_to_path_action.cpp
+  nav2_route_to_path_action_bt_node)
 
 plugin_add_test(
   test_compute_relative_heading_action
