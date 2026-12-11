@@ -22,7 +22,11 @@
 #include "nav2_ros_common/tf2_factories.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+<<<<<<< HEAD
 #include "nav2_util/robot_utils.hpp"
+=======
+#include "nav2_ros_common/validate_messages.hpp"
+>>>>>>> 5cc04dc (add missing validation checks (#6898))
 
 
 namespace nav2_collision_monitor
@@ -174,6 +178,11 @@ void PolygonSource::getParameters(std::string & source_topic)
 
 void PolygonSource::dataCallback(geometry_msgs::msg::PolygonInstanceStamped::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received polygon source message is malformed. Rejecting.");
+    return;
+  }
+
   auto node = node_.lock();
   if (!node) {
     throw std::runtime_error{"Failed to lock node"};

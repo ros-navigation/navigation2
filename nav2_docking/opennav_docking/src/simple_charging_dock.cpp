@@ -16,6 +16,7 @@
 #include <chrono>
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "opennav_docking/simple_charging_dock.hpp"
 #include "opennav_docking/utils.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
@@ -109,6 +110,11 @@ void SimpleChargingDock::configure(
     dock_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
       "detected_dock_pose",
       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+        if (!nav2::validateMsg(*pose)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received detected dock pose message is malformed. Rejecting.");
+          return;
+        }
         detected_dock_pose_ = *pose;
         initial_pose_received_ = true;
       },
@@ -138,6 +144,11 @@ void SimpleChargingDock::configure(
     battery_sub_ = node_->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state",
       [this](const sensor_msgs::msg::BatteryState::ConstSharedPtr & state) {
+        if (!nav2::validateMsg(*state)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received battery state message is malformed. Rejecting.");
+          return;
+        }
         is_charging_ = state->current > charging_threshold_;
       });
   }
@@ -322,6 +333,11 @@ bool SimpleChargingDock::hasStoppedCharging()
 void SimpleChargingDock::jointStateCallback(
   const sensor_msgs::msg::JointState::ConstSharedPtr & state)
 {
+  if (!nav2::validateMsg(*state)) {
+    RCLCPP_ERROR(node_->get_logger(), "Received joint state message is malformed. Rejecting.");
+    return;
+  }
+
   double velocity = 0.0;
   double effort = 0.0;
   for (size_t i = 0; i < state->name.size(); ++i) {
@@ -377,6 +393,11 @@ bool SimpleChargingDock::startDetectionProcess()
     dock_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
       "detected_dock_pose",
       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+        if (!nav2::validateMsg(*pose)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received detected dock pose message is malformed. Rejecting.");
+          return;
+        }
         detected_dock_pose_ = *pose;
         initial_pose_received_ = true;
       },

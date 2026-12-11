@@ -22,7 +22,13 @@
 #include <nav2_ros_common/node_utils.hpp>
 #include <nav2_ros_common/qos_profiles.hpp>
 #include <nav2_costmap_2d/cost_values.hpp>
+<<<<<<< HEAD
 #include "nav2_ros_common/tf2_factories.hpp"
+=======
+
+#include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+>>>>>>> 5cc04dc (add missing validation checks (#6898))
 
 namespace nav2_collision_monitor
 {
@@ -144,6 +150,10 @@ void CostmapSource::getParameters(std::string & source_topic)
 
 void CostmapSource::dataCallback(nav2_msgs::msg::Costmap::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "[%s]: Received malformed costmap. Rejecting.", source_name_.c_str());
+    return;
+  }
   data_ = msg;
 }
 

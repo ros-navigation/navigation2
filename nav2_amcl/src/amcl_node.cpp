@@ -518,6 +518,12 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
   // Since the sensor data is continually being published by the simulator or robot,
   // we don't want our callbacks to fire until we're in the active state
   if (!active_) {return;}
+
+  if (!nav2::validateMsg(*laser_scan)) {
+    RCLCPP_ERROR(get_logger(), "Received laser scan message is malformed. Rejecting.");
+    return;
+  }
+
   if (!first_map_received_) {
     if (checkElapsedTime(2s, last_time_printed_msg_)) {
       RCLCPP_WARN(get_logger(), "Waiting for map....");

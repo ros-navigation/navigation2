@@ -434,6 +434,8 @@ public:
   {
     return hasData();
   }
+
+  using nav2_collision_monitor::CostmapSource::dataCallback;
 };  // CostmapWrapper
 
 class Tester : public ::testing::Test
@@ -1093,6 +1095,25 @@ TEST_F(Tester, testCostmapTransformFailure)
   ASSERT_FALSE(result);
   // Data should be empty
   ASSERT_EQ(data.size(), 0u);
+}
+
+TEST_F(Tester, testCostmapRejectsShortData)
+{
+  createSources();
+
+  auto msg = std::make_shared<nav2_msgs::msg::Costmap>();
+  msg->header.frame_id = SOURCE_FRAME_ID;
+  msg->metadata.resolution = 0.1;
+  msg->metadata.size_x = 10;
+  msg->metadata.size_y = 10;
+  msg->data.resize(99);  // one short of 10x10
+
+  costmap_->dataCallback(msg);
+  EXPECT_FALSE(costmap_->dataReceived());
+
+  msg->data.resize(100);
+  costmap_->dataCallback(msg);
+  EXPECT_TRUE(costmap_->dataReceived());
 }
 
 int main(int argc, char ** argv)

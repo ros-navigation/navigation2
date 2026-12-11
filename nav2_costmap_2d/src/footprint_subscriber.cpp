@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2/utils.hpp"
 
 namespace nav2_costmap_2d
@@ -77,6 +78,15 @@ void
 FootprintSubscriber::footprint_callback(
   const geometry_msgs::msg::PolygonStamped::ConstSharedPtr & msg)
 {
+<<<<<<< HEAD
+=======
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received footprint message is malformed. Rejecting.");
+    return;
+  }
+
+#ifdef __cpp_lib_atomic_shared_ptr
+>>>>>>> 5cc04dc (add missing validation checks (#6898))
   footprint_.store(msg);
   if (!footprint_received_.load()) {
     footprint_received_.store(true);

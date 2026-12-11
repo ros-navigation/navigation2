@@ -51,6 +51,7 @@
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/rate.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_ros_common/tf2_factories.hpp"
 #include "nav2_util/robot_utils.hpp"
@@ -196,11 +197,23 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
   if (subscribe_to_stamped_footprint_) {
     footprint_stamped_sub_ = create_subscription<geometry_msgs::msg::PolygonStamped>(
       "footprint", [this](const geometry_msgs::msg::PolygonStamped::ConstSharedPtr & footprint)
-      {setRobotFootprintPolygon(footprint->polygon);});
+      {
+        if (!nav2::validateMsg(*footprint)) {
+          RCLCPP_ERROR(get_logger(), "Received footprint message is malformed. Rejecting.");
+          return;
+        }
+        setRobotFootprintPolygon(footprint->polygon);
+      });
   } else {
     footprint_sub_ = create_subscription<geometry_msgs::msg::Polygon>(
       "footprint", [this](const geometry_msgs::msg::Polygon::ConstSharedPtr & footprint)
-      {setRobotFootprintPolygon(*footprint);});
+      {
+        if (!nav2::validateMsg(*footprint)) {
+          RCLCPP_ERROR(get_logger(), "Received footprint message is malformed. Rejecting.");
+          return;
+        }
+        setRobotFootprintPolygon(*footprint);
+      });
   }
 
   footprint_pub_ = create_publisher<geometry_msgs::msg::PolygonStamped>(

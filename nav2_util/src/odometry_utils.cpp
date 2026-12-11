@@ -16,6 +16,7 @@
 #include <string>
 
 #include "nav2_util/odometry_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::chrono;  // NOLINT
 using namespace std::chrono_literals;  // NOLINT
@@ -25,6 +26,12 @@ namespace nav2_util
 
 void OdomSmoother::odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      rclcpp::get_logger("OdomSmoother"), "Received odometry message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(odom_mutex_);
   received_odom_ = true;
 

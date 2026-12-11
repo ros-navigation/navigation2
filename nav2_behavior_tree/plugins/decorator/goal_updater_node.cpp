@@ -20,6 +20,7 @@
 #include "behaviortree_cpp/decorator_node.h"
 
 #include "nav2_behavior_tree/plugins/decorator/goal_updater_node.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 #include "rclcpp/callback_group.hpp"
 #include "rclcpp/logging.hpp"
@@ -148,6 +149,11 @@ inline BT::NodeStatus GoalUpdater::tick()
 void
 GoalUpdater::callback_updated_goal(const geometry_msgs::msg::PoseStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(node_->get_logger(), "Received goal update message is malformed. Rejecting.");
+    return;
+  }
+
   last_goal_received_ = *msg;
   last_goal_received_set_ = true;
 }
@@ -155,6 +161,11 @@ GoalUpdater::callback_updated_goal(const geometry_msgs::msg::PoseStamped::ConstS
 void
 GoalUpdater::callback_updated_goals(const nav_msgs::msg::Goals::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(node_->get_logger(), "Received goals update message is malformed. Rejecting.");
+    return;
+  }
+
   last_goals_received_ = *msg;
   last_goals_received_set_ = true;
 }

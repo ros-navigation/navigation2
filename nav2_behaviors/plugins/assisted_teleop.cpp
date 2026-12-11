@@ -17,6 +17,7 @@
 #include "nav2_behaviors/plugins/assisted_teleop.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_behaviors
 {
@@ -42,8 +43,16 @@ void AssistedTeleop::onConfigure()
     node,
     cmd_vel_teleop,
     [&](const geometry_msgs::msg::Twist::ConstSharedPtr & msg) {
+      if (!nav2::validateMsg(*msg)) {
+        RCLCPP_ERROR(logger_, "Received cmd_vel_teleop message is malformed. Rejecting.");
+        return;
+      }
       teleop_twist_.twist = *msg;
     }, [&](const geometry_msgs::msg::TwistStamped::ConstSharedPtr & msg) {
+      if (!nav2::validateMsg(*msg)) {
+        RCLCPP_ERROR(logger_, "Received cmd_vel_teleop message is malformed. Rejecting.");
+        return;
+      }
       teleop_twist_ = *msg;
     });
 

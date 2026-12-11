@@ -111,7 +111,7 @@ public:
    */
   bool hasData() const {return data_ != nullptr;}
 
-private:
+protected:
   /**
    * @brief Subscription callback to store the latest costmap message.
    * @param msg Incoming costmap.

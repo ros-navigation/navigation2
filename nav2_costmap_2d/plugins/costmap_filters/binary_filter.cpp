@@ -42,6 +42,7 @@
 #include <memory>
 #include <string>
 
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
@@ -108,6 +109,11 @@ void BinaryFilter::initializeFilter(
 void BinaryFilter::filterInfoCallback(
   const nav2_msgs::msg::CostmapFilterInfo::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received filter info message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   nav2::LifecycleNode::SharedPtr node = node_.lock();
@@ -154,6 +160,11 @@ void BinaryFilter::maskCallback(
   const nav_msgs::msg::OccupancyGrid::ConstSharedPtr & msg)
 {
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
+
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "BinaryFilter: Received malformed filter mask. Rejecting.");
+    return;
+  }
 
   if (!filter_mask_) {
     RCLCPP_INFO(
