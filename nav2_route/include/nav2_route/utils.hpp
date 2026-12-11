@@ -263,6 +263,26 @@ inline float distance(const Coordinates & coords, const geometry_msgs::msg::Pose
   return hypotf(coords.x - pose.pose.position.x, coords.y - pose.pose.position.y);
 }
 
+/**
+ * @brief Finds the distance from a pose to the next node, along the edge being followed if any,
+ * else directly to the node
+ * @param next_node Node being approached
+ * @param edge_entered Edge being followed to next_node, or nullptr if not on an edge
+ * @param pose Pose to find the distance from
+ * @return Distance to next_node
+ */
+inline float distanceToNextNode(
+  const NodePtr next_node, const EdgePtr edge_entered,
+  const geometry_msgs::msg::PoseStamped & pose)
+{
+  if (!edge_entered) {
+    return distance(next_node->coords, pose);
+  }
+  const Coordinates closest = findClosestPoint(
+    pose, edge_entered->start->coords, next_node->coords);
+  return hypotf(next_node->coords.x - closest.x, next_node->coords.y - closest.y);
+}
+
 }  // namespace utils
 
 }  // namespace nav2_route

@@ -215,11 +215,13 @@ TrackerResult RouteTracker::trackRoute(
       return TrackerResult::COMPLETED;
     }
 
-    if ((status_change || !ops_result.operations_triggered.empty()) && state.current_edge) {
+    if (status_change || !ops_result.operations_triggered.empty()) {
       publishFeedback(
         false,  // No rerouting occurred
-        state.next_node->nodeid, state.last_node->nodeid,
-        state.current_edge->edgeid, ops_result.operations_triggered);
+        state.next_node->nodeid,
+        state.last_node ? state.last_node->nodeid : 0,
+        state.current_edge ? state.current_edge->edgeid : 0,
+        ops_result.operations_triggered);
     }
 
     if (ops_result.reroute) {
