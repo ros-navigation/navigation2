@@ -105,6 +105,7 @@ add_library(mppi_critics SHARED
   src/critics/path_angle_critic.cpp
   src/critics/path_follow_critic.cpp
   src/critics/prefer_forward_critic.cpp
+  src/critics/route_deviation_critic.cpp
   src/critics/twirling_critic.cpp
   src/critics/velocity_deadband_critic.cpp
 )
@@ -136,6 +137,7 @@ target_link_libraries(mppi_critics PUBLIC
   visualization_msgs::visualization_msgs
 )
 target_link_libraries(mppi_critics PRIVATE
+  nav2_util::nav2_util_core
   pluginlib::pluginlib
 )
 if(ENABLE_OPENMP)
