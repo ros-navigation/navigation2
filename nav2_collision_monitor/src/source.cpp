@@ -23,7 +23,6 @@
 #include "geometry_msgs/msg/transform_stamped.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -252,7 +251,11 @@ void Source::addExclusionZoneCallback(
   bool duplicate = std::any_of(
     exclusion_zones_.begin(), exclusion_zones_.end(),
     [&](const auto & z) {return z->getName() == desc.zone_name;});
-  if (!nav2::validateMsg(desc) || duplicate) {
+  if (desc.zone_name.empty() || duplicate ||
+    (desc.type != "polygon" && desc.type != "circle") ||
+    (desc.type == "circle" && desc.radius <= 0.0) ||
+    (desc.type == "polygon" && desc.points.size() < 3))
+  {
     response->success = false;
     response->message = "Invalid exclusion zone description for '" + desc.zone_name +
       "' on source '" + source_name_ + "'";

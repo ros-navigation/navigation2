@@ -178,16 +178,9 @@ void Circle::updatePolygonFromRadius(double radius)
 
 void Circle::radiusCallback(std_msgs::msg::Float32::ConstSharedPtr msg)
 {
-  if (!nav2::validateMsg(*msg)) {
+  if (!nav2::validateMsg(*msg) || msg->data <= 0.0f) {
     RCLCPP_ERROR(
       logger_, "[%s]: Received radius message is malformed. Rejecting.", polygon_name_.c_str());
-    return;
-  }
-
-  if (msg->data <= 0.0f) {
-    RCLCPP_ERROR(
-      logger_, "[%s]: Received radius %f must be greater than zero. Rejecting.",
-      polygon_name_.c_str(), msg->data);
     return;
   }
 
