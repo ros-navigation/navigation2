@@ -29,10 +29,11 @@
 #include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/following_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "tf2/utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 // Testing unit functions in following server, smoke/system tests in python file
 
@@ -51,14 +52,9 @@ public:
 
   using FollowingServer::getRobotPose;
 
-  void setUsingDedicatedThread()
-  {
-    tf2_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
-  }
-
   void setTransform(const geometry_msgs::msg::TransformStamped & transform)
   {
-    tf2_buffer_->setTransform(transform, "test", false);
+    transform_manager_->getRawBuffer()->setTransform(transform, "test", false);
   }
 
   virtual bool approachObject(geometry_msgs::msg::PoseStamped &, const std::string &)
@@ -67,14 +63,14 @@ public:
     this->get_parameter("exception_to_throw", exception);
     if (exception == "TransformException") {
       throw tf2::TransformException("TransformException");
-    } else if (exception == "DockingTFError") {
-      throw opennav_docking_core::DockingTFError("DockingTFError");
+    } else if (exception == "FollowingTFError") {
+      throw nav2_core::FollowingTFError("FollowingTFError");
     } else if (exception == "FailedToDetectObject") {
-      throw opennav_docking_core::FailedToDetectDock("FailedToDetectObject");
+      throw nav2_core::FailedToDetectObject("FailedToDetectObject");
     } else if (exception == "FailedToControl") {
-      throw opennav_docking_core::FailedToControl("FailedToControl");
-    } else if (exception == "DockingException") {
-      throw opennav_docking_core::DockingException("DockingException");
+      throw nav2_core::FailedToControl("FailedToControl");
+    } else if (exception == "FollowingException") {
+      throw nav2_core::FollowingException("FollowingException");
     } else if (exception == "exception") {
       throw std::exception();
     }
@@ -166,8 +162,8 @@ TEST(FollowingServerTests, ErrorExceptions)
 
   // Error codes following
   std::vector<std::string> error_ids{
-    "TransformException", "DockingTFError", "FailedToDetectObject", "FailedToControl",
-    "DockingException", "exception"};
+    "TransformException", "FollowingTFError", "FailedToDetectObject", "FailedToControl",
+    "FollowingException", "exception"};
   std::vector<int> error_codes{801, 801, 802, 803, 899, 899};
 
   // Call action, check error code
@@ -277,7 +273,6 @@ TEST(FollowingServerTests, GetPoseAtDistance)
   auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->declare_parameter("base_frame", rclcpp::ParameterValue("my_frame"));
   node->on_configure(rclcpp_lifecycle::State());
-  node->setUsingDedicatedThread();
 
   geometry_msgs::msg::PoseStamped pose;
   pose.header.stamp = node->now();
@@ -316,7 +311,6 @@ TEST(FollowingServerTests, IsGoalReached)
   auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->declare_parameter("base_frame", rclcpp::ParameterValue("my_frame"));
   node->on_configure(rclcpp_lifecycle::State());
-  node->setUsingDedicatedThread();
 
   geometry_msgs::msg::PoseStamped pose;
   pose.header.stamp = node->now();
@@ -426,7 +420,7 @@ TEST(FollowingServerTests, GetFramePose)
     {rclcpp::Parameter("fixed_frame", rclcpp::ParameterValue("fixed_frame_test"))});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_FALSE(node->getFramePose(pose, frame_test));
-  EXPECT_THROW(node->getRobotPose(), opennav_docking_core::DockingTFError);
+  EXPECT_THROW(node->getRobotPose(), nav2_core::FollowingTFError);
 
   // Set transform between my_frame and fixed_frame_test
   geometry_msgs::msg::TransformStamped frame_to_fixed;

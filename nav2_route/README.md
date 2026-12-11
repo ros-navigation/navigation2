@@ -145,7 +145,7 @@ route_server:
     min_prune_dist_from_start: 0.10                     # Min distance from start node away from start pose to consider start node pruning as considering it as being passed (in case start pose is very close to a start node, but not exact)
     prune_goal: true                              # Whether pruning the goal nodes from the route due to being past the goal pose requested is possible (pose requests only)
     enable_nn_search: true                        # Whether to enable breadth first search considering the costmap to find the node closest to the start and edge poses, rather than using the euclidean nearest neighbor alone.
-    max_nn_search_iterations: 10000               # Maximum number of iterations for breadth-first search.
+    max_nn_search_iterations: 10000               # Maximum number of iterations for breadth-first search, for both the start and goal.
     num_nearest_nodes: 5                          # The number of nearest-neighbors to extract for breadth-first search to consider.
 ```
 
@@ -278,7 +278,7 @@ This route operation will trigger an external service when a graph node or edge 
 
 | Service                                          | Description                                                    |
 |--------------------------------------------------|----------------------------------------------------------------|
-| `route_server/set_route_graph`                   | Sets new route graph to use                                    |
+| `route_server/set_route_graph`                   | Sets new route graph to use (rejected while a route is running) |
 | `route_server/<DynamicEdgesScorer>/adjust_edges` | Sets adjust edge values and closure from 3rd party application |
 | `route_server/<ReroutingService>/reroute`        | Trigger a reroute from a 3rd party                             |
 

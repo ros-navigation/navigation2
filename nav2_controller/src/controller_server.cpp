@@ -19,6 +19,7 @@
 #include <utility>
 #include <limits>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -173,7 +174,7 @@ ControllerServer::on_configure(const rclcpp_lifecycle::State & state)
         params_->controller_ids[i].c_str(), params_->controller_types[i].c_str());
       controller->configure(
         node, params_->controller_ids[i],
-        costmap_ros_->getTfBuffer(), costmap_ros_);
+        costmap_ros_->getTransformManager(), costmap_ros_);
       controllers_.insert({params_->controller_ids[i], controller});
     } catch (const pluginlib::PluginlibException & ex) {
       RCLCPP_FATAL(
@@ -252,7 +253,7 @@ ControllerServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   for (auto & ph : path_handlers_) {
     ph.second->initialize(
       node, get_logger(), ph.first, costmap_ros_,
-      costmap_ros_->getTfBuffer());
+      costmap_ros_->getTransformManager());
   }
 
   // create bond connection
@@ -721,12 +722,16 @@ void ControllerServer::transformedPlanAndGoal(
   const geometry_msgs::msg::PoseStamped & current_robot_pose)
 {
   end_pose_.header.stamp = current_robot_pose.header.stamp;
-  if (!nav2_util::transformPoseInTargetFrame(
-      end_pose_, transformed_end_pose_, *costmap_ros_->getTfBuffer(),
-      costmap_ros_->getGlobalFrameID(), transform_tolerance_))
-  {
-    throw nav2_core::ControllerTFError("Failed to transform end pose to global frame");
+  std::string tf_error_details;
+  const auto transformed_end_pose_result =
+    costmap_ros_->getTransformManager()->transformStampedPose(
+    costmap_ros_->getGlobalFrameID(), end_pose_, transform_tolerance_,
+      &tf_error_details);
+  if (!transformed_end_pose_result) {
+    throw nav2_core::ControllerTFError("Failed to transform end pose to global frame: " +
+        tf_error_details);
   }
+  transformed_end_pose_ = *transformed_end_pose_result;
 
   auto [closest_point, pruned_plan_end] =
     path_handlers_[current_path_handler_]->findPlanSegment(current_robot_pose);
@@ -748,7 +753,7 @@ void ControllerServer::computeAndPublishVelocity(
     }
   }
 
-  geometry_msgs::msg::Twist twist = getThresholdedTwist(odom_sub_->getRawTwist());
+  geometry_msgs::msg::Twist twist = getThresholdedTwist(odom_sub_->getTwist());
 
   geometry_msgs::msg::PoseStamped goal =
     path_handlers_[current_path_handler_]->getTransformedGoal(current_robot_pose.header.stamp);
@@ -799,17 +804,19 @@ void ControllerServer::computeAndPublishVelocity(
       current_robot_pose, transformed_end_pose_);
 
     // Transform robot pose to path frame for path tracking calculations
-    geometry_msgs::msg::PoseStamped robot_pose_in_path_frame;
-    if (!nav2_util::transformPoseInTargetFrame(
-        current_robot_pose, robot_pose_in_path_frame, *costmap_ros_->getTfBuffer(),
-        current_path_.header.frame_id, transform_tolerance_))
-    {
-      throw nav2_core::ControllerTFError("Failed to transform robot pose to path frame");
+
+    std::string tf_error_details;
+    const auto robot_pose_in_path_frame = costmap_ros_->getTransformManager()->transformStampedPose(
+      current_path_.header.frame_id, current_robot_pose,
+      transform_tolerance_, &tf_error_details);
+    if (!robot_pose_in_path_frame) {
+      throw nav2_core::ControllerTFError("Failed to transform robot pose to path frame: " +
+          tf_error_details);
     }
 
     // Calculate closest point and position error from path
     const auto path_search_result = nav2_util::distance_from_path(
-      current_path_, robot_pose_in_path_frame.pose, start_index_, params_->search_window);
+      current_path_, robot_pose_in_path_frame->pose, start_index_, params_->search_window);
 
     // Calculate heading error
     double heading_tracking_error = 0.0;
@@ -823,7 +830,7 @@ void ControllerServer::computeAndPublishVelocity(
       double path_yaw = std::atan2(
         path_segment_end.position.y - path_segment_start.position.y,
         path_segment_end.position.x - path_segment_start.position.x);
-      double robot_yaw = tf2::getYaw(robot_pose_in_path_frame.pose.orientation);
+      double robot_yaw = tf2::getYaw(robot_pose_in_path_frame->pose.orientation);
       heading_tracking_error = angles::shortest_angular_distance(
         robot_yaw, path_yaw);
     }
@@ -960,7 +967,7 @@ void ControllerServer::onGoalExit(bool force_stop)
 
 bool ControllerServer::isGoalReached(const geometry_msgs::msg::PoseStamped & current_robot_pose)
 {
-  geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getRawTwist());
+  geometry_msgs::msg::Twist velocity = getThresholdedTwist(odom_sub_->getTwist());
 
   return goal_checkers_[current_goal_checker_]->isGoalReached(
     current_robot_pose.pose, transformed_end_pose_.pose,
@@ -969,17 +976,16 @@ bool ControllerServer::isGoalReached(const geometry_msgs::msg::PoseStamped & cur
 
 geometry_msgs::msg::PoseStamped ControllerServer::getCurrentRobotPose()
 {
-  geometry_msgs::msg::PoseStamped pose;
-  if (!nav2_util::getFreshPose(
-      *costmap_ros_->getTfBuffer(), costmap_ros_->getGlobalFrameID(),
-      costmap_ros_->getBaseFrameID(), now(),
-      params_->transform_staleness_threshold, pose))
-  {
+  std::string pose_result_error;
+  const auto pose_result = costmap_ros_->getTransformManager()->getLatestPose(
+    costmap_ros_->getGlobalFrameID(), costmap_ros_->getBaseFrameID(),
+      params_->transform_staleness_threshold, &pose_result_error);
+  if (!pose_result) {
     throw nav2_core::ControllerTFError(
             "Failed to obtain robot pose in frame '" + costmap_ros_->getGlobalFrameID() +
-            "' for base frame '" + costmap_ros_->getBaseFrameID() + "'");
+            "' for base frame '" + costmap_ros_->getBaseFrameID() + "': " + pose_result_error);
   }
-  return pose;
+  return *pose_result;
 }
 
 void ControllerServer::speedLimitCallback(const nav2_msgs::msg::SpeedLimit::ConstSharedPtr & msg)

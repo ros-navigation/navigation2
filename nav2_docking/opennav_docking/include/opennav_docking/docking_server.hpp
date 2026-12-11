@@ -36,7 +36,7 @@
 #include "opennav_docking/navigator.hpp"
 #include "opennav_docking/parameter_handler.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking
 {
@@ -148,7 +148,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server);
 
   /**
@@ -244,8 +244,7 @@ protected:
   std::unique_ptr<Controller> controller_;
   std::string curr_dock_type_;
 
-  nav2::TransformBuffer::SharedPtr tf2_buffer_;
-  nav2::TransformListener::SharedPtr tf2_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace opennav_docking

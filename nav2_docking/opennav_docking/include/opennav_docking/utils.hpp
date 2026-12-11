@@ -18,17 +18,17 @@
 #include <string>
 #include <vector>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "yaml-cpp/yaml.h"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/time.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "angles/angles.h"
 #include "opennav_docking/types.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -176,27 +176,24 @@ inline geometry_msgs::msg::PoseStamped getDockPoseStamped(
 }
 
 inline geometry_msgs::msg::PoseStamped transformPoseToFrame(
-  nav2::TransformBuffer & tf_buffer,
+  nav2::TransformManager & transform_manager,
   const geometry_msgs::msg::PoseStamped & pose,
   const std::string & target_frame,
-  const rclcpp::Time & current_time,
   const double transform_staleness_threshold)
 {
-  auto transformed_pose = pose;
-  if (transformed_pose.header.frame_id == target_frame) {
-    return transformed_pose;
+  if (pose.header.frame_id == target_frame) {
+    return pose;
   }
-
-  geometry_msgs::msg::TransformStamped transform;
-  if (!nav2_util::lookupTransformWithStalenessCheck(
-      tf_buffer, target_frame, transformed_pose.header.frame_id, current_time,
-      transform_staleness_threshold, transform))
-  {
-    throw opennav_docking_core::DockingTFError(
+  std::string transform_error;
+  const auto transform = transform_manager.getLatestTransform(
+    target_frame, pose.header.frame_id, transform_staleness_threshold, &transform_error);
+  if (!transform) {
+    throw nav2_core::DockingTFError(
             "Transform error: failed to get a fresh transform from " +
-            transformed_pose.header.frame_id + " to " + target_frame);
+            pose.header.frame_id + " to " + target_frame + ": " + transform_error);
   }
-  tf2::doTransform(transformed_pose, transformed_pose, transform);
+  geometry_msgs::msg::PoseStamped transformed_pose;
+  tf2::doTransform(pose, transformed_pose, *transform);
   return transformed_pose;
 }
 

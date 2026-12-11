@@ -65,8 +65,6 @@ ParameterHandler::ParameterHandler(
     "odom_topic", std::string("odom"));
   params_.odom_duration = node->declare_or_get_parameter(
     "odom_duration", 0.3);
-  params_.use_collision_detection = node->declare_or_get_parameter(
-    "controller.use_collision_detection", false);
   params_.filter_coef = node->declare_or_get_parameter("filter_coef", 0.1);
   RCLCPP_INFO(logger_, "Controller frequency set to %.4fHz", params_.controller_frequency);
 }

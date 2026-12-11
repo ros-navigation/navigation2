@@ -28,7 +28,7 @@
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Testing unit functions in docking server, smoke/system tests in python file
 
@@ -66,7 +66,7 @@ class DockingServerTFShim : public DockingServerShim
 public:
   DockingServerTFShim()
   : DockingServerShim() {}
-  nav2::TransformBuffer::SharedPtr getTfBuffer() {return tf2_buffer_;}
+  nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
 };
 
 // Test shim that retains the production robot-pose lookup.
@@ -75,7 +75,7 @@ class DockingServerRealTFShim : public DockingServer
 public:
   DockingServerRealTFShim()
   : DockingServer() {}
-  nav2::TransformBuffer::SharedPtr getTfBuffer() {return tf2_buffer_;}
+  nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
 };
 
 TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
@@ -86,7 +86,7 @@ TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
 
-  EXPECT_THROW(node->getRobotPoseInFrame("odom"), opennav_docking_core::DockingTFError);
+  EXPECT_THROW(node->getRobotPoseInFrame("odom"), nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -104,14 +104,15 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   base_transform.header.frame_id = "odom";
   base_transform.child_frame_id = "base_link";
   base_transform.transform.rotation.w = 1.0;
-  node->getTfBuffer()->setTransform(base_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(base_transform, "test_authority", true);
 
   geometry_msgs::msg::TransformStamped sensor_transform;
   sensor_transform.header.frame_id = "odom";
   sensor_transform.child_frame_id = "sensor";
   sensor_transform.transform.translation.x = 1.0;
   sensor_transform.transform.rotation.w = 1.0;
-  node->getTfBuffer()->setTransform(sensor_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority",
+      true);
 
   geometry_msgs::msg::PoseStamped target;
   target.header.frame_id = "sensor";
@@ -119,6 +120,44 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   geometry_msgs::msg::Twist command;
 
   // The target is at x=1 in odom, rather than at the robot's x=0 position.
+  EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
+
+  node->on_cleanup(rclcpp_lifecycle::State());
+}
+
+TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
+{
+  auto node = std::make_shared<DockingServerRealTFShim>();
+  node->declare_parameter("controller.use_collision_detection", false);
+  node->declare_parameter("transform_staleness_threshold", 5.0);
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter(
+    "test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->on_configure(rclcpp_lifecycle::State());
+
+  geometry_msgs::msg::TransformStamped base_transform;
+  base_transform.header.frame_id = "odom";
+  base_transform.child_frame_id = "base_link";
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(
+      base_transform, "test_authority", true));
+
+  geometry_msgs::msg::TransformStamped sensor_transform;
+  sensor_transform.header.frame_id = "odom";
+  sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(2.0);
+  sensor_transform.child_frame_id = "sensor";
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform,
+      "test_authority"));
+
+  geometry_msgs::msg::PoseStamped target;
+  target.header = sensor_transform.header;
+  target.header.frame_id = "sensor";
+  sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(1.0);
+  sensor_transform.transform.translation.x = 1.0;
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform,
+      "test_authority"));
+  geometry_msgs::msg::Twist command;
+
+  // The latest sensor transform puts the target at x=1, despite its older timestamp.
   EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
 
   node->on_cleanup(rclcpp_lifecycle::State());
@@ -134,21 +173,28 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
 
+  geometry_msgs::msg::TransformStamped base_transform;
+  base_transform.header.frame_id = "odom";
+  base_transform.child_frame_id = "base_link";
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(
+      base_transform, "test_authority", true));
+
   geometry_msgs::msg::TransformStamped sensor_transform;
   sensor_transform.header.frame_id = "odom";
   sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(1.0);
   sensor_transform.child_frame_id = "sensor";
   sensor_transform.transform.rotation.w = 1.0;
-  node->getTfBuffer()->setTransform(sensor_transform, "test_authority");
+  node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority");
 
   geometry_msgs::msg::PoseStamped target;
   target.header.frame_id = "sensor";
+  target.header.stamp = sensor_transform.header.stamp;
   target.pose.orientation.w = 1.0;
   geometry_msgs::msg::Twist command;
 
   EXPECT_THROW(
     node->getCommandToPose(command, target, 0.1, 0.1, false, false),
-    opennav_docking_core::DockingTFError);
+    nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -351,13 +397,13 @@ TEST(DockingServerTests, generateGoalDockNoPlugin)
   // Empty dock_type with >1 plugin registered: findDockPlugin returns nullptr
   auto empty_type_goal = std::make_shared<const DockRobot::Goal>();
   EXPECT_THROW(
-    node->generateGoalDock(empty_type_goal), opennav_docking_core::DockNotValid);
+    node->generateGoalDock(empty_type_goal), nav2_core::DockNotValid);
 
   // Unknown dock_type: findDockPlugin returns nullptr
   auto unknown_goal = std::make_shared<DockRobot::Goal>();
   unknown_goal->dock_type = "not_a_registered_dock_type";
   EXPECT_THROW(
-    node->generateGoalDock(unknown_goal), opennav_docking_core::DockNotValid);
+    node->generateGoalDock(unknown_goal), nav2_core::DockNotValid);
 
   node->on_cleanup(rclcpp_lifecycle::State());
   node->on_shutdown(rclcpp_lifecycle::State());
@@ -613,7 +659,8 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   identity_transform.header.frame_id = "odom";
   identity_transform.child_frame_id = "odom";
   identity_transform.transform.rotation.w = 1.0;
-  node->getTfBuffer()->setTransform(identity_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(identity_transform, "test_authority",
+      true);
 
   node->on_activate(rclcpp_lifecycle::State());
 
@@ -643,52 +690,43 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   node->shutdown();
 }
 
-class TestableParameterHandler : public ParameterHandler
-{
-public:
-  using ParameterHandler::ParameterHandler;
-  using ParameterHandler::updateParametersCallback;
-};
-
-TEST(DockingServerTests, RejectDynamicParamsWhenLocked)
+TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
 {
   auto node = std::make_shared<DockingServerShim>();
-  node->declare_parameter("controller.use_collision_detection", false);
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_not_docked");
+
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
   node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
   node->declare_parameter("test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->declare_parameter("exception_to_throw", "");
+  // TestFailureDock reports not docked and not charging
+  node->declare_parameter("dock_action_called", false);
+
   node->on_configure(rclcpp_lifecycle::State());
   node->on_activate(rclcpp_lifecycle::State());
 
-  {
-    std::lock_guard<std::mutex> lock(node->getParamMutex());
+  auto client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
 
-    // All dynamic parameter updates (server and plugin) are rejected while locked
-    auto res = node->set_parameters_atomically(
-      {rclcpp::Parameter("controller_frequency", 25.0)});
-    EXPECT_FALSE(res.successful);
-    EXPECT_DOUBLE_EQ(node->get_parameter("controller_frequency").as_double(), 50.0);
+  UndockRobot::Goal goal;
+  goal.dock_type = "test_plugin";
 
-    auto plugin_res = node->set_parameters_atomically(
-      {rclcpp::Parameter("controller.k_phi", 2.0)});
-    EXPECT_FALSE(plugin_res.successful);
-    EXPECT_DOUBLE_EQ(node->get_parameter("controller.k_phi").as_double(), 3.0);
-  }
+  auto future_goal = client->async_send_goal(goal);
+  rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+  auto goal_handle = future_goal.get();
+  ASSERT_TRUE(goal_handle);
 
-  // Parameter updates succeed once unlocked
-  auto res_after = node->set_parameters_atomically(
-    {rclcpp::Parameter("controller_frequency", 25.0),
-      rclcpp::Parameter("controller.k_phi", 2.0)});
-  EXPECT_TRUE(res_after.successful);
-  EXPECT_DOUBLE_EQ(node->get_parameter("controller_frequency").as_double(), 25.0);
-  EXPECT_DOUBLE_EQ(node->get_parameter("controller.k_phi").as_double(), 2.0);
+  auto future_result = client->async_get_result(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_result, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
 
-  // Post-set callback also skips cleanly when lock is held
-  TestableParameterHandler handler(node, node->get_logger());
-  {
-    std::lock_guard<std::mutex> lock(handler.getMutex());
-    handler.updateParametersCallback({rclcpp::Parameter("controller_frequency", 10.0)});
-    EXPECT_DOUBLE_EQ(handler.getParams()->controller_frequency, 25.0);
-  }
+  auto result = future_result.get();
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_TRUE(result.result->success);
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());

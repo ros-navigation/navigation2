@@ -32,10 +32,10 @@
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_util/twist_publisher.hpp"
 #include "nav2_util/odometry_utils.hpp"
-#include "opennav_docking/controller.hpp"
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
+#include "opennav_following/controller.hpp"
 #include "opennav_following/parameter_handler.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_following
 {
@@ -95,7 +95,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server);
 
   /**
@@ -253,16 +253,15 @@ protected:
   geometry_msgs::msg::PoseStamped detected_dynamic_pose_;
 
   // Filtering of detected poses
-  std::unique_ptr<opennav_docking::PoseFilter> filter_;
+  std::unique_ptr<nav2_util::PoseFilter> filter_;
 
   std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
   std::unique_ptr<nav2_util::OdomSmoother> odom_sub_;
   typename FollowingActionServer::SharedPtr following_action_server_;
 
-  std::unique_ptr<opennav_docking::Controller> controller_;
+  std::unique_ptr<Controller> controller_;
 
-  nav2::TransformBuffer::SharedPtr tf2_buffer_;
-  nav2::TransformListener::SharedPtr tf2_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace opennav_following

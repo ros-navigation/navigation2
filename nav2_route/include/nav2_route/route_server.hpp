@@ -21,12 +21,12 @@
 #include <vector>
 #include <unordered_map>
 #include <mutex>
+#include <shared_mutex>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_ros_common/service_server.hpp"
 #include "nav2_msgs/action/compute_route.hpp"
 #include "nav2_msgs/action/compute_and_track_route.hpp"
@@ -217,8 +217,7 @@ protected:
   typename ComputeAndTrackRouteServer::SharedPtr compute_and_track_route_server_;
 
   // TF
-  nav2::TransformBuffer::SharedPtr tf_;
-  nav2::TransformListener::SharedPtr transform_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Publish the route graph for visualization
   nav2::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
@@ -240,6 +239,7 @@ protected:
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber_;
 
   // State Data
+  std::shared_mutex graph_mutex_;
   Graph graph_;
   GraphToIDMap id_to_graph_map_;
   std::string route_frame_, base_frame_;
