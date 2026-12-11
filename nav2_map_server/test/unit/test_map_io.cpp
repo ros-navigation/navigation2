@@ -268,6 +268,38 @@ TEST_F(MapIOTester, loadSaveMapModes)
   verifyMapMsg(map_msg);
 }
 
+// Saving in Scale mode must invert the loader's threshold scaling, otherwise
+// in-between occupancy values are silently rescaled on every round trip.
+TEST_F(MapIOTester, saveScaleModeRoundTripsIntermediateValues)
+{
+  nav_msgs::msg::OccupancyGrid map_msg;
+  map_msg.header.frame_id = "map";
+  map_msg.info.width = 101;
+  map_msg.info.height = 1;
+  map_msg.info.resolution = g_valid_image_res;
+  map_msg.info.origin.position.x = 0.0;
+  map_msg.info.origin.position.y = 0.0;
+  map_msg.info.origin.orientation.w = 1.0;
+  map_msg.data.resize(101);
+  for (int i = 0; i < 101; i++) {
+    map_msg.data[i] = static_cast<int8_t>(i);
+  }
+
+  SaveParameters save_parameters;
+  fillSaveParameters(path(g_tmp_dir) / path("scale_roundtrip"), "png", save_parameters);
+  save_parameters.mode = MapMode::Scale;
+  ASSERT_TRUE(saveMapToFile(map_msg, save_parameters));
+
+  nav_msgs::msg::OccupancyGrid loaded;
+  ASSERT_EQ(
+    loadMapFromYaml(path(g_tmp_dir) / path("scale_roundtrip.yaml"), loaded),
+    LOAD_MAP_SUCCESS);
+  ASSERT_EQ(loaded.info.width, 101u);
+  for (int i = 0; i < 101; i++) {
+    EXPECT_EQ(static_cast<int>(loaded.data[i]), i);
+  }
+}
+
 // Load a map holding every gray level in Scale mode. Gray levels between the two
 // thresholds must be interpolated onto [0, 100] rather than collapsed onto the
 // extremes, and the thresholds themselves must land on an exact gray level.
