@@ -21,6 +21,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <utility>
 
@@ -363,6 +364,24 @@ bool PlannerServer::validatePath(
   return true;
 }
 
+template<typename T>
+void PlannerServer::terminateWithError(
+  typename nav2::SimpleActionServer<T>::SharedPtr & action_server,
+  std::shared_ptr<typename T::Result> result,
+  const geometry_msgs::msg::PoseStamped & start,
+  const geometry_msgs::msg::PoseStamped & goal,
+  const std::string & planner_id,
+  const nav2_core::PlannerException & ex)
+{
+  exceptionWarning(start, goal, planner_id, ex, result->error_msg);
+  if constexpr (std::is_same_v<T, ActionToPose>) {
+    result->error_code = ex.toPoseErrorCode();
+  } else {
+    result->error_code = ex.throughPosesErrorCode();
+  }
+  action_server->terminate_current(result);
+}
+
 void PlannerServer::computePlanThroughPoses()
 {
   std::lock_guard<std::mutex> lock_reinit(param_handler_->getMutex());
@@ -489,50 +508,17 @@ void PlannerServer::computePlanThroughPoses()
     }
 
     action_server_poses_->succeeded_current(result);
-  } catch (nav2_core::InvalidPlanner & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::INVALID_PLANNER;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::StartOccupied & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::START_OCCUPIED;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::GoalOccupied & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::GOAL_OCCUPIED;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::NoValidPathCouldBeFound & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::NO_VALID_PATH;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::PlannerTimedOut & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::TIMEOUT;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::StartOutsideMapBounds & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::START_OUTSIDE_MAP;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::GoalOutsideMapBounds & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::GOAL_OUTSIDE_MAP;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::PlannerTFError & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::TF_ERROR;
-    action_server_poses_->terminate_current(result);
-  } catch (nav2_core::NoViapointsGiven & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::NO_VIAPOINTS_GIVEN;
-    action_server_poses_->terminate_current(result);
   } catch (nav2_core::PlannerCancelled &) {
     result->error_msg = "Goal was canceled. Canceling planning action.";
     RCLCPP_INFO(get_logger(), "%s", result->error_msg.c_str());
     action_server_poses_->terminate_all();
+  } catch (nav2_core::PlannerException & ex) {
+    terminateWithError<ActionThroughPoses>(
+      action_server_poses_, result, curr_start, curr_goal, goal->planner_id, ex);
   } catch (std::exception & ex) {
-    exceptionWarning(curr_start, curr_goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionThroughPosesResult::UNKNOWN;
-    action_server_poses_->terminate_current(result);
+    terminateWithError<ActionThroughPoses>(
+      action_server_poses_, result, curr_start, curr_goal, goal->planner_id,
+      nav2_core::PlannerException(ex.what()));
   }
 }
 
@@ -598,46 +584,17 @@ PlannerServer::computePlan()
         (" Waited " + std::to_string(costmap_wait) + "s for costmap update.").c_str() : "");
     }
     action_server_pose_->succeeded_current(result);
-  } catch (nav2_core::InvalidPlanner & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::INVALID_PLANNER;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::StartOccupied & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::START_OCCUPIED;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::GoalOccupied & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::GOAL_OCCUPIED;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::NoValidPathCouldBeFound & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::NO_VALID_PATH;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::PlannerTimedOut & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::TIMEOUT;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::StartOutsideMapBounds & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::START_OUTSIDE_MAP;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::GoalOutsideMapBounds & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::GOAL_OUTSIDE_MAP;
-    action_server_pose_->terminate_current(result);
-  } catch (nav2_core::PlannerTFError & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::TF_ERROR;
-    action_server_pose_->terminate_current(result);
   } catch (nav2_core::PlannerCancelled &) {
     result->error_msg = "Goal was canceled. Canceling planning action.";
     RCLCPP_INFO(get_logger(), "%s", result->error_msg.c_str());
     action_server_pose_->terminate_all();
+  } catch (nav2_core::PlannerException & ex) {
+    terminateWithError<ActionToPose>(
+      action_server_pose_, result, start, goal->goal, goal->planner_id, ex);
   } catch (std::exception & ex) {
-    exceptionWarning(start, goal->goal, goal->planner_id, ex, result->error_msg);
-    result->error_code = ActionToPoseResult::UNKNOWN;
-    action_server_pose_->terminate_current(result);
+    terminateWithError<ActionToPose>(
+      action_server_pose_, result, start, goal->goal, goal->planner_id,
+      nav2_core::PlannerException(ex.what()));
   }
 }
 
