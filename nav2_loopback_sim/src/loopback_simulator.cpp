@@ -23,7 +23,7 @@
 #include <tuple>
 #include <chrono>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
@@ -69,7 +69,7 @@ LoopbackSimulator::on_configure(const rclcpp_lifecycle::State & /*state*/)
   t_odom_to_base_link_.header.frame_id = odom_frame_id_;
   t_odom_to_base_link_.child_frame_id = base_frame_id_;
 
-  tf_manager_ = nav2::create_transform_manager(this, publish_scan_);
+  transform_manager_ = nav2::create_transform_manager(this, publish_scan_);
 
   // Subscriptions
   initial_pose_sub_ =
@@ -185,7 +185,7 @@ LoopbackSimulator::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   odom_pub_.reset();
   scan_pub_.reset();
   map_client_.reset();
-  tf_manager_.reset();
+  transform_manager_.reset();
   clock_publisher_.reset();
   param_validator_.reset();
   param_updater_.reset();
@@ -229,7 +229,7 @@ void LoopbackSimulator::getMap()
 void LoopbackSimulator::getBaseToLaserTf()
 {
   std::string transform_error;
-  const auto transform = tf_manager_->getLatestTransform(
+  const auto transform = transform_manager_->getLatestTransform(
     base_frame_id_, scan_frame_id_, 0.0, &transform_error);
   if (!transform) {
     RCLCPP_ERROR(get_logger(), "Transform lookup failed: %s", transform_error.c_str());
@@ -242,7 +242,7 @@ void LoopbackSimulator::getBaseToLaserTf()
 void LoopbackSimulator::setupTimerCallback()
 {
   t_odom_to_base_link_.header.stamp = this->now();
-  tf_manager_->sendTransform(t_odom_to_base_link_);
+  transform_manager_->sendTransform(t_odom_to_base_link_);
   if (publish_scan_ && !has_map_) {
     getMap();
   }
@@ -397,9 +397,9 @@ void LoopbackSimulator::publishTransforms(
   map_to_odom.header.stamp = now + rclcpp::Duration::from_seconds(update_dur_);
   odom_to_base_link.header.stamp = now;
   if (publish_map_odom_tf_) {
-    tf_manager_->sendTransform(map_to_odom);
+    transform_manager_->sendTransform(map_to_odom);
   }
-  tf_manager_->sendTransform(odom_to_base_link);
+  transform_manager_->sendTransform(odom_to_base_link);
 }
 
 void LoopbackSimulator::publishOdometry(

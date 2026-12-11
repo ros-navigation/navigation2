@@ -22,7 +22,7 @@
 #include <chrono>
 #include <algorithm>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rclcpp/logging.hpp"
 #include "rclcpp/time.hpp"
 #include "rclcpp/timer.hpp"
@@ -46,7 +46,7 @@ public:
     is_active_(false),
     base_transform_(nullptr)
   {
-    tf_manager_ = nav2::create_transform_manager(node_);
+    transform_manager_ = nav2::create_transform_manager(node_);
   }
 
   virtual ~TransformHandler()
@@ -54,7 +54,7 @@ public:
     if (is_active_) {
       deactivate();
     }
-    tf_manager_.reset();
+    transform_manager_.reset();
   }
 
   // Activate the tester before running tests
@@ -88,15 +88,15 @@ public:
     spin_thread_.reset();
   }
 
-  nav2::TransformManager::SharedPtr getTfManager() const
+  nav2::TransformManager::SharedPtr getTransformManager() const
   {
-    return tf_manager_;
+    return transform_manager_;
   }
 
   virtual void waitForTransform() const
   {
     if (is_active_) {
-      while (!tf_manager_->getLatestTransform("map", "base_link", 0.0).has_value()) {
+      while (!transform_manager_->getLatestTransform("map", "base_link", 0.0).has_value()) {
         std::this_thread::sleep_for(100ms);
       }
       RCLCPP_INFO(node_->get_logger(), "Transforms are available now!");
@@ -124,7 +124,7 @@ protected:
   void publishRobotTransform()
   {
     base_transform_->header.stamp = node_->now();
-    tf_manager_->sendTransform(*base_transform_);
+    transform_manager_->sendTransform(*base_transform_);
   }
 
   virtual void startRobotTransform(std::chrono::milliseconds tf_broadcast_period)
@@ -159,7 +159,7 @@ protected:
 
   // The tester must provide the robot pose through a transform
   std::unique_ptr<geometry_msgs::msg::TransformStamped> base_transform_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::TimerBase::SharedPtr transform_timer_;
 };
 

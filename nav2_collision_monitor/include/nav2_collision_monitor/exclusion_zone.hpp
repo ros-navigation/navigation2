@@ -31,7 +31,7 @@
 #include "tf2/LinearMath/Transform.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/msg/exclusion_zone_description.hpp"
 
@@ -59,7 +59,7 @@ public:
    * @brief ExclusionZone constructor
    * @param node Collision Monitor node pointer
    * @param zone_name Name of the exclusion zone
-   * @param tf_manager Shared pointer to a TF manager
+   * @param transform_manager Shared pointer to a TF manager
    * @param base_frame_id Robot base frame ID (source points are expressed in this frame)
    * @param global_frame_id Global (fixed) frame ID used to bridge the zone lookup in time
    * @param base_shift_correction Whether to correct the zone transform for base movement in time
@@ -67,7 +67,7 @@ public:
   ExclusionZone(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & zone_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     const bool base_shift_correction);
@@ -173,7 +173,7 @@ protected:
   std::string zone_name_;
 
   /// @brief Transform manager
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   /// @brief Robot base frame ID
   std::string base_frame_id_;
   /// @brief Global (fixed) frame ID, used to bridge the zone lookup in time

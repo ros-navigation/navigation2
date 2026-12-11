@@ -25,7 +25,7 @@
 #include "std_msgs/msg/header.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 
@@ -36,7 +36,7 @@ namespace nav2_map_server
  * @brief Looks up the transform for a vector object's header.
  * @param header Header containing the source frame and timestamp
  * @param target_frame Frame to transform the object into
- * @param tf_manager TF manager to use for the lookup
+ * @param transform_manager TF manager to use for the lookup
  * @param transform_tolerance Maximum wait time for the transform
  * @param transform Output transform from the header frame to the target frame
  * @param error_msg Optional TF failure details; cleared on success
@@ -45,7 +45,7 @@ namespace nav2_map_server
 bool lookupShapeTransform(
   const std_msgs::msg::Header & header,
   const std::string & target_frame,
-  const nav2::TransformManager::SharedPtr & tf_manager,
+  const nav2::TransformManager::SharedPtr & transform_manager,
   const double transform_tolerance,
   geometry_msgs::msg::TransformStamped & transform,
   std::string * error_msg = nullptr);

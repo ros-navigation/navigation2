@@ -23,7 +23,7 @@
 
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rclcpp/clock.hpp"
 #include "nav2_behavior_tree/bt_utils.hpp"
 
@@ -80,7 +80,7 @@ public:
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   geometry_msgs::msg::PoseStamped start_pose_;
 

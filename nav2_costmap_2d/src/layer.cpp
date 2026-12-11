@@ -39,7 +39,7 @@ namespace nav2_costmap_2d
 Layer::Layer()
 : layered_costmap_(nullptr),
   name_(),
-  tf_manager_(nullptr),
+  transform_manager_(nullptr),
   current_(false),
   enabled_(false)
 {}
@@ -48,13 +48,13 @@ void
 Layer::initialize(
   LayeredCostmap * parent,
   std::string name,
-  nav2::TransformManager * tf_manager,
+  nav2::TransformManager * transform_manager,
   const nav2::LifecycleNode::WeakPtr & node,
   rclcpp::CallbackGroup::SharedPtr callback_group)
 {
   layered_costmap_ = parent;
   name_ = name;
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   node_ = node;
   callback_group_ = callback_group;
   {

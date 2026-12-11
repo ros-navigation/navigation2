@@ -27,7 +27,7 @@
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Testing unit functions in docking server, smoke/system tests in python file
 
@@ -60,7 +60,7 @@ class DockingServerTFShim : public DockingServerShim
 public:
   DockingServerTFShim()
   : DockingServerShim() {}
-  nav2::TransformManager::SharedPtr getTfManager() {return tf_manager_;}
+  nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
 };
 
 // Test shim that retains the production robot-pose lookup.
@@ -69,7 +69,7 @@ class DockingServerRealTFShim : public DockingServer
 public:
   DockingServerRealTFShim()
   : DockingServer() {}
-  nav2::TransformManager::SharedPtr getTfManager() {return tf_manager_;}
+  nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
 };
 
 TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
@@ -98,14 +98,15 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   base_transform.header.frame_id = "odom";
   base_transform.child_frame_id = "base_link";
   base_transform.transform.rotation.w = 1.0;
-  node->getTfManager()->getRawBuffer()->setTransform(base_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(base_transform, "test_authority", true);
 
   geometry_msgs::msg::TransformStamped sensor_transform;
   sensor_transform.header.frame_id = "odom";
   sensor_transform.child_frame_id = "sensor";
   sensor_transform.transform.translation.x = 1.0;
   sensor_transform.transform.rotation.w = 1.0;
-  node->getTfManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority",
+      true);
 
   geometry_msgs::msg::PoseStamped target;
   target.header.frame_id = "sensor";
@@ -131,14 +132,14 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";
   base_transform.child_frame_id = "base_link";
-  ASSERT_TRUE(node->getTfManager()->getRawBuffer()->setTransform(
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(
       base_transform, "test_authority", true));
 
   geometry_msgs::msg::TransformStamped sensor_transform;
   sensor_transform.header.frame_id = "odom";
   sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(2.0);
   sensor_transform.child_frame_id = "sensor";
-  ASSERT_TRUE(node->getTfManager()->getRawBuffer()->setTransform(sensor_transform,
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform,
       "test_authority"));
 
   geometry_msgs::msg::PoseStamped target;
@@ -146,7 +147,7 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   target.header.frame_id = "sensor";
   sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(1.0);
   sensor_transform.transform.translation.x = 1.0;
-  ASSERT_TRUE(node->getTfManager()->getRawBuffer()->setTransform(sensor_transform,
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform,
       "test_authority"));
   geometry_msgs::msg::Twist command;
 
@@ -169,7 +170,7 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";
   base_transform.child_frame_id = "base_link";
-  ASSERT_TRUE(node->getTfManager()->getRawBuffer()->setTransform(
+  ASSERT_TRUE(node->getTransformManager()->getRawBuffer()->setTransform(
       base_transform, "test_authority", true));
 
   geometry_msgs::msg::TransformStamped sensor_transform;
@@ -177,7 +178,7 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
   sensor_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(1.0);
   sensor_transform.child_frame_id = "sensor";
   sensor_transform.transform.rotation.w = 1.0;
-  node->getTfManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority");
+  node->getTransformManager()->getRawBuffer()->setTransform(sensor_transform, "test_authority");
 
   geometry_msgs::msg::PoseStamped target;
   target.header.frame_id = "sensor";
@@ -642,7 +643,8 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   identity_transform.header.frame_id = "odom";
   identity_transform.child_frame_id = "odom";
   identity_transform.transform.rotation.w = 1.0;
-  node->getTfManager()->getRawBuffer()->setTransform(identity_transform, "test_authority", true);
+  node->getTransformManager()->getRawBuffer()->setTransform(identity_transform, "test_authority",
+      true);
 
   node->on_activate(rclcpp_lifecycle::State());
 
@@ -666,6 +668,49 @@ TEST(DockingServerTests, HandlesPluginStartFailure)
   auto result = future_result.get();
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(result.result->error_code, DockRobot::Result::FAILED_TO_DETECT_DOCK);
+
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
+TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
+{
+  auto node = std::make_shared<DockingServerShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_not_docked");
+
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->declare_parameter("exception_to_throw", "");
+  // TestFailureDock reports not docked and not charging
+  node->declare_parameter("dock_action_called", false);
+
+  node->on_configure(rclcpp_lifecycle::State());
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
+
+  UndockRobot::Goal goal;
+  goal.dock_type = "test_plugin";
+
+  auto future_goal = client->async_send_goal(goal);
+  rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+  auto goal_handle = future_goal.get();
+  ASSERT_TRUE(goal_handle);
+
+  auto future_result = client->async_get_result(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_result, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+
+  auto result = future_result.get();
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
+  EXPECT_TRUE(result.result->success);
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());

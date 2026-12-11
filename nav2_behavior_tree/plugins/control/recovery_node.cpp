@@ -43,7 +43,8 @@ void RecoveryNode::initialize()
       node, "robot_base_frame", this);
     global_frame_ = BT::deconflictPortAndParamFrame<std::string>(
       node, "global_frame", this);
-    tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+    transform_manager_ =
+      config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
     transform_staleness_threshold_ = node->declare_or_get_parameter(
       "transform_staleness_threshold", 0.0);
   }
@@ -54,7 +55,7 @@ void RecoveryNode::captureResetPose()
   if (reset_distance_ <= 0.0 || reset_pose_) {
     return;
   }
-  reset_pose_ = tf_manager_->getLatestPose(
+  reset_pose_ = transform_manager_->getLatestPose(
     global_frame_, robot_frame_, transform_staleness_threshold_);
 }
 
@@ -64,7 +65,7 @@ void RecoveryNode::checkRetryReset()
     return;
   }
 
-  const auto pose = tf_manager_->getLatestPose(
+  const auto pose = transform_manager_->getLatestPose(
     global_frame_, robot_frame_, transform_staleness_threshold_);
   if (!pose) {
     return;

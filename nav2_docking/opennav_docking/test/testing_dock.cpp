@@ -19,7 +19,7 @@
 #include "opennav_docking_core/charging_dock.hpp"
 #include "nav2_core/docking_exceptions.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking
 {

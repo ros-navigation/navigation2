@@ -42,7 +42,7 @@
 #include <vector>
 #include <chrono>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "tf2/convert.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 using namespace std::chrono_literals;
@@ -56,11 +56,11 @@ ObservationBuffer::ObservationBuffer(
   double expected_update_rate,
   double min_obstacle_height, double max_obstacle_height, double obstacle_max_range,
   double obstacle_min_range,
-  double raytrace_max_range, double raytrace_min_range, nav2::TransformManager & tf_manager,
+  double raytrace_max_range, double raytrace_min_range, nav2::TransformManager & transform_manager,
   std::string global_frame,
   std::string sensor_frame,
   double tf_tolerance)
-: tf_manager_(tf_manager),
+: transform_manager_(transform_manager),
   observation_keep_time_(rclcpp::Duration::from_seconds(observation_keep_time)),
   expected_update_rate_(rclcpp::Duration::from_seconds(expected_update_rate)),
   global_frame_(global_frame),
@@ -97,7 +97,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
   local_origin.point.y = 0;
   local_origin.point.z = 0;
   std::string tf_error_details;
-  const auto global_origin_transform = tf_manager_.getStampedTransform(
+  const auto global_origin_transform = transform_manager_.getStampedTransform(
     global_frame_, local_origin.header.frame_id,
     rclcpp::Time(local_origin.header.stamp), tf_tolerance_, &tf_error_details);
   if (!global_origin_transform) {
@@ -120,7 +120,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
   sensor_msgs::msg::PointCloud2 global_frame_cloud;
 
   // transform the point cloud
-  const auto global_frame_cloud_transform = tf_manager_.getStampedTransform(
+  const auto global_frame_cloud_transform = transform_manager_.getStampedTransform(
     global_frame_, cloud.header.frame_id, rclcpp::Time(cloud.header.stamp), tf_tolerance_,
       &tf_error_details);
   if (!global_frame_cloud_transform) {

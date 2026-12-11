@@ -35,7 +35,7 @@
 #include "nav2_util/pose_filter.hpp"
 #include "opennav_following/controller.hpp"
 #include "opennav_following/parameter_handler.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_following
 {
@@ -95,7 +95,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server);
 
   /**
@@ -261,7 +261,7 @@ protected:
 
   std::unique_ptr<Controller> controller_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace opennav_following
