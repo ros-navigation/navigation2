@@ -14,10 +14,12 @@
 
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
@@ -83,6 +85,7 @@ public:
 
   double mapOriginX() const {return map_->origin_x;}
   double lastPoseX() const {return last_published_pose_.pose.pose.position.x;}
+  void savePose() {savePoseToFile();}
 
   void updateMapTopic(const std::string & topic)
   {
@@ -162,6 +165,37 @@ TEST_F(PosePersistenceTest, test_pose_persistence_parameters)
   EXPECT_EQ(amcl->get_parameter("saved_pose_filepath").as_string(), "/tmp/new_path");
 
   amcl->deactivate();
+  amcl->cleanup();
+}
+
+TEST_F(PosePersistenceTest, failed_write_keeps_previous_pose_file)
+{
+  if (!std::filesystem::exists("/dev/full")) {
+    GTEST_SKIP() << "/dev/full is needed to make the write fail";
+  }
+
+  const std::string previous = "x: 1.5\ny: 2.5\nz: 0.0\nyaw: 0.5\n";
+  {
+    std::ofstream file(test_filepath_);
+    file << previous;
+  }
+  // Every write to the temporary file fails
+  std::filesystem::create_symlink("/dev/full", test_filepath_ + ".tmp");
+
+  rclcpp::NodeOptions options;
+  options.parameter_overrides(
+    {{"random_seed", 42},
+      {"saved_pose_filepath", test_filepath_}});
+  auto amcl = std::make_shared<AmclNodeTester>(options);
+  amcl->configure();
+  amcl->savePose();
+
+  EXPECT_FALSE(std::filesystem::is_symlink(test_filepath_));
+  std::ifstream file(test_filepath_);
+  std::stringstream contents;
+  contents << file.rdbuf();
+  EXPECT_EQ(contents.str(), previous);
+
   amcl->cleanup();
 }
 
