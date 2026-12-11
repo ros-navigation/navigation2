@@ -29,7 +29,7 @@
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "opennav_docking_core/controller.hpp"
 #include "pluginlib/class_loader.hpp"
 
@@ -46,11 +46,12 @@ public:
    * @brief Configure ROS 2 parameters and the collision checker.
    *
    * @param node Lifecycle node
-   * @param tf_manager Transform manager
+   * @param transform_manager Transform manager
    * @param base_frame Robot base frame
    */
   ControllerManager(
-    const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::LifecycleNode::SharedPtr & node,
+    nav2::TransformManager::SharedPtr transform_manager,
     std::string base_frame);
 
   /**
@@ -182,7 +183,7 @@ protected:
   double simulation_time_step_;
   double dock_collision_threshold_;
   double transform_tolerance_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::unique_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_sub_;
   std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> footprint_sub_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;

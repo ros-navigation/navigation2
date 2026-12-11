@@ -17,7 +17,7 @@
 #include <memory>
 #include <limits>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_util/geometry_utils.hpp"
@@ -34,7 +34,8 @@ GetCurrentPoseAction::GetCurrentPoseAction(
 : BT::ActionNodeBase(name, conf)
 {
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
-  tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
   transform_staleness_threshold_ = node->declare_or_get_parameter(
     "transform_staleness_threshold", 0.0);
   global_frame_ = BT::deconflictPortAndParamFrame<std::string>(
@@ -48,7 +49,7 @@ inline BT::NodeStatus GetCurrentPoseAction::tick()
   setStatus(BT::NodeStatus::RUNNING);
 
   std::string current_pose_error;
-  const auto current_pose = tf_manager_->getLatestPose(
+  const auto current_pose = transform_manager_->getLatestPose(
     global_frame_, robot_base_frame_, transform_staleness_threshold_, &current_pose_error);
   if (!current_pose) {
     RCLCPP_WARN(

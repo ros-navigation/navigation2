@@ -17,7 +17,7 @@
 #include <algorithm>
 #include <memory>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/clear_costmap_service.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 
@@ -138,7 +138,7 @@ bool ClearCostmapService::clearAroundPose(
   const std::vector<std::string> & plugins)
 {
   std::string global_pose_error;
-  const auto global_pose = costmap_.getTfManager()->transformStampedPose(
+  const auto global_pose = costmap_.getTransformManager()->transformStampedPose(
     costmap_.getGlobalFrameID(), pose, 0.0, &global_pose_error);
   if (!global_pose) {
     RCLCPP_ERROR(

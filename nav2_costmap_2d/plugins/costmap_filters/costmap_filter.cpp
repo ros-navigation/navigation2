@@ -42,7 +42,7 @@
 
 #include <exception>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "geometry_msgs/msg/point.hpp"
 
@@ -166,7 +166,7 @@ bool CostmapFilter::transformPose(
     in.z = 0.0;
 
     std::string tf_error_details;
-    const auto global_to_mask_transform = tf_manager_->getLatestTransform(
+    const auto global_to_mask_transform = transform_manager_->getLatestTransform(
       mask_frame, global_frame, transform_staleness_threshold_, &tf_error_details);
     if (!global_to_mask_transform) {
       RCLCPP_ERROR(logger_, "Failed to transform pose into costmap filter mask frame: %s",

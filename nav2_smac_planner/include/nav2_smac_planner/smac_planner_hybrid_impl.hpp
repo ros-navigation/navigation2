@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "nav2_smac_planner/smac_planner_hybrid.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // #define BENCHMARK_TESTING
 
@@ -58,7 +58,7 @@ SmacPlannerHybridT<NodeT>::~SmacPlannerHybridT()
 template<typename NodeT>
 void SmacPlannerHybridT<NodeT>::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformManager::SharedPtr/*tf_manager*/,
+  std::string name, nav2::TransformManager::SharedPtr/*transform_manager*/,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
   _node = parent;

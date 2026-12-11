@@ -33,7 +33,7 @@
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 
 namespace nav2_smac_planner
@@ -62,12 +62,12 @@ public:
    * @brief Configuring plugin
    * @param parent Lifecycle node pointer
    * @param name Name of plugin map
-   * @param tf_manager Shared pointer to the transform manager
+   * @param transform_manager Shared pointer to the transform manager
    * @param costmap_ros Costmap2DROS object
    */
   void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    std::string name, nav2::TransformManager::SharedPtr tf_manager,
+    std::string name, nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
 
   /**

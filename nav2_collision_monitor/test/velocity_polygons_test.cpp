@@ -31,7 +31,7 @@
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/polygon.hpp"
@@ -105,11 +105,11 @@ public:
   VelocityPolygonWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & polygon_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     double transform_tolerance)
   : nav2_collision_monitor::VelocityPolygon(
-      node, polygon_name, tf_manager, base_frame_id, transform_tolerance)
+      node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
   {
   }
 
@@ -159,7 +159,7 @@ protected:
 
   std::shared_ptr<VelocityPolygonWrapper> velocity_polygon_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };  // Tester
 
 Tester::Tester()
@@ -170,7 +170,7 @@ Tester::Tester()
   test_node_->configure();
   test_node_->activate();
 
-  tf_manager_ = nav2::create_transform_manager(test_node_);
+  transform_manager_ = nav2::create_transform_manager(test_node_);
 }
 
 Tester::~Tester()
@@ -179,7 +179,7 @@ Tester::~Tester()
 
   test_node_.reset();
 
-  tf_manager_.reset();
+  transform_manager_.reset();
 }
 
 void Tester::setCommonParameters(const std::string & polygon_name, const std::string & action_type)
@@ -305,7 +305,7 @@ void Tester::createVelocityPolygon(const std::string & action_type, const bool i
 
   velocity_polygon_ = std::make_shared<VelocityPolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(velocity_polygon_->configure());
   velocity_polygon_->activate();
 }

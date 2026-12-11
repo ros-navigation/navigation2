@@ -173,7 +173,7 @@ protected:
    * @brief Initialize required ROS transformations
    */
   void initTransforms();
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   bool sent_first_transform_{false};
   bool latest_tf_valid_{false};
   tf2::Transform latest_tf_;

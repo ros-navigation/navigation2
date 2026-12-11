@@ -20,7 +20,7 @@
 #include <string>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rclcpp/clock.hpp"
 
 #include "behaviortree_cpp/decorator_node.h"
@@ -80,7 +80,7 @@ private:
 
   nav2::LifecycleNode::SharedPtr node_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   double transform_staleness_threshold_;
 
   geometry_msgs::msg::PoseStamped start_pose_;

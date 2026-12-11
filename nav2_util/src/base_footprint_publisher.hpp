@@ -24,7 +24,7 @@
 #include "tf2_msgs/msg/tf_message.hpp"
 #include "tf2_ros/transform_listener.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -41,8 +41,10 @@ class BaseFootprintPublisherListener : public tf2_ros::TransformListener
 {
 public:
   BaseFootprintPublisherListener(
-    nav2::TransformManager & tf_manager, bool spin_thread, rclcpp::Node & node)  //  nosemgrep
-  : tf2_ros::TransformListener(*tf_manager.getRawBuffer(), spin_thread), tf_manager_(tf_manager)
+    nav2::TransformManager & transform_manager, bool spin_thread,
+    rclcpp::Node & node)  //  nosemgrep
+  : tf2_ros::TransformListener(*transform_manager.getRawBuffer(), spin_thread),
+    transform_manager_(transform_manager)
   {
     base_link_frame_ = nav2::declare_or_get_parameter(
       &node, "base_link_frame", std::string("base_link"));
@@ -82,14 +84,14 @@ public:
         transform.transform.rotation.z = q.z();
         transform.transform.rotation.w = q.w();
 
-        tf_manager_.sendTransform(transform);
+        transform_manager_.sendTransform(transform);
         return;
       }
     }
   }
 
 protected:
-  nav2::TransformManager & tf_manager_;
+  nav2::TransformManager & transform_manager_;
   std::string base_link_frame_, base_footprint_frame_;
 };
 
@@ -109,13 +111,13 @@ public:
   : Node("base_footprint_publisher", options)
   {
     RCLCPP_INFO(get_logger(), "Creating base footprint publisher");
-    tf_manager_ = nav2::create_transform_manager(this, false);
+    transform_manager_ = nav2::create_transform_manager(this, false);
     listener_publisher_ = std::make_shared<BaseFootprintPublisherListener>(
-      *tf_manager_, true, *this);
+      *transform_manager_, true, *this);
   }
 
 protected:
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::shared_ptr<BaseFootprintPublisherListener> listener_publisher_;
 };
 

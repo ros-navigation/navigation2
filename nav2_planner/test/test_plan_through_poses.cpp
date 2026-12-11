@@ -31,7 +31,7 @@
 #include "nav2_msgs/action/compute_path_through_poses.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Some parameters for planner server
 static const double EXPECTED_PLANNER_FREQ{20.0};
@@ -115,7 +115,7 @@ TEST(PlannerCleanupTest, ReleasesPluginManagersBeforeCostmapLayers)
 
   // Navfn retains the shared manager until its plugin instance is destroyed.
   costmap->getLayeredCostmap()->addPlugin(
-    std::make_shared<CleanupOrderLayer>(costmap->getTfManager(), layer_destroyed));
+    std::make_shared<CleanupOrderLayer>(costmap->getTransformManager(), layer_destroyed));
   EXPECT_EQ(planner->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
   EXPECT_TRUE(layer_destroyed);
 }
@@ -158,7 +158,7 @@ protected:
   nav_msgs::msg::OccupancyGrid map_;
   nav2::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_publisher_;
 
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::TimerBase::SharedPtr broadcast_timer_;
 
   ActionClient::SharedPtr action_client_;
@@ -176,7 +176,7 @@ Tester::Tester()
   executor_->add_node(tester_node_->get_node_base_interface());
   executor_thread_ = std::make_unique<nav2::NodeThread>(executor_);
 
-  tf_manager_ = nav2::create_transform_manager(tester_node_, false);
+  transform_manager_ = nav2::create_transform_manager(tester_node_, false);
   action_client_ = tester_node_->create_action_client<Action>("compute_path_through_poses");
 
   map_publisher_ = tester_node_->create_publisher<nav_msgs::msg::OccupancyGrid>(
@@ -191,7 +191,7 @@ Tester::~Tester()
   action_client_.reset();
   broadcast_timer_.reset();
   map_publisher_.reset();
-  tf_manager_.reset();
+  transform_manager_.reset();
   executor_thread_.reset();
   executor_.reset();
   tester_node_.reset();
@@ -358,7 +358,7 @@ void Tester::broadcastRobotPose()
   pose.transform.rotation.z = 0.0;
   pose.transform.rotation.w = 1.0;
 
-  tf_manager_->sendTransform(pose);
+  transform_manager_->sendTransform(pose);
 }
 
 void Tester::publishMap()
