@@ -28,6 +28,7 @@
 #include "nav2_util/path_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "nav2_controller/controller_server.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::chrono_literals;
 using rcl_interfaces::msg::ParameterType;
@@ -947,6 +948,11 @@ geometry_msgs::msg::PoseStamped ControllerServer::getCurrentRobotPose()
 
 void ControllerServer::speedLimitCallback(const nav2_msgs::msg::SpeedLimit::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received speed limit message is malformed. Rejecting.");
+    return;
+  }
+
   ControllerMap::iterator it;
   for (it = controllers_.begin(); it != controllers_.end(); ++it) {
     it->second->setSpeedLimit(msg->speed_limit, msg->percentage);

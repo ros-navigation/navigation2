@@ -649,6 +649,32 @@ TEST_F(TestNode, testOverrideLethalCostOutsideMaskWithCrossingFootprint)
   reset();
 }
 
+TEST(KeepoutFilterMask, RejectsShortData)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("short_mask_test");
+  node->declare_parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC);
+  auto tf_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+  KeepoutFilterTFTestable filter;
+  filter.initialize(&layers, FILTER_NAME, tf_manager.get(), node, nullptr);
+  filter.initializeFilter(INFO_TOPIC);
+
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "map";
+  mask->info.resolution = 1.0;
+  mask->info.width = 10;
+  mask->info.height = 10;
+  mask->data.resize(99);  // one short of 10x10
+
+  filter.maskCallback(mask);
+  EXPECT_FALSE(filter.isActive());
+
+  mask->data.resize(100);
+  filter.maskCallback(mask);
+  EXPECT_TRUE(filter.isActive());
+  filter.resetFilter();
+}
+
 int main(int argc, char ** argv)
 {
   // Initialize the system

@@ -19,6 +19,7 @@
 #include "nav2_core/following_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -207,6 +208,10 @@ void FollowingServer::followObject()
         dynamic_pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
           pose_topic,
           [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+            if (!nav2::validateMsg(*pose)) {
+              RCLCPP_ERROR(get_logger(), "Received detected pose message is malformed. Rejecting.");
+              return;
+            }
             detected_dynamic_pose_ = *pose;
           },
           nav2::qos::StandardTopicQoS(1));  // Only want the most recent pose

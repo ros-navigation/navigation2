@@ -588,7 +588,9 @@ TEST(SimpleNonChargingDockTests, SubscriptionCallback)
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
   // Publish a message to trigger the subscription callback.
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 
@@ -696,7 +698,9 @@ TEST(SimpleNonChargingDockTests, SubscriptionPersistent)
   }
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 
