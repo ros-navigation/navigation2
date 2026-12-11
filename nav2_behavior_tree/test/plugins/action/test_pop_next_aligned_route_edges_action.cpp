@@ -309,25 +309,6 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_missing_current_pose_fails)
   expectNodes({{0.0, 0.0}, {1.0, 0.0}});
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_zero_length_edge_skipped)
-{
-  // Two nodes at the same position
-  setRobotPose(0.0, 0.0);
-  blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {1.0, 0.0}, {1.0, 1.0}}, 1));
-
-  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  expectNodes({{0.0, 0.0}, {1.0, 0.0}});
-  EXPECT_NEAR(heading(), 0.0, 1e-9);
-
-  // Zero-length edge skipped
-  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  expectNodes({{1.0, 0.0}, {1.0, 1.0}});
-  EXPECT_NEAR(heading(), M_PI_2, 1e-9);
-
-  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
-  EXPECT_TRUE(routeComplete());
-}
-
 TEST_F(PopNextAlignedRouteEdgesTestFixture, test_no_approach_within_node_tolerance)
 {
   // Within node_tolerance of the first node
@@ -362,19 +343,6 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merges_aligned_edges)
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{3.0, 0.05}, {3.0, 1.0}});
   EXPECT_NEAR(heading(), M_PI_2, 1e-9);
-
-  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
-  EXPECT_TRUE(routeComplete());
-}
-
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merge_skips_zero_length_edges)
-{
-  useMergeAngle(0.1);
-  setRobotPose(0.0, 0.0);
-  blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, 1));
-
-  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  expectNodes({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}});
 
   EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
   EXPECT_TRUE(routeComplete());

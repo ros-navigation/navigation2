@@ -26,9 +26,6 @@ namespace nav2_behavior_tree
 
 namespace
 {
-// Edges shorter than this have no heading and are skipped
-constexpr double kMinSegmentLength = 1e-3;
-
 double segmentHeading(const geometry_msgs::msg::Point & a, const geometry_msgs::msg::Point & b)
 {
   return std::atan2(b.y - a.y, b.x - a.x);
@@ -70,30 +67,13 @@ void PopNextAlignedRouteEdges::updateRoute(const nav2_msgs::msg::Route & route)
   next_edge_idx_ = 0;
 }
 
-void PopNextAlignedRouteEdges::skipZeroLengthEdges()
-{
-  while (next_edge_idx_ < route_.edges.size()) {
-    const auto & edge = route_.edges[next_edge_idx_];
-    if (nav2_util::geometry_utils::euclidean_distance(edge.start, edge.end) > kMinSegmentLength) {
-      return;
-    }
-    ++next_edge_idx_;
-  }
-}
-
 void PopNextAlignedRouteEdges::appendEdge(
   nav2_msgs::msg::Route & next_edges,
   size_t edge_idx) const
 {
-  const auto & edge = route_.edges[edge_idx];
-  next_edges.edges.push_back(edge);
-
-  // Use the route's node if the route has one node per edge end
-  if (route_.nodes.size() == route_.edges.size() + 1) {
-    next_edges.nodes.push_back(route_.nodes[edge_idx + 1]);
-  } else {
-    next_edges.nodes.push_back(makeNode(edge.end));
-  }
+  // Routes have one more node than edges, so edge i ends on node i + 1
+  next_edges.edges.push_back(route_.edges[edge_idx]);
+  next_edges.nodes.push_back(route_.nodes[edge_idx + 1]);
 }
 
 void PopNextAlignedRouteEdges::appendAlignedEdges(
@@ -104,18 +84,9 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
     return;
   }
 
-  while (true) {
-    skipZeroLengthEdges();
-    if (next_edge_idx_ >= route_.edges.size()) {
-      return;
-    }
-
+  while (next_edge_idx_ < route_.edges.size()) {
     const auto & edge = route_.edges[next_edge_idx_];
     const auto & last = next_edges.edges.back();
-    if (nav2_util::geometry_utils::euclidean_distance(last.end, edge.start) > kMinSegmentLength) {
-      return;
-    }
-
     const double turn = angles::shortest_angular_distance(
       segmentHeading(last.start, last.end), segmentHeading(edge.start, edge.end));
     if (std::fabs(turn) > max_merge_angle) {
@@ -172,7 +143,7 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
     const auto & robot = current_pose.pose.position;
     const auto & first_node = route_.nodes.front();
     const double dist = nav2_util::geometry_utils::euclidean_distance(robot, first_node.position);
-    if (dist > node_tolerance && dist > kMinSegmentLength) {
+    if (dist > node_tolerance) {
       // The approach is off the route, so it is never merged with route edges
       nav2_msgs::msg::RouteEdge approach;
       approach.start = robot;
@@ -183,18 +154,12 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   }
 
   if (next_edges.edges.empty()) {
-    skipZeroLengthEdges();
     if (next_edge_idx_ >= route_.edges.size()) {
       setOutput("route_complete", true);
       return BT::NodeStatus::FAILURE;
     }
 
-    const auto & edge = route_.edges[next_edge_idx_];
-    if (route_.nodes.size() == route_.edges.size() + 1) {
-      next_edges.nodes.push_back(route_.nodes[next_edge_idx_]);
-    } else {
-      next_edges.nodes.push_back(makeNode(edge.start));
-    }
+    next_edges.nodes.push_back(route_.nodes[next_edge_idx_]);
     appendEdge(next_edges, next_edge_idx_);
     ++next_edge_idx_;
 

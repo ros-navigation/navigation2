@@ -99,13 +99,8 @@ private:
   void updateRoute(const nav2_msgs::msg::Route & route);
 
   /**
-   * @brief Advances next_edge_idx_ past zero-length edges
-   */
-  void skipZeroLengthEdges();
-
-  /**
-   * @brief Appends the following edges that continue from the last edge of next_edges
-   * and are within max_merge_angle of its heading
+   * @brief Appends the following edges that are within max_merge_angle of the heading of
+   * the last edge of next_edges
    * @param next_edges Route to extend, with at least one edge
    * @param max_merge_angle Largest heading change between consecutive edges (rad)
    */
