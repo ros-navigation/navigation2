@@ -37,15 +37,10 @@
 #ifndef NAV2_COSTMAP_2D__ROUTE_CORRIDOR_LAYER_HPP_
 #define NAV2_COSTMAP_2D__ROUTE_CORRIDOR_LAYER_HPP_
 
-#include <array>
-#include <cstdint>
 #include <mutex>
-#include <string>
 #include <vector>
 
 #include "nav2_costmap_2d/costmap_layer.hpp"
-#include "action_msgs/msg/goal_status_array.hpp"
-#include "geometry_msgs/msg/point.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/subscription.hpp"
 
@@ -64,7 +59,7 @@ public:
   void onInitialize() override;
 
   /**
-   * @brief Keep the latest path across costmap clears and resets.
+   * @brief Clear the stored path and corridor mask.
    */
   void reset() override;
 
@@ -102,16 +97,10 @@ public:
 
 protected:
   /**
-   * @brief Convert the new path in to segments (straight lines).
+   * @brief Transform and store the new path in the costmap global frame.
    * @param path Path message in any frame, transformed to the costmap global frame
    */
   void pathCallback(const nav_msgs::msg::Path::SharedPtr path);
-
-  /** @brief Clear the corridor when the latest navigation goal succeeds or aborts. */
-  void goalStatusCallback(const action_msgs::msg::GoalStatusArray::SharedPtr status);
-
-  /** @brief Reset the master costmap and the other plugins and filters. */
-  void resetCorridorStates(Costmap2D & master);
 
   /**
    * @brief Build the corridor mask and layer costmap.
@@ -127,19 +116,9 @@ protected:
    */
   bool insideCorridor(double wx, double wy) const;
 
-  struct Segment
-  {
-    geometry_msgs::msg::Point start;
-    geometry_msgs::msg::Point end;
-  };
   nav2::Subscription<nav_msgs::msg::Path>::SharedPtr path_sub_;
-  std::vector<nav2::Subscription<action_msgs::msg::GoalStatusArray>::SharedPtr> goal_status_subs_;
-  std::array<uint8_t, 16> latest_goal_id_{};
-  int64_t latest_goal_stamp_{-1};
-  bool goal_finished_{false};
-  bool goal_clear_pending_{false};
   std::mutex mutex_;
-  std::vector<Segment> path_segments_;
+  nav_msgs::msg::Path path_;
   std::vector<bool> corridor_cells_;
   std::vector<size_t> boundary_indices_;
   double max_deviation_{1.0};

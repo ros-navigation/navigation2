@@ -19,6 +19,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_util/robot_utils.hpp"
 
@@ -41,10 +42,6 @@ void RouteCorridorLayer::onInitialize()
   // The topics that we'll subscribe to from the parameter server
   std::string path_topic;
 
-  // The goal topic can change whether we use navigate to pose or navigate through pose.
-  // As is suggested this will be removed in future commits.
-  std::vector<std::string> goal_status_topics;
-
   // Declare parameters
   enabled_ = node->declare_or_get_parameter(name_ + "." + "enabled", true);
   max_deviation_ = node->declare_or_get_parameter(name_ + ".max_deviation", 1.0);
@@ -52,10 +49,6 @@ void RouteCorridorLayer::onInitialize()
     name_ + "." + "path_topic", std::string("plan"));
   const auto recovery_cost = node->declare_or_get_parameter(
     name_ + "." + "recovery_cost", 200);
-  goal_status_topics = node->declare_or_get_parameter(
-    name_ + ".goal_status_topics",
-    std::vector<std::string>{
-      "navigate_to_pose/_action/status", "navigate_through_poses/_action/status"});
 
   if (!std::isfinite(max_deviation_) || max_deviation_ <= 0.0) {
     throw std::invalid_argument("RouteCorridorLayer: max_deviation must be positive and finite");
@@ -76,15 +69,6 @@ void RouteCorridorLayer::onInitialize()
     joinWithParentNamespace(path_topic),
     std::bind(&RouteCorridorLayer::pathCallback, this, std::placeholders::_1),
     rclcpp::QoS(1).reliable(), callback_group_);
-
-  // goal status subscriber and goalStatusCallback: when goal is reached or aborted
-  // clear the corridor and reset costmaps
-  for (const auto & topic : goal_status_topics) {
-    goal_status_subs_.push_back(node->create_subscription<action_msgs::msg::GoalStatusArray>(
-        joinWithParentNamespace(topic),
-        std::bind(&RouteCorridorLayer::goalStatusCallback, this, std::placeholders::_1),
-        rclcpp::QoS(1).reliable().transient_local(), callback_group_));
-  }
 }
 
 void RouteCorridorLayer::matchSize()
@@ -96,14 +80,15 @@ void RouteCorridorLayer::matchSize()
 
 void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
 {
-  std::vector<Segment> new_segments;
-  geometry_msgs::msg::Point previous;
+  nav_msgs::msg::Path transformed_path;
+  transformed_path.header = path->header;
+  transformed_path.poses.reserve(path->poses.size());
   RCLCPP_INFO(
   logger_, "Corridor received path: %zu poses, frame='%s'",
   path->poses.size(), path->header.frame_id.c_str());
   const auto & frame = layered_costmap_->getGlobalFrameID();
-  for (size_t i = 0; i < path->poses.size(); ++i) {
-    auto pose = path->poses[i];
+  transformed_path.header.frame_id = frame;
+  for (auto pose : path->poses) {
     if (pose.header.frame_id.empty()) {
       pose.header = path->header;
     }
@@ -116,79 +101,11 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
       }
       pose = transformed;
     }
-    const auto & point = pose.pose.position;
-    if (i > 0) {
-      new_segments.push_back({previous, point});
-    }
-    previous = point;
+    transformed_path.poses.push_back(std::move(pose));
   }
   std::lock_guard<std::mutex> lock(mutex_);
-  // if (goal_finished_) {
-  //   return;
-  // }
-  path_segments_ = std::move(new_segments);  // Incoming path replaces the previous path.
+  path_ = std::move(transformed_path);  // Incoming path replaces the previous path.
   built_ = false;
-}
-
-void RouteCorridorLayer::goalStatusCallback(
-  const action_msgs::msg::GoalStatusArray::SharedPtr status)
-{
-  if (status->status_list.empty()) {
-    return;
-  }
-  const auto stamp = [](const action_msgs::msg::GoalStatus & goal) {
-      return rclcpp::Time(goal.goal_info.stamp).nanoseconds();
-    };
-  const auto newest = std::max_element(
-    status->status_list.begin(), status->status_list.end(),
-    [&stamp](const auto & a, const auto & b) {return stamp(a) < stamp(b);});
-  std::lock_guard<std::mutex> lock(mutex_);
-  const int64_t goal_stamp = stamp(*newest);
-  if (goal_stamp < latest_goal_stamp_) {
-    return;
-  }
-  const bool new_goal = latest_goal_stamp_ < 0 || newest->goal_info.goal_id.uuid != latest_goal_id_;
-  if (new_goal) {
-    latest_goal_id_ = newest->goal_info.goal_id.uuid;
-    latest_goal_stamp_ = goal_stamp;
-    goal_finished_ = false;
-  }
-  using action_msgs::msg::GoalStatus;
-  if (goal_finished_ ||
-    (newest->status != GoalStatus::STATUS_SUCCEEDED &&
-    newest->status != GoalStatus::STATUS_ABORTED))
-  {
-    return;
-  }
-  goal_finished_ = true;
-  goal_clear_pending_ = true;
-  path_segments_.clear();
-  boundary_indices_.clear();
-  std::fill(corridor_cells_.begin(), corridor_cells_.end(), false);
-  std::lock_guard<Costmap2D::mutex_t> grid_lock(*getMutex());
-  resetMaps();
-  built_ = false;
-  RCLCPP_INFO(
-    logger_, "Navigation goal %s: cleared corridor mask; costmap reset queued",
-    newest->status == GoalStatus::STATUS_SUCCEEDED ? "succeeded" : "aborted");
-}
-
-// Clear costmaps
-void RouteCorridorLayer::resetCorridorStates(Costmap2D & master)
-{
-  // The caller runs in the costmap update thread with the costmap locked.
-  master.resetMap(0, 0, master.getSizeInCellsX(), master.getSizeInCellsY());
-  for (const auto & plugin : *layered_costmap_->getPlugins()) {
-    if (plugin.get() != this) {
-      plugin->reset();
-    }
-  }
-  for (const auto & filter : *layered_costmap_->getFilters()) {
-    if (filter.get() != this) {
-      filter->reset();
-    }
-  }
-  goal_clear_pending_ = false;
 }
 
 void RouteCorridorLayer::updateCosts(
@@ -197,9 +114,6 @@ void RouteCorridorLayer::updateCosts(
   std::lock_guard<std::mutex> lock(mutex_);
   if (!enabled_) {
     return;
-  }
-  if (goal_clear_pending_) {
-    resetCorridorStates(master);
   }
   std::lock_guard<Costmap2D::mutex_t> grid_lock(*getMutex());
   if (!built_ || getSizeInCellsX() != master.getSizeInCellsX() ||
@@ -236,28 +150,19 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
   const size_t cell_count = static_cast<size_t>(width) * height;
   corridor_cells_.assign(cell_count, false);  // A boolean mask of corridor cells.
   std::vector<size_t> corridor_indices;
-  // Fewer than two segments: publish a clear mask and reset costmaps.
-  // boundary_indices_.clear();
-  // if (path_segments_.size() < 2) {
-  //   built_ = true;
-
-  //   path_segments_.clear();
-  //   RCLCPP_INFO(
-  //     logger_, "Cleared corridor mask (%u x %u cells; excludes publishing)",
-  //     getSizeInCellsX(), getSizeInCellsY());
-  //   resetCorridorStates(master);
-  //   return;
-  // }
-  for (const auto & segment : path_segments_) {
-    const double dx = segment.end.x - segment.start.x;
-    const double dy = segment.end.y - segment.start.y;
+  // Consecutive poses define each straight route segment.
+  for (size_t i = 1; i < path_.poses.size(); ++i) {
+    const auto & start = path_.poses[i - 1].pose.position;
+    const auto & end = path_.poses[i].pose.position;
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
     const double length_sq = dx * dx + dy * dy;
     int unused_x, min_y, max_y;
     master.worldToMapEnforceBounds(
-      master.getOriginX(), std::min(segment.start.y, segment.end.y) - max_deviation_,
+      master.getOriginX(), std::min(start.y, end.y) - max_deviation_,
       unused_x, min_y);
     master.worldToMapEnforceBounds(
-      master.getOriginX(), std::max(segment.start.y, segment.end.y) + max_deviation_,
+      master.getOriginX(), std::max(start.y, end.y) + max_deviation_,
       unused_x, max_y);
 
     // Iterate only the region near the segments to save compute.
@@ -268,13 +173,13 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
       double t_min = 0.0;
       double t_max = 1.0;
       if (dy != 0.0) {
-        const double t1 = (wy - max_deviation_ - segment.start.y) / dy;
-        const double t2 = (wy + max_deviation_ - segment.start.y) / dy;
+        const double t1 = (wy - max_deviation_ - start.y) / dy;
+        const double t2 = (wy + max_deviation_ - start.y) / dy;
         t_min = std::clamp(std::min(t1, t2), 0.0, 1.0);
         t_max = std::clamp(std::max(t1, t2), 0.0, 1.0);
       }
-      const double x1 = segment.start.x + t_min * dx;
-      const double x2 = segment.start.x + t_max * dx;
+      const double x1 = start.x + t_min * dx;
+      const double x2 = start.x + t_max * dx;
       int min_x, max_x, unused_y;
       master.worldToMapEnforceBounds(
         std::min(x1, x2) - max_deviation_, wy, min_x, unused_y);
@@ -287,9 +192,9 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
         }
         master.mapToWorld(x, y, wx, wy);
         const double t = length_sq > 0.0 ? std::clamp(
-          ((wx - segment.start.x) * dx + (wy - segment.start.y) * dy) / length_sq,
+          ((wx - start.x) * dx + (wy - start.y) * dy) / length_sq,
           0.0, 1.0) : 0.0;
-        if (std::hypot(wx - segment.start.x - t * dx, wy - segment.start.y - t * dy) <=
+        if (std::hypot(wx - start.x - t * dx, wy - start.y - t * dy) <=
           max_deviation_)
         {
           corridor_cells_[index] = true;
@@ -322,7 +227,6 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
     }
   }
   built_ = true;
-  // path_segments_.clear();
   // Measure construction time.
   const double build_ms = std::chrono::duration<double, std::milli>(
     std::chrono::steady_clock::now() - build_start).count();
@@ -367,9 +271,8 @@ void RouteCorridorLayer::updateBounds(
 void RouteCorridorLayer::reset()
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  path_segments_.clear();
+  path_.poses.clear();
   built_ = false;
-  // Not sure if needed, needs testing
   boundary_indices_.clear();
   std::fill(corridor_cells_.begin(), corridor_cells_.end(), false);
   std::lock_guard<Costmap2D::mutex_t> grid_lock(*getMutex());
