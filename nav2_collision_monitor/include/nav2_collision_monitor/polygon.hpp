@@ -110,7 +110,7 @@ public:
    */
   bool isTriggered(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-    std::vector<Point> & out_triggering_points);
+    std::vector<TriggeringPoint> & out_triggering_points);
 
   /**
    * @brief Reset temporal debounce state.
@@ -165,39 +165,32 @@ public:
   virtual void updatePolygon(const Velocity & /*cmd_vel_in*/);
 
   /**
-   * @brief Gets number of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param out_triggering_points Output array of triggering points.
+   * @brief Gets number of points inside the polygon as if it was moved to the given pose.
+   * @param points Input array of points to be checked, in the initial frame
+   * @param source_name Name of the data source of the points
+   * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon. If there are no points,
    * returns zero value.
    */
   virtual int getPointsInside(
     const std::vector<Point> & points,
-    std::vector<Point> & out_triggering_points) const;
-
-  /**
-   * @brief Gets indices of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param out_triggering_indices Output array of triggering points indices
-   * @return Number of points inside polygon. If there are no points,
-   * returns zero value.
-   */
-  virtual int getPointsInside(
-    const std::vector<Point> & points,
-    std::vector<std::size_t> & out_triggering_indices) const;
+    const std::string & source_name,
+    const Pose & pose,
+    std::vector<TriggeringPoint> & out_triggering_points) const;
 
   /**
    * @brief Gets number of points inside given polygon
    * @param sources_collision_points_map Map containing source name as key,
    * and input array of source's points to be checked as value
-   * @param out_triggering_points Output array of triggering points.
+   * @param out_triggering_points Output array of triggering points, named after their source.
    * @return Number of points inside polygon,
    * for sources in map that are associated with current polygon.
    * If there are no points, returns zero value.
    */
   virtual int getPointsInside(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-    std::vector<Point> & out_triggering_points) const;
+    std::vector<TriggeringPoint> & out_triggering_points) const;
 
 
   /**
@@ -206,14 +199,15 @@ public:
    * @param collision_points Input 2D obstacle points
    * @param velocity Simulated robot velocity
    * @param out_triggering_points Output vector receiving the original points
-   * responsible for the collision (populated only on a triggering step)
+   * responsible for the collision (populated only on a triggering step),
+   * named after their source
    * @return Estimated time before a collision. If there is no collision,
    * return value will be negative.
    */
   double getCollisionTime(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     const Velocity & velocity,
-    std::vector<Point> & out_triggering_points) const;
+    std::vector<TriggeringPoint> & out_triggering_points) const;
 
   /**
    * @brief Publishes polygon message into a its own topic

@@ -32,7 +32,7 @@ namespace nav2_collision_monitor
 CollisionMonitor::CollisionMonitor(const rclcpp::NodeOptions & options)
 : nav2::LifecycleNode("collision_monitor", options),
   enabled_{true}, process_active_(false),
-  robot_action_prev_{DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<Point>()},
+  robot_action_prev_{DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<TriggeringPoint>()},
   stop_stamp_{0, 0, get_clock()->get_clock_type()}, stop_pub_timeout_(1.0, 0.0)
 {
 }
@@ -153,7 +153,7 @@ CollisionMonitor::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   process_active_ = false;
 
   // Reset action type to default after worker deactivating
-  robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<Point>()};
+  robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<TriggeringPoint>()};
 
   // Deactivating polygons
   for (std::shared_ptr<Polygon> polygon : polygons_) {
@@ -437,7 +437,7 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
   std::unordered_map<std::string, std::vector<Point>> sources_collision_points_map;
 
   // By default - there is no action
-  Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<Point>()};
+  Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<TriggeringPoint>()};
   // Polygon causing robot action (if any)
   std::shared_ptr<Polygon> action_polygon;
 
@@ -558,7 +558,7 @@ bool CollisionMonitor::processStopSlowdownLimit(
   Action & robot_action) const
 {
   // Single pass: collect in-polygon points while isTriggered counts them.
-  std::vector<Point> triggering_points;
+  std::vector<TriggeringPoint> triggering_points;
   if (polygon->isTriggered(sources_collision_points_map, triggering_points)) {
     if (polygon->getActionType() == STOP) {
       // Setting up zero velocity for STOP model
@@ -618,7 +618,7 @@ bool CollisionMonitor::processApproach(
   Action & robot_action) const
 {
   // Obtain time before a collision, capturing the responsible points at the collision step.
-  std::vector<Point> triggering_points;
+  std::vector<TriggeringPoint> triggering_points;
   const double collision_time = polygon->getCollisionTime(sources_collision_points_map, velocity,
       triggering_points);
   if (collision_time >= 0.0) {

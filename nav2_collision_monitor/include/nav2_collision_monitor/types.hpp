@@ -56,6 +56,15 @@ struct Point
   double x;  // x-coordinate of point
   double y;  // y-coordinate of point
   double z = 0.0;  // z-coordinate of point (0 for inherently-2D sources)
+};
+
+/**
+ * @brief Point that triggered a polygon, named after its data source.
+ * Collision points are not named: they are grouped by source name already,
+ * which keeps Point plain data that copies like raw memory.
+ */
+struct TriggeringPoint : public Point
+{
   std::string source = "";  // name of the data source
 };
 
@@ -83,7 +92,7 @@ struct Action
   ActionType action_type;
   Velocity req_vel;
   std::string polygon_name;
-  std::vector<Point> triggering_points;
+  std::vector<TriggeringPoint> triggering_points;
   std::string invalid_source = "";
 };
 
@@ -93,7 +102,7 @@ struct Action
  * @param points Triggering points of a robot action
  * @return Sources with their point counts
  */
-inline std::string summariseTriggeringSources(const std::vector<Point> & points)
+inline std::string summariseTriggeringSources(const std::vector<TriggeringPoint> & points)
 {
   if (points.empty()) {
     return "no points";
