@@ -18,6 +18,7 @@
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter.hpp"
 #include "opennav_docking/controller_manager.hpp"
+#include "opennav_docking/utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "tf2/utils.hpp"
@@ -284,17 +285,6 @@ void ControllerManager::configureCollisionChecker(
     *costmap_sub_, *footprint_sub_, node->get_name());
 }
 
-// Strip the "controller_manager." or deprecated "controller." prefix from parameter name
-static std::string stripPrefix(const std::string & param_name)
-{
-  for (const std::string prefix : {"controller_manager.", "controller."}) {
-    if (param_name.find(prefix) == 0) {
-      return param_name.substr(prefix.size());
-    }
-  }
-  return "";
-}
-
 rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpdatesCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
@@ -303,7 +293,7 @@ rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpd
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
-    const std::string name = stripPrefix(param_name);
+    const std::string name = utils::stripControllerManagerPrefix(param_name);
     if (name != "projection_time" &&
       name != "simulation_time_step" &&
       name != "dock_collision_threshold" &&
@@ -332,7 +322,7 @@ ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter>
 
   for (auto parameter : parameters) {
     const auto & param_type = parameter.get_type();
-    const std::string param_name = stripPrefix(parameter.get_name());
+    const std::string param_name = utils::stripControllerManagerPrefix(parameter.get_name());
     if (param_name.empty()) {
       continue;
     }

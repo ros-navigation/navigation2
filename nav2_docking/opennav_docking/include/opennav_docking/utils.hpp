@@ -223,6 +223,23 @@ inline DockDirection getDockDirectionFromString(const std::string & direction)
   }
 }
 
+/**
+* @brief Strip the "controller_manager." or deprecated "controller." prefix from parameter name
+* @note Only for supporting the deprecated "controller." parameter namespace.
+* It will be removed when that support is dropped.
+* @param param_name Full parameter name
+* @return Parameter name without prefix or empty string if prefix does not match
+*/
+inline std::string stripControllerManagerPrefix(const std::string & param_name)
+{
+  for (const std::string prefix : {"controller_manager.", "controller."}) {
+    if (param_name.starts_with(prefix)) {
+      return param_name.substr(prefix.size());
+    }
+  }
+  return "";
+}
+
 }  // namespace utils
 
 #endif  // OPENNAV_DOCKING__UTILS_HPP_
