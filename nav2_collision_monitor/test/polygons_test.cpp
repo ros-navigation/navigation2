@@ -1182,7 +1182,7 @@ TEST_F(Tester, testPolygonTriggeringPointsNamedBySource)
   setPolygonParameters(SQUARE_POLYGON_STR, true);
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   polygon_->activate();
 
