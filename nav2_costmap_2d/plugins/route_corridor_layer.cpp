@@ -21,7 +21,7 @@
 #include <string>
 #include <utility>
 #include "pluginlib/class_list_macros.hpp"
-#include "nav2_util/robot_utils.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 PLUGINLIB_EXPORT_CLASS(nav2_costmap_2d::RouteCorridorLayer, nav2_costmap_2d::Layer)
 
@@ -94,12 +94,12 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
     }
 
     if (pose.header.frame_id != frame) {
-      geometry_msgs::msg::PoseStamped transformed;
-      if (!nav2_util::transformPoseInTargetFrame(pose, transformed, *tf_, frame)) {
+      auto transformed = transform_manager_->transformStampedPose(frame, pose, 0.1);
+      if (!transformed) {
         RCLCPP_WARN(logger_, "Unable to transform corridor path to %s", frame.c_str());
         return;
       }
-      pose = transformed;
+      pose = std::move(*transformed);
     }
     transformed_path.poses.push_back(std::move(pose));
   }
