@@ -266,27 +266,28 @@ void DockingServer::dockRobot()
     while (rclcpp::ok()) {
       try {
         // Perform a 180º to face away from the dock if needed
-        if ((!dock->plugin->shouldRotateToDock() ||
-          rotateToDock(dock_pose, docking_action_server_, "dock_robot")) &&
-          approachDock(dock, dock_pose, dock_backward))
+        if (!dock->plugin->shouldRotateToDock() ||
+          rotateToDock(dock_pose, docking_action_server_, "dock_robot"))
         {
-          // We are docked, wait for charging to begin
-          RCLCPP_INFO(
-            get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
-          publishZeroVelocity();
-          if (waitForCharge(dock)) {
-            if (dock->plugin->isCharger()) {
-              RCLCPP_INFO(get_logger(), "Robot is charging!");
-            } else {
-              RCLCPP_INFO(get_logger(), "Docking was successful!");
-            }
-            result->success = true;
-            result->num_retries = num_retries_;
+          if (approachDock(dock, dock_pose, dock_backward)) {
+            // We are docked, wait for charging to begin
+            RCLCPP_INFO(
+              get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
             publishZeroVelocity();
-            dock->plugin->stopDetectionProcess();
-            stashDockData(goal->use_dock_id, dock, true);
-            docking_action_server_->succeeded_current(result);
-            return;
+            if (waitForCharge(dock)) {
+              if (dock->plugin->isCharger()) {
+                RCLCPP_INFO(get_logger(), "Robot is charging!");
+              } else {
+                RCLCPP_INFO(get_logger(), "Docking was successful!");
+              }
+              result->success = true;
+              result->num_retries = num_retries_;
+              publishZeroVelocity();
+              dock->plugin->stopDetectionProcess();
+              stashDockData(goal->use_dock_id, dock, true);
+              docking_action_server_->succeeded_current(result);
+              return;
+            }
           }
         }
 
@@ -772,7 +773,8 @@ void DockingServer::undockRobot()
         if (dock->shouldRotateToDock() &&
           !rotateToDock(staging_pose, undocking_action_server_, "undock_robot"))
         {
-          // Cancelled or preempted during the rotation ends the action.
+          result->error_code = UndockRobot::Result::FAILED_TO_CONTROL;
+          result->error_msg = "Undocking rotation cancelled or preempted";
           publishZeroVelocity();
           undocking_action_server_->terminate_all(result);
           return;
