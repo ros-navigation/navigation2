@@ -336,6 +336,424 @@ TEST(ValidateMessagesTest, OccupancyGridCheck) {
   EXPECT_FALSE(nav2::validateMsg(invalid_occupancy_grid));
 }
 
+TEST(ValidateMessagesTest, PoseStampedCheck)
+{
+  geometry_msgs::msg::PoseStamped valid;
+  valid.header.frame_id = "map";
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.pose.orientation.w = 0.0;  // not a unit quaternion
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PolygonCheck)
+{
+  geometry_msgs::msg::Polygon valid;
+  valid.points.resize(3);
+  valid.points[1].x = 1.0f;
+  valid.points[2].y = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.points.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.points.pop_back();  // fewer than 3 points
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.points[1].x = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.points[2].z = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PolygonStampedCheck)
+{
+  geometry_msgs::msg::PolygonStamped valid;
+  valid.header.frame_id = "base_link";
+  valid.polygon.points.resize(3);
+  valid.polygon.points[1].x = 1.0f;
+  valid.polygon.points[2].y = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.polygon.points.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PolygonInstanceStampedCheck)
+{
+  geometry_msgs::msg::PolygonInstanceStamped valid;
+  valid.header.frame_id = "base_link";
+  valid.polygon.id = 1;
+  valid.polygon.polygon.points.resize(3);
+  valid.polygon.polygon.points[1].x = 1.0f;
+  valid.polygon.polygon.points[2].y = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.polygon.polygon.points.pop_back();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, TwistCheck)
+{
+  geometry_msgs::msg::Twist valid;
+  valid.linear.x = 0.5;
+  valid.angular.z = 0.1;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.linear.y = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angular.z = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, TwistStampedCheck)
+{
+  geometry_msgs::msg::TwistStamped valid;
+  valid.twist.linear.x = 0.5;
+  EXPECT_TRUE(nav2::validateMsg(valid));  // empty frame_id is allowed
+
+  auto invalid = valid;
+  invalid.header.stamp.nanosec = 1000000000u;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, OdometryCheck)
+{
+  nav_msgs::msg::Odometry valid;
+  valid.header.frame_id = "odom";
+  valid.child_frame_id = "base_link";
+  valid.twist.twist.linear.x = 0.5;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  // velocity-only sources may leave everything but the stamp and twist unset
+  nav_msgs::msg::Odometry twist_only;
+  twist_only.twist.twist.linear.x = 0.5;
+  EXPECT_TRUE(nav2::validateMsg(twist_only));
+
+  // the frames, pose and covariances are not checked
+  auto ignored = valid;
+  ignored.header.frame_id = "";
+  ignored.child_frame_id = "";
+  ignored.pose.pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  ignored.pose.pose.orientation.w = 0.0;
+  ignored.pose.covariance[0] = std::numeric_limits<double>::quiet_NaN();
+  ignored.twist.covariance[7] = -0.5;
+  EXPECT_TRUE(nav2::validateMsg(ignored));
+
+  auto invalid = valid;
+  invalid.twist.twist.linear.x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.twist.twist.linear.y = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.twist.twist.angular.z = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, Float32Check)
+{
+  std_msgs::msg::Float32 valid;
+  valid.data = 0.5f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  valid.data = 0.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  valid.data = -1.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  std_msgs::msg::Float32 invalid;
+  invalid.data = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid.data = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, ImageCheck)
+{
+  sensor_msgs::msg::Image valid;
+  valid.height = 2;
+  valid.width = 3;
+  valid.encoding = "rgb8";
+  valid.step = 9;
+  valid.data.resize(18);
+  EXPECT_TRUE(nav2::validateMsg(valid));  // empty frame_id is allowed
+
+  auto padded = valid;
+  padded.step = 12;
+  padded.data.resize(24);
+  EXPECT_TRUE(nav2::validateMsg(padded));
+
+  auto invalid = valid;
+  invalid.header.stamp.nanosec = 1000000000u;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.height = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.width = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.encoding = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.step = 2;  // smaller than width
+  invalid.data.resize(4);
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(17);  // less data than step * height
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(19);  // more data than step * height
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, JointStateCheck)
+{
+  sensor_msgs::msg::JointState valid;
+  valid.header.frame_id = "base_link";
+  valid.name = {"left_wheel", "right_wheel"};
+  valid.position = {0.0, 0.0};
+  valid.velocity = {1.0, 1.0};
+  valid.effort = {0.5, 0.5};
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto positions_only = valid;
+  positions_only.velocity.clear();
+  positions_only.effort.clear();
+  EXPECT_TRUE(nav2::validateMsg(positions_only));
+
+  auto empty_frame = valid;
+  empty_frame.header.frame_id = "";  // frame_id is not required
+  EXPECT_TRUE(nav2::validateMsg(empty_frame));
+
+  auto invalid = valid;
+  invalid.position.pop_back();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.velocity.push_back(1.0);
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.effort.pop_back();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, BatteryStateCheck)
+{
+  sensor_msgs::msg::BatteryState valid;
+  valid.header.frame_id = "battery";
+  valid.voltage = 24.0f;
+  valid.current = -2.0f;  // negative current is fine
+  valid.percentage = 0.8f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  // NaN means unknown
+  auto unknown = valid;
+  unknown.voltage = std::numeric_limits<float>::quiet_NaN();
+  unknown.current = std::numeric_limits<float>::quiet_NaN();
+  unknown.percentage = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_TRUE(nav2::validateMsg(unknown));
+
+  auto full = valid;
+  full.percentage = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(full));
+
+  auto empty_frame = valid;
+  empty_frame.header.frame_id = "";  // frame_id is not required
+  EXPECT_TRUE(nav2::validateMsg(empty_frame));
+
+  auto invalid = valid;
+  invalid.voltage = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.current = -std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.percentage = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.voltage = -1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.percentage = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.percentage = 80.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, SpeedLimitCheck)
+{
+  nav2_msgs::msg::SpeedLimit valid;
+  valid.header.frame_id = "map";
+  valid.percentage = false;
+  valid.speed_limit = 0.5;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto percent = valid;
+  percent.percentage = true;
+  percent.speed_limit = 100.0;
+  EXPECT_TRUE(nav2::validateMsg(percent));
+
+  auto no_limit = valid;
+  no_limit.speed_limit = 0.0;  // 0.0 means no limit
+  EXPECT_TRUE(nav2::validateMsg(no_limit));
+
+  auto absolute_large = valid;
+  absolute_large.speed_limit = 150.0;  // only capped when percentage is true
+  EXPECT_TRUE(nav2::validateMsg(absolute_large));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.speed_limit = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.speed_limit = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.speed_limit = -0.1;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = percent;
+  invalid.speed_limit = 100.1;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, CostmapFilterInfoCheck)
+{
+  nav2_msgs::msg::CostmapFilterInfo valid;
+  valid.header.frame_id = "map";
+  valid.filter_mask_topic = "keepout_mask";
+  valid.base = 0.0f;
+  valid.multiplier = 1.0f;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto empty_frame = valid;
+  empty_frame.header.frame_id = "";  // the info server publishes an empty frame_id
+  EXPECT_TRUE(nav2::validateMsg(empty_frame));
+
+  auto invalid = valid;
+  invalid.filter_mask_topic = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.base = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.multiplier = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PathCheck)
+{
+  nav_msgs::msg::Path valid;
+  valid.header.frame_id = "map";
+  valid.poses.resize(2);
+  valid.poses[1].pose.position.x = 1.0;
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto zero_orientation = valid;
+  zero_orientation.poses[0].pose.orientation.w = 0.0;
+  EXPECT_FALSE(nav2::validateMsg(zero_orientation));
+
+  auto empty = valid;
+  empty.poses.clear();
+  EXPECT_TRUE(nav2::validateMsg(empty));  // an empty path means no path
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.poses[1].pose.position.y = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.poses[0].pose.orientation.w = std::numeric_limits<double>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, GoalsCheck)
+{
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "map";
+
+  nav_msgs::msg::Goals valid;
+  valid.header.frame_id = "map";
+  valid.goals = {pose, pose};
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  auto invalid = valid;
+  invalid.header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.goals.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.goals[1].pose.position.x = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.goals[0].header.frame_id = "";
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
 TEST(ValidateMessagesTest, PoseWithCovarianceCheck) {
   // Valid message
   geometry_msgs::msg::PoseWithCovariance validate_msg;
@@ -573,5 +991,198 @@ TEST(ValidateMessagesTest, CostmapCheck)
   EXPECT_FALSE(nav2::validateMsg(invalid_costmap));
 }
 
+TEST(ValidateMessagesTest, LaserScanCheck)
+{
+  sensor_msgs::msg::LaserScan valid;
+  valid.header.frame_id = "laser";
+  valid.angle_min = 0.0f;
+  valid.angle_max = 0.1f;
+  valid.angle_increment = 0.1f;
+  valid.range_max = std::numeric_limits<float>::infinity();
+  valid.ranges = {1.0f, std::numeric_limits<float>::quiet_NaN()};
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  // angle_max may be one increment past the last beam
+  auto extra_beam = valid;
+  extra_beam.ranges = {1.0f};
+  EXPECT_TRUE(nav2::validateMsg(extra_beam));
+
+  // a clockwise scan has a negative increment
+  auto clockwise = valid;
+  clockwise.angle_min = 0.1f;
+  clockwise.angle_max = 0.0f;
+  clockwise.angle_increment = -0.1f;
+  EXPECT_TRUE(nav2::validateMsg(clockwise));
+
+  // zero is allowed for range_min, scan_time and time_increment
+  auto zeros = valid;
+  zeros.range_min = 0.0f;
+  zeros.scan_time = 0.0f;
+  zeros.time_increment = 0.0f;
+  EXPECT_TRUE(nav2::validateMsg(zeros));
+
+  auto with_intensities = valid;
+  with_intensities.intensities = {1.0f, 2.0f};
+  EXPECT_TRUE(nav2::validateMsg(with_intensities));
+
+  auto invalid = valid;
+  invalid.angle_min = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_increment = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = 2.0f;
+  invalid.range_max = 1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_max = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_increment = 0.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.time_increment = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.ranges.clear();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_min = 0.1f;
+  invalid.angle_max = 0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.angle_min = 0.2f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  // a negative increment never gets from min up to max
+  invalid = valid;
+  invalid.angle_increment = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.ranges = {1.0f, 1.0f, 1.0f};
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.time_increment = -0.1f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = 1.0f;
+  invalid.range_max = 1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_min = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.range_max = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.scan_time = std::numeric_limits<float>::infinity();
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.scan_time = -1.0f;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.intensities = {1.0f};
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
+
+TEST(ValidateMessagesTest, PointCloud2Check)
+{
+  sensor_msgs::msg::PointCloud2 valid;
+  valid.header.frame_id = "laser";
+  valid.height = 2;
+  valid.width = 3;
+  valid.point_step = 12;
+  valid.row_step = 36;
+  valid.data.resize(72);
+  for (const auto & name : {"x", "y", "z"}) {
+    sensor_msgs::msg::PointField field;
+    field.name = name;
+    field.offset = static_cast<uint32_t>(valid.fields.size() * 4);
+    field.datatype = sensor_msgs::msg::PointField::FLOAT32;
+    field.count = 1;
+    valid.fields.push_back(field);
+  }
+  EXPECT_TRUE(nav2::validateMsg(valid));
+
+  // padding at the end of each row is allowed: row_step includes it
+  auto padded = valid;
+  padded.row_step = 40;
+  padded.data.resize(80);  // row_step * height
+  EXPECT_TRUE(nav2::validateMsg(padded));
+
+  auto invalid = valid;
+  invalid.height = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.width = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.point_step = 0;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.row_step = 24;  // smaller than width * point_step
+  invalid.data.resize(48);
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(84);  // more data than row_step * height
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.data.resize(71);  // less data than row_step * height
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.row_step = 40;  // data is 72, but row_step * height is 80
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].offset = 1000;  // starts past the end of the point
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].offset = 9;  // starts inside the point but ends past it
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].count = 2;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].datatype = sensor_msgs::msg::PointField::FLOAT64;
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+
+  invalid = valid;
+  invalid.fields[2].datatype = 0;  // unknown datatype
+  EXPECT_FALSE(nav2::validateMsg(invalid));
+}
 
 // Add more test cases for other validateMsg functions if needed

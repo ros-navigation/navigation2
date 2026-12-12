@@ -23,7 +23,7 @@
 #include "nav2_core/smoother_exceptions.hpp"
 #include "nav2_smoother/nav2_smoother.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
 
@@ -70,12 +70,13 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
     }
   }
 
-  tf_manager_ = nav2::create_transform_manager(this);
+  transform_manager_ = nav2::create_transform_manager(this);
 
   costmap_sub_ = std::make_shared<nav2_costmap_2d::CostmapSubscriber>(
     shared_from_this(), costmap_topic);
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
-    shared_from_this(), footprint_topic, *tf_manager_, robot_base_frame, transform_tolerance);
+    shared_from_this(), footprint_topic, *transform_manager_, robot_base_frame,
+      transform_tolerance);
 
   collision_checker_ =
     std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -93,7 +94,6 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
   action_server_ = create_action_server<Action>(
     "smooth_path",
     std::bind(&SmootherServer::smoothPlan, this),
-    std::bind(&SmootherServer::goalReceived, this, std::placeholders::_1),
     nullptr,
     std::chrono::milliseconds(500),
     true);
@@ -117,7 +117,7 @@ bool SmootherServer::loadSmootherPlugins()
         get_logger(), "Created smoother : %s of type %s",
         smoother_ids_[i].c_str(), smoother_types_[i].c_str());
       smoother->configure(
-        node, smoother_ids_[i], tf_manager_, costmap_sub_,
+        node, smoother_ids_[i], transform_manager_, costmap_sub_,
         footprint_sub_);
       smoothers_.insert({smoother_ids_[i], smoother});
     } catch (const std::exception & ex) {
@@ -190,7 +190,7 @@ SmootherServer::on_cleanup(const rclcpp_lifecycle::State &)
   // Release any allocated resources
   action_server_.reset();
   plan_publisher_.reset();
-  tf_manager_.reset();
+  transform_manager_.reset();
   footprint_sub_.reset();
   costmap_sub_.reset();
   collision_checker_.reset();
@@ -234,22 +234,6 @@ bool SmootherServer::findSmootherId(
   return true;
 }
 
-bool SmootherServer::goalReceived(std::shared_ptr<const Action::Goal> goal)
-{
-  std::string current_smoother;
-  if (!findSmootherId(goal->smoother_id, current_smoother)) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Requested smoother %s is not available.", goal->smoother_id.c_str());
-    return false;
-  }
-  if (!validate(goal->path)) {
-    RCLCPP_WARN(get_logger(), "Requested path to smooth is invalid.");
-    return false;
-  }
-  return true;
-}
-
 void SmootherServer::smoothPlan()
 {
   auto start_time = this->now();
@@ -263,12 +247,20 @@ void SmootherServer::smoothPlan()
       return;  //  if action_server_ is deactivate, goal would be a nullptr
     }
 
+    std::string c_name = goal->smoother_id;
     std::string current_smoother;
-    findSmootherId(goal->smoother_id, current_smoother);
-    current_smoother_ = current_smoother;
+    if (findSmootherId(c_name, current_smoother)) {
+      current_smoother_ = current_smoother;
+    } else {
+      throw nav2_core::InvalidSmoother("Invalid Smoother: " + c_name);
+    }
 
     // Perform smoothing
     result->path = goal->path;
+
+    if (!validate(result->path)) {
+      throw nav2_core::InvalidPath("Requested path to smooth is invalid");
+    }
 
     result->was_completed = smoothers_[current_smoother_]->smooth(
       result->path, goal->max_smoothing_duration);

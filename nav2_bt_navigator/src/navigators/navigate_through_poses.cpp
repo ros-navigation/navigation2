@@ -18,7 +18,7 @@
 #include <memory>
 #include <limits>
 #include <stdexcept>
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_bt_navigator/navigators/navigate_through_poses.hpp"
 #include "nav2_util/path_utils.hpp"
 #include "nav2_msgs/msg/tracking_feedback.hpp"
@@ -85,6 +85,13 @@ NavigateThroughPosesNavigator::getDefaultBTFilepath(
 bool
 NavigateThroughPosesNavigator::goalReceived(ActionT::Goal::ConstSharedPtr goal)
 {
+  if (!bt_action_server_->loadBehaviorTree(goal->behavior_tree)) {
+    bt_action_server_->setInternalError(
+      ActionT::Result::FAILED_TO_LOAD_BEHAVIOR_TREE,
+      "Error loading BT: " + goal->behavior_tree + ". Navigation canceled.");
+    return false;
+  }
+
   return initializeGoalPoses(goal);
 }
 
@@ -149,7 +156,7 @@ NavigateThroughPosesNavigator::onLoop()
 
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_result = feedback_utils_.tf_manager->getLatestPose(
+  const auto current_pose_result = feedback_utils_.transform_manager->getLatestPose(
     feedback_utils_.global_frame, feedback_utils_.robot_frame, transform_staleness_threshold_,
       &tf_error_details);
   if (!current_pose_result) {
@@ -247,7 +254,7 @@ NavigateThroughPosesNavigator::initializeGoalPoses(ActionT::Goal::ConstSharedPtr
 {
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_result = feedback_utils_.tf_manager->getLatestPose(
+  const auto current_pose_result = feedback_utils_.transform_manager->getLatestPose(
     feedback_utils_.global_frame, feedback_utils_.robot_frame, transform_staleness_threshold_,
       &tf_error_details);
   if (!current_pose_result) {
@@ -261,7 +268,7 @@ NavigateThroughPosesNavigator::initializeGoalPoses(ActionT::Goal::ConstSharedPtr
   nav_msgs::msg::Goals goals_array = goal->poses;
   int i = 0;
   for (auto & goal_pose : goals_array.goals) {
-    const auto goal_pose_result = feedback_utils_.tf_manager->transformStampedPose(
+    const auto goal_pose_result = feedback_utils_.transform_manager->transformStampedPose(
       feedback_utils_.global_frame, goal_pose,
       feedback_utils_.transform_tolerance, &tf_error_details);
     if (!goal_pose_result) {

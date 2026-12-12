@@ -23,7 +23,7 @@
 #include "behaviortree_cpp/json_export.h"
 #include "nav2_behavior_tree/bt_utils.hpp"
 #include "nav2_behavior_tree/json_utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rclcpp/clock.hpp"
 
 
@@ -100,7 +100,7 @@ protected:
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   double goal_reached_tol_;
   double transform_staleness_threshold_;

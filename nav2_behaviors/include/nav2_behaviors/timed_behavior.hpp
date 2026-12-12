@@ -25,7 +25,7 @@
 #include <thread>
 #include <utility>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "rclcpp/clock.hpp"
 #include "rclcpp/duration.hpp"
 #include "rclcpp/logger.hpp"
@@ -114,7 +114,7 @@ public:
   // configure the server on lifecycle setup
   void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string & name, nav2::TransformManager::SharedPtr tf_manager,
+    const std::string & name, nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker,
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> global_collision_checker)
   override
@@ -127,7 +127,7 @@ public:
     RCLCPP_INFO(logger_, "Configuring %s", name.c_str());
 
     behavior_name_ = name;
-    tf_manager_ = tf_manager;
+    transform_manager_ = transform_manager;
 
     node->get_parameter("cycle_frequency", cycle_frequency_);
     node->get_parameter("local_frame", local_frame_);
@@ -138,7 +138,7 @@ public:
 
     action_server_ = node->create_action_server<ActionT>(
       behavior_name_,
-      std::bind(&TimedBehavior::execute, this), nullptr, nullptr, std::chrono::milliseconds(
+      std::bind(&TimedBehavior::execute, this), nullptr, std::chrono::milliseconds(
         500), false);
 
     local_collision_checker_ = local_collision_checker;
@@ -185,7 +185,7 @@ protected:
   bool getLatestPose(
     geometry_msgs::msg::PoseStamped & pose, std::string * error_msg = nullptr)
   {
-    const auto pose_result = tf_manager_->getLatestPose(
+    const auto pose_result = transform_manager_->getLatestPose(
       local_frame_, robot_base_frame_, transform_staleness_threshold_, error_msg);
     if (!pose_result) {
       return false;
@@ -201,7 +201,7 @@ protected:
   typename ActionServer::SharedPtr action_server_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> global_collision_checker_;
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   double cycle_frequency_;
   double enabled_;

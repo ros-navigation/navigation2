@@ -15,7 +15,7 @@
 #include <string>
 #include <memory>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 
@@ -45,7 +45,8 @@ void GoalReachedCondition::initialize()
   node_ = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
 
   goal_reached_tol_ = node_->declare_or_get_parameter("goal_reached_tol", 0.25);
-  tf_manager_ = config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
 
   transform_staleness_threshold_ = node_->declare_or_get_parameter(
     "transform_staleness_threshold", 0.0);
@@ -69,7 +70,7 @@ bool GoalReachedCondition::isGoalReached()
   getInput("goal", goal);
 
   std::string current_pose_error;
-  const auto current_pose = tf_manager_->getLatestPose(
+  const auto current_pose = transform_manager_->getLatestPose(
     goal.header.frame_id, robot_base_frame_, transform_staleness_threshold_, &current_pose_error);
   if (!current_pose) {
     RCLCPP_DEBUG(node_->get_logger(), "Current robot pose is not available: %s",

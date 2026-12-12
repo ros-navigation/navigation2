@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
 #include "opennav_docking/docking_server.hpp"
@@ -42,7 +42,7 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
   params_ = param_handler_->getParams();
 
   vel_publisher_ = std::make_unique<nav2_util::TwistPublisher>(node, "cmd_vel");
-  tf_manager_ = nav2::create_transform_manager(node);
+  transform_manager_ = nav2::create_transform_manager(node);
 
   // Create odom subscriber for backward blind docking
   odom_sub_ = std::make_unique<nav2_util::OdomSmoother>(node, params_->odom_duration,
@@ -52,20 +52,20 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
   docking_action_server_ = node->create_action_server<DockRobot>(
     "dock_robot",
     std::bind(&DockingServer::dockRobot, this),
-    nullptr, nullptr, std::chrono::milliseconds(500),
+    nullptr, std::chrono::milliseconds(500),
     true);
 
   undocking_action_server_ = node->create_action_server<UndockRobot>(
     "undock_robot",
     std::bind(&DockingServer::undockRobot, this),
-    nullptr, nullptr, std::chrono::milliseconds(500),
+    nullptr, std::chrono::milliseconds(500),
     true);
 
   // Create composed utilities
-  controller_ = std::make_unique<Controller>(node, tf_manager_, params_->base_frame);
+  controller_ = std::make_unique<Controller>(node, transform_manager_, params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
-  if (!dock_db_->initialize(node, tf_manager_)) {
+  if (!dock_db_->initialize(node, transform_manager_)) {
     on_cleanup(state);
     return nav2::CallbackReturn::FAILURE;
   }
@@ -116,7 +116,7 @@ nav2::CallbackReturn
 DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Cleaning up %s", get_name());
-  tf_manager_.reset();
+  transform_manager_.reset();
   docking_action_server_.reset();
   undocking_action_server_.reset();
   dock_db_.reset();
@@ -138,7 +138,7 @@ DockingServer::on_shutdown(const rclcpp_lifecycle::State &)
 
 template<typename ActionT>
 void DockingServer::getPreemptedGoalIfRequested(
-  typename std::shared_ptr<const typename ActionT::Goal> goal,
+  typename std::shared_ptr<const typename ActionT::Goal> & goal,
   const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server)
 {
   if (action_server->is_preempt_requested()) {
@@ -243,7 +243,7 @@ void DockingServer::dockRobot()
     // Construct initial estimate of where the dock is located in fixed_frame
     auto dock_pose = utils::getDockPoseStamped(dock, rclcpp::Time(0));
     dock_pose = utils::transformPoseToFrame(
-      *tf_manager_, dock_pose, params_->fixed_frame, params_->transform_staleness_threshold);
+      *transform_manager_, dock_pose, params_->fixed_frame, params_->transform_staleness_threshold);
 
     // Get initial detection of dock before proceeding to move
     doInitialPerception(dock, dock_pose);
@@ -297,7 +297,7 @@ void DockingServer::dockRobot()
         stashDockData(goal->use_dock_id, dock, false);
         docking_action_server_->terminate_all(result);
         return;
-      } catch (opennav_docking_core::DockingException & e) {
+      } catch (nav2_core::DockingException & e) {
         if (++num_retries_ > params_->max_retries) {
           RCLCPP_ERROR(get_logger(), "Failed to dock, all retries have been used");
           if (params_->max_retries > 0) {
@@ -328,31 +328,31 @@ void DockingServer::dockRobot()
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
-  } catch (opennav_docking_core::DockNotInDB & e) {
+  } catch (nav2_core::DockNotInDB & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::DOCK_NOT_IN_DB;
-  } catch (opennav_docking_core::DockNotValid & e) {
+  } catch (nav2_core::DockNotValid & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::DOCK_NOT_VALID;
-  } catch (opennav_docking_core::FailedToStage & e) {
+  } catch (nav2_core::FailedToStage & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::FAILED_TO_STAGE;
-  } catch (opennav_docking_core::FailedToDetectDock & e) {
+  } catch (nav2_core::FailedToDetectDock & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::FAILED_TO_DETECT_DOCK;
-  } catch (opennav_docking_core::FailedToControl & e) {
+  } catch (nav2_core::FailedToControl & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::FAILED_TO_CONTROL;
-  } catch (opennav_docking_core::FailedToCharge & e) {
+  } catch (nav2_core::FailedToCharge & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::FAILED_TO_CHARGE;
-  } catch (opennav_docking_core::DockingException & e) {
+  } catch (nav2_core::DockingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
@@ -388,7 +388,7 @@ Dock * DockingServer::generateGoalDock(std::shared_ptr<const DockRobot::Goal> go
 {
   auto plugin = dock_db_->findDockPlugin(goal->dock_type);
   if (!plugin) {
-    throw opennav_docking_core::DockNotValid(
+    throw nav2_core::DockNotValid(
       "Dock type '" + goal->dock_type + "' has no valid plugin!");
   }
 
@@ -405,7 +405,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   publishDockingFeedback(DockRobot::Feedback::INITIAL_PERCEPTION);
 
   if (!dock->plugin->startDetectionProcess()) {
-    throw opennav_docking_core::FailedToDetectDock("Failed to start the detection process.");
+    throw nav2_core::FailedToDetectDock("Failed to start the detection process.");
   }
 
   nav2::Rate loop_rate(this, params_->controller_frequency);
@@ -413,7 +413,7 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   auto timeout = rclcpp::Duration::from_seconds(params_->initial_perception_timeout);
   while (!dock->plugin->getRefinedPose(dock_pose, dock->id)) {
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToDetectDock(
+      throw nav2_core::FailedToDetectDock(
               "Failed initial dock detection: Timeout exceeded");
     }
 
@@ -457,7 +457,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToControl("Timed out rotating to dock");
+      throw nav2_core::FailedToControl("Timed out rotating to dock");
     }
 
     loop_rate.sleep();
@@ -488,19 +488,19 @@ bool DockingServer::approachDock(
 
     // Update perception
     if (!dock->plugin->getRefinedPose(dock_pose, dock->id) && !dock->plugin->shouldRotateToDock()) {
-      throw opennav_docking_core::FailedToDetectDock("Failed dock detection");
+      throw nav2_core::FailedToDetectDock("Failed dock detection");
     }
 
     // Transform target_pose into base_link frame
     auto target_pose = utils::transformPoseToFrame(
-      *tf_manager_, dock_pose, params_->fixed_frame, params_->transform_staleness_threshold);
+      *transform_manager_, dock_pose, params_->fixed_frame, params_->transform_staleness_threshold);
 
     // Transforming the target pose from the fixed frame into the robot's base frame
     const auto robot_pose = getRobotPoseInFrame(params_->fixed_frame);
-    const auto base_to_fixed_transform = tf_manager_->poseToTransformStamped(
+    const auto base_to_fixed_transform = transform_manager_->poseToTransformStamped(
       robot_pose, params_->base_frame);
     tf2::doTransform(target_pose, target_pose,
-        tf_manager_->invertTransform(base_to_fixed_transform));
+        transform_manager_->invertTransform(base_to_fixed_transform));
 
     geometry_msgs::msg::PoseStamped collision_pose(target_pose);
 
@@ -528,12 +528,12 @@ bool DockingServer::approachDock(
         target_pose.pose, collision_pose.pose, command->twist, base_to_fixed_transform, true,
         backward))
     {
-      throw opennav_docking_core::FailedToControl("Failed to get control");
+      throw nav2_core::FailedToControl("Failed to get control");
     }
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToControl(
+      throw nav2_core::FailedToControl(
               "Timed out approaching dock; dock nor charging (if applicable) detected");
     }
 
@@ -566,7 +566,7 @@ bool DockingServer::waitForCharge(Dock * dock)
     }
 
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToCharge("Timed out waiting for charge to start");
+      throw nav2_core::FailedToCharge("Timed out waiting for charge to start");
     }
 
     loop_rate.sleep();
@@ -578,7 +578,8 @@ bool DockingServer::resetApproach(
   const geometry_msgs::msg::PoseStamped & staging_pose, bool backward)
 {
   const auto fixed_staging_pose = utils::transformPoseToFrame(
-    *tf_manager_, staging_pose, params_->fixed_frame, params_->transform_staleness_threshold);
+    *transform_manager_, staging_pose, params_->fixed_frame,
+      params_->transform_staleness_threshold);
 
   nav2::Rate loop_rate(this, params_->controller_frequency);
   auto start = this->now();
@@ -606,7 +607,7 @@ bool DockingServer::resetApproach(
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
-      throw opennav_docking_core::FailedToControl("Timed out resetting dock approach");
+      throw nav2_core::FailedToControl("Timed out resetting dock approach");
     }
 
     loop_rate.sleep();
@@ -623,11 +624,11 @@ bool DockingServer::getCommandToPose(
   cmd.angular.z = 0;
 
   const auto fixed_pose = utils::transformPoseToFrame(
-    *tf_manager_, pose, params_->fixed_frame, params_->transform_staleness_threshold);
+    *transform_manager_, pose, params_->fixed_frame, params_->transform_staleness_threshold);
 
   // Determine if we have reached pose yet & stop
   const auto robot_pose = getRobotPoseInFrame(params_->fixed_frame);
-  const auto base_to_fixed_transform = tf_manager_->poseToTransformStamped(robot_pose,
+  const auto base_to_fixed_transform = transform_manager_->poseToTransformStamped(robot_pose,
       params_->base_frame);
   const double dist = std::hypot(
     robot_pose.pose.position.x - fixed_pose.pose.position.x,
@@ -641,13 +642,13 @@ bool DockingServer::getCommandToPose(
   // Transform target_pose into base_link frame
   geometry_msgs::msg::PoseStamped target_pose = fixed_pose;
   tf2::doTransform(target_pose, target_pose,
-      tf_manager_->invertTransform(base_to_fixed_transform));
+      transform_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
   if (!controller_->computeVelocityCommand(
       target_pose.pose, target_pose.pose, cmd, base_to_fixed_transform, is_docking, backward))
   {
-    throw opennav_docking_core::FailedToControl("Failed to get control");
+    throw nav2_core::FailedToControl("Failed to get control");
   }
 
   // Command is valid, but target is not reached
@@ -686,15 +687,17 @@ void DockingServer::undockRobot()
 
     ChargingDock::Ptr dock = dock_db_->findDockPlugin(dock_type);
     if (!dock) {
-      throw opennav_docking_core::DockNotValid("No dock information to undock from!");
+      throw nav2_core::DockNotValid("No dock information to undock from!");
     }
     RCLCPP_INFO(
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
 
     // Check if the robot is docked before proceeding
-    if (dock->isCharger() && (!dock->isDocked() && !dock->isCharging())) {
+    if (!dock->isDocked() && (!dock->isCharger() || !dock->isCharging())) {
       RCLCPP_INFO(get_logger(), "Robot is not in the dock, no need to undock");
+      result->success = true;
+      undocking_action_server_->succeeded_current(result);
       return;
     }
 
@@ -728,7 +731,7 @@ void DockingServer::undockRobot()
       // Stop if we exceed max duration
       auto timeout = rclcpp::Duration::from_seconds(goal->max_undocking_time);
       if (this->now() - loop_start > timeout) {
-        throw opennav_docking_core::FailedToControl("Undocking timed out");
+        throw nav2_core::FailedToControl("Undocking timed out");
       }
 
       // Stop if cancelled/preempted
@@ -772,7 +775,7 @@ void DockingServer::undockRobot()
           return;
         }
         // Haven't stopped charging?
-        throw opennav_docking_core::FailedToControl("Failed to control off dock");
+        throw nav2_core::FailedToControl("Failed to control off dock");
       }
 
       // Publish command and sleep
@@ -783,15 +786,15 @@ void DockingServer::undockRobot()
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
-  } catch (opennav_docking_core::DockNotValid & e) {
+  } catch (nav2_core::DockNotValid & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::DOCK_NOT_VALID;
-  } catch (opennav_docking_core::FailedToControl & e) {
+  } catch (nav2_core::FailedToControl & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::FAILED_TO_CONTROL;
-  } catch (opennav_docking_core::DockingException & e) {
+  } catch (nav2_core::DockingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = DockRobot::Result::UNKNOWN;
@@ -808,10 +811,10 @@ void DockingServer::undockRobot()
 geometry_msgs::msg::PoseStamped DockingServer::getRobotPoseInFrame(const std::string & frame)
 {
   std::string robot_pose_error;
-  const auto robot_pose = tf_manager_->getLatestPose(
+  const auto robot_pose = transform_manager_->getLatestPose(
     frame, params_->base_frame, params_->transform_staleness_threshold, &robot_pose_error);
   if (!robot_pose) {
-    throw opennav_docking_core::DockingTFError(
+    throw nav2_core::DockingTFError(
             "Transform error: failed to get a fresh robot pose in frame " + frame + ": " +
         robot_pose_error);
   }

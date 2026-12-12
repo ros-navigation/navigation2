@@ -15,7 +15,7 @@
 // limitations under the License.
 
 #include <memory>
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
@@ -49,14 +49,14 @@ void FeasiblePathHandler::initialize(
   const rclcpp::Logger & logger,
   const std::string & plugin_name,
   const std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros,
-  nav2::TransformManager::SharedPtr tf_manager)
+  nav2::TransformManager::SharedPtr transform_manager)
 {
   logger_ = logger;
   plugin_name_ = plugin_name;
   node_ = parent;
   auto node = node_.lock();
   costmap_ros_ = costmap_ros;
-  tf_manager_ = tf_manager;
+  transform_manager_ = transform_manager;
   transform_tolerance_ = costmap_ros_->getTransformTolerance();
   reject_unit_path_ = node->declare_or_get_parameter(
     plugin_name + ".reject_unit_path", false);
@@ -151,7 +151,7 @@ geometry_msgs::msg::PoseStamped FeasiblePathHandler::transformToGlobalPlanFrame(
   // let's get the pose of the robot in the frame of the plan
 
   std::string robot_pose_error;
-  const auto robot_pose = tf_manager_->transformStampedPose(
+  const auto robot_pose = transform_manager_->transformStampedPose(
     global_plan_up_to_constraint_.header.frame_id, pose,
     transform_tolerance_, &robot_pose_error);
   if (!robot_pose) {
@@ -211,7 +211,7 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
 
   // Uses timestamp which has already been validated for staleness
   std::string tf_error_details;
-  const auto plan_to_costmap = tf_manager_->getStampedTransform(
+  const auto plan_to_costmap = transform_manager_->getStampedTransform(
     costmap_ros_->getGlobalFrameID(), global_plan_.header.frame_id,
     rclcpp::Time(global_pose_.header.stamp), transform_tolerance_, &tf_error_details);
   if (!plan_to_costmap) {
@@ -272,7 +272,7 @@ geometry_msgs::msg::PoseStamped FeasiblePathHandler::getTransformedGoal(
   }
 
   std::string tf_error_details;
-  const auto transformed_goal = costmap_ros_->getTfManager()->transformStampedPose(
+  const auto transformed_goal = costmap_ros_->getTransformManager()->transformStampedPose(
     costmap_ros_->getGlobalFrameID(), goal, transform_tolerance_, &tf_error_details);
   if (!transformed_goal) {
     throw nav2_core::ControllerTFError("Unable to transform goal pose into costmap frame: " +

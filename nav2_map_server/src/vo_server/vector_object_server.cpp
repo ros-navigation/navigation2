@@ -45,7 +45,7 @@ VectorObjectServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   if (!enforce_global_frame_id_) {
     // Transform manager initialization
-    tf_manager_ = nav2::create_transform_manager(this);
+    transform_manager_ = nav2::create_transform_manager(this);
   } else {
     RCLCPP_INFO(
       get_logger(),
@@ -123,7 +123,7 @@ VectorObjectServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 
   shapes_.clear();
 
-  tf_manager_.reset();
+  transform_manager_.reset();
 
   return nav2::CallbackReturn::SUCCESS;
 }
@@ -223,7 +223,7 @@ bool VectorObjectServer::transformVectorObjects()
     if (shape->getFrameID() != global_frame_id_ && !shape->getFrameID().empty()) {
       // Shape to be updated dynamically
       std::string tf_error;
-      if (!shape->toFrame(global_frame_id_, tf_manager_, transform_tolerance_, &tf_error)) {
+      if (!shape->toFrame(global_frame_id_, transform_manager_, transform_tolerance_, &tf_error)) {
         RCLCPP_ERROR(
           get_logger(), "Can not transform vector object from %s to %s frame: %s",
           shape->getFrameID().c_str(), global_frame_id_.c_str(), tf_error.c_str());

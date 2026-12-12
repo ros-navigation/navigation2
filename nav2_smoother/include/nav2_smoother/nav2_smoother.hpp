@@ -29,7 +29,7 @@
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_msgs/action/smooth_path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "pluginlib/class_loader.hpp"
@@ -118,13 +118,6 @@ protected:
   using ActionServer = nav2::SimpleActionServer<Action>;
 
   /**
-   * @brief Goal received callback to validate a new goal before acceptance
-   * @param goal The incoming goal to validate
-   * @return true if goal should be accepted, false to reject
-   */
-  bool goalReceived(std::shared_ptr<const Action::Goal> goal);
-
-  /**
    * @brief SmoothPath action server callback. Handles action server updates and
    * spins server until goal is reached
    *
@@ -154,7 +147,7 @@ protected:
   typename ActionServer::SharedPtr action_server_;
 
   // Transforms
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Publishers and subscribers
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr plan_publisher_;

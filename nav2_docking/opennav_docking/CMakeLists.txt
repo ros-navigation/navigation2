@@ -6,6 +6,7 @@ find_package(angles REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
+find_package(nav2_core REQUIRED)
 find_package(nav2_graceful_controller REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_util REQUIRED)
@@ -63,6 +64,7 @@ target_link_libraries(${library_name} PUBLIC
   angles::angles
   controller
   geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
   nav2_msgs::nav2_msgs
   nav2_util::nav2_util_core
   nav2_ros_common::nav2_ros_common
@@ -77,23 +79,6 @@ target_link_libraries(${library_name} PUBLIC
 )
 target_link_libraries(${library_name} PRIVATE
   rclcpp_components::component
-  tf2_geometry_msgs::tf2_geometry_msgs
-)
-
-add_library(pose_filter SHARED
-  src/pose_filter.cpp
-)
-target_include_directories(pose_filter
-  PUBLIC
-  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
-  "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
-)
-target_link_libraries(pose_filter PUBLIC
-  geometry_msgs::geometry_msgs
-  nav2_ros_common::nav2_ros_common
-)
-target_link_libraries(pose_filter PRIVATE
-  rclcpp::rclcpp
   tf2_geometry_msgs::tf2_geometry_msgs
 )
 
@@ -123,7 +108,7 @@ target_include_directories(simple_charging_dock
 target_link_libraries(simple_charging_dock PUBLIC
   geometry_msgs::geometry_msgs
   opennav_docking_core::opennav_docking_core
-  pose_filter
+  nav2_util::nav2_util_core
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   sensor_msgs::sensor_msgs
@@ -134,7 +119,7 @@ target_link_libraries(simple_charging_dock PUBLIC
 )
 target_link_libraries(simple_charging_dock PRIVATE
   angles::angles
-  nav2_util::nav2_util_core
+  nav2_core::nav2_core
   pluginlib::pluginlib
   tf2::tf2
 )
@@ -151,7 +136,7 @@ target_link_libraries(simple_non_charging_dock PUBLIC
   geometry_msgs::geometry_msgs
   opennav_docking_core::opennav_docking_core
   nav2_ros_common::nav2_ros_common
-  pose_filter
+  nav2_util::nav2_util_core
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   sensor_msgs::sensor_msgs
@@ -161,14 +146,14 @@ target_link_libraries(simple_non_charging_dock PUBLIC
 )
 target_link_libraries(simple_non_charging_dock PRIVATE
   angles::angles
-  nav2_util::nav2_util_core
+  nav2_core::nav2_core
   pluginlib::pluginlib
   tf2::tf2
 )
 
 pluginlib_export_plugin_description_file(opennav_docking_core plugins.xml)
 
-install(TARGETS ${library_name} controller pose_filter simple_charging_dock simple_non_charging_dock
+install(TARGETS ${library_name} controller simple_charging_dock simple_non_charging_dock
   EXPORT ${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -200,6 +185,7 @@ endif()
 
 ament_export_dependencies(
   geometry_msgs
+  nav2_core
   nav2_graceful_controller
   nav2_msgs
   nav2_util

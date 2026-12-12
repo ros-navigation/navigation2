@@ -29,7 +29,7 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Configuring");
 
-  tf_manager_ = nav2::create_transform_manager(this);
+  transform_manager_ = nav2::create_transform_manager(this);
 
   auto node = shared_from_this();
   graph_vis_publisher_ =
@@ -41,12 +41,12 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   compute_route_server_ = create_action_server<ComputeRoute>(
     "compute_route",
     std::bind(&RouteServer::computeRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    nullptr, std::chrono::milliseconds(500), true);
 
   compute_and_track_route_server_ = create_action_server<ComputeAndTrackRoute>(
     "compute_and_track_route",
     std::bind(&RouteServer::computeAndTrackRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    nullptr, std::chrono::milliseconds(500), true);
 
   set_graph_service_ = node->create_service<nav2_msgs::srv::SetRouteGraph>(
     std::string(node->get_name()) + "/set_route_graph",
@@ -67,21 +67,22 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   costmap_subscriber_ = std::make_shared<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
 
   try {
-    graph_loader_ = std::make_shared<GraphLoader>(node, tf_manager_, route_frame_);
+    graph_loader_ = std::make_shared<GraphLoader>(node, transform_manager_, route_frame_);
     if (!graph_loader_->loadGraphFromParameter(graph_, id_to_graph_map_)) {
       return nav2::CallbackReturn::FAILURE;
     }
 
     goal_intent_extractor_ = std::make_shared<GoalIntentExtractor>();
     goal_intent_extractor_->configure(
-      node, graph_, &id_to_graph_map_, tf_manager_, costmap_subscriber_, route_frame_, base_frame_);
+      node, graph_, &id_to_graph_map_, transform_manager_, costmap_subscriber_, route_frame_,
+        base_frame_);
 
     route_planner_ = std::make_shared<RoutePlanner>();
-    route_planner_->configure(node, tf_manager_, costmap_subscriber_);
+    route_planner_->configure(node, transform_manager_, costmap_subscriber_);
 
     route_tracker_ = std::make_shared<RouteTracker>();
     route_tracker_->configure(
-      node, tf_manager_, costmap_subscriber_, compute_and_track_route_server_, route_frame_,
+      node, transform_manager_, costmap_subscriber_, compute_and_track_route_server_, route_frame_,
         base_frame_);
 
     path_converter_ = std::make_shared<PathConverter>();
@@ -133,7 +134,7 @@ RouteServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   goal_intent_extractor_.reset();
   graph_vis_publisher_.reset();
   route_publisher_.reset();
-  tf_manager_.reset();
+  transform_manager_.reset();
   graph_.clear();
   return nav2::CallbackReturn::SUCCESS;
 }

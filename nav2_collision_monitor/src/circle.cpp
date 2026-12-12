@@ -19,7 +19,8 @@
 #include <exception>
 
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
 
@@ -29,10 +30,10 @@ namespace nav2_collision_monitor
 Circle::Circle(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & polygon_name,
-  const nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   double transform_tolerance)
-: Polygon::Polygon(node, polygon_name, tf_manager, base_frame_id, transform_tolerance)
+: Polygon::Polygon(node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
 {
   RCLCPP_INFO(logger_, "[%s]: Creating Circle", polygon_name_.c_str());
 }
@@ -177,6 +178,12 @@ void Circle::updatePolygonFromRadius(double radius)
 
 void Circle::radiusCallback(std_msgs::msg::Float32::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg) || msg->data <= 0.0f) {
+    RCLCPP_ERROR(
+      logger_, "[%s]: Received radius message is malformed. Rejecting.", polygon_name_.c_str());
+    return;
+  }
+
   RCLCPP_INFO(
     logger_,
     "[%s]: Polygon circle radius update has been arrived",

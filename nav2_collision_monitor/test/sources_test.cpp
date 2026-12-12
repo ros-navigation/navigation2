@@ -35,7 +35,7 @@
 #include "sensor_msgs/msg/range.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/scan.hpp"
@@ -310,14 +310,14 @@ public:
   ScanWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
     const rclcpp::Duration & data_timeout,
     const bool base_shift_correction)
   : nav2_collision_monitor::Scan(
-      node, source_name, tf_manager, base_frame_id, global_frame_id,
+      node, source_name, transform_manager, base_frame_id, global_frame_id,
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
@@ -333,14 +333,14 @@ public:
   PointCloudWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
     const rclcpp::Duration & data_timeout,
     const bool base_shift_correction)
   : nav2_collision_monitor::PointCloud(
-      node, source_name, tf_manager, base_frame_id, global_frame_id,
+      node, source_name, transform_manager, base_frame_id, global_frame_id,
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
@@ -356,14 +356,14 @@ public:
   RangeWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
     const rclcpp::Duration & data_timeout,
     const bool base_shift_correction)
   : nav2_collision_monitor::Range(
-      node, source_name, tf_manager, base_frame_id, global_frame_id,
+      node, source_name, transform_manager, base_frame_id, global_frame_id,
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
@@ -394,14 +394,14 @@ public:
   PolygonWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
     const rclcpp::Duration & data_timeout,
     const bool base_shift_correction)
   : nav2_collision_monitor::PolygonSource(
-      node, source_name, tf_manager, base_frame_id, global_frame_id,
+      node, source_name, transform_manager, base_frame_id, global_frame_id,
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
@@ -419,14 +419,14 @@ public:
   CostmapWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & source_name,
-    const nav2::TransformManager::SharedPtr tf_manager,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
     const std::string & global_frame_id,
     double transform_tolerance,
     const rclcpp::Duration & data_timeout,
     const bool base_shift_correction)
   : nav2_collision_monitor::CostmapSource(
-      node, source_name, tf_manager, base_frame_id, global_frame_id,
+      node, source_name, transform_manager, base_frame_id, global_frame_id,
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
@@ -434,6 +434,8 @@ public:
   {
     return hasData();
   }
+
+  using nav2_collision_monitor::CostmapSource::dataCallback;
 };  // CostmapWrapper
 
 class Tester : public ::testing::Test
@@ -441,7 +443,7 @@ class Tester : public ::testing::Test
 public:
   Tester();
   ~Tester();
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
 protected:
   // Data sources creation routine
@@ -476,7 +478,7 @@ Tester::Tester()
   executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
   executor_->add_node(test_node_->get_node_base_interface());
 
-  tf_manager_ = nav2::create_transform_manager(test_node_, false, false);
+  transform_manager_ = nav2::create_transform_manager(test_node_, false, false);
 }
 
 Tester::~Tester()
@@ -489,7 +491,7 @@ Tester::~Tester()
 
   test_node_.reset();
 
-  tf_manager_.reset();
+  transform_manager_.reset();
 }
 
 void Tester::createSources(const bool base_shift_correction)
@@ -499,7 +501,7 @@ void Tester::createSources(const bool base_shift_correction)
     std::string(SCAN_NAME) + ".topic", rclcpp::ParameterValue(SCAN_TOPIC));
 
   scan_ = std::make_shared<ScanWrapper>(
-    test_node_, SCAN_NAME, tf_manager_,
+    test_node_, SCAN_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
   scan_->configure();
@@ -513,7 +515,7 @@ void Tester::createSources(const bool base_shift_correction)
     std::string(POINTCLOUD_NAME) + ".max_height", rclcpp::ParameterValue(1.0));
 
   pointcloud_ = std::make_shared<PointCloudWrapper>(
-    test_node_, POINTCLOUD_NAME, tf_manager_,
+    test_node_, POINTCLOUD_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
   pointcloud_->configure();
@@ -526,7 +528,7 @@ void Tester::createSources(const bool base_shift_correction)
     std::string(RANGE_NAME) + ".obstacles_angle", rclcpp::ParameterValue(M_PI / 199));
 
   range_ = std::make_shared<RangeWrapper>(
-    test_node_, RANGE_NAME, tf_manager_,
+    test_node_, RANGE_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
   range_->configure();
@@ -539,7 +541,7 @@ void Tester::createSources(const bool base_shift_correction)
     std::string(POLYGON_NAME) + ".sampling_distance", rclcpp::ParameterValue(0.1));
 
   polygon_ = std::make_shared<PolygonWrapper>(
-    test_node_, POLYGON_NAME, tf_manager_,
+    test_node_, POLYGON_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
   polygon_->configure();
@@ -553,7 +555,7 @@ void Tester::createSources(const bool base_shift_correction)
     std::string(COSTMAP_NAME) + ".treat_unknown_as_obstacle", rclcpp::ParameterValue(true));
 
   costmap_ = std::make_shared<CostmapWrapper>(
-    test_node_, COSTMAP_NAME, tf_manager_,
+    test_node_, COSTMAP_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
   costmap_->configure();
@@ -576,7 +578,7 @@ void Tester::setTransforms(const rclcpp::Time & stamp)
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
 
-  ASSERT_TRUE(tf_manager_->getRawBuffer()->setTransform(transform, "test"));
+  ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test"));
 
   // global_frame -> base_frame transform
   transform.header.frame_id = GLOBAL_FRAME_ID;
@@ -585,7 +587,7 @@ void Tester::setTransforms(const rclcpp::Time & stamp)
   transform.transform.translation.x = 0.0;
   transform.transform.translation.y = 0.0;
 
-  ASSERT_TRUE(tf_manager_->getRawBuffer()->setTransform(transform, "test"));
+  ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test"));
 }
 
 bool Tester::waitScan(const std::chrono::nanoseconds & timeout)
@@ -795,7 +797,7 @@ TEST_F(Tester, testPolygonZeroTimeout)
 {
   // A source_timeout of zero turns off the data timeout
   auto polygon = std::make_shared<PolygonWrapper>(
-    test_node_, POLYGON_NAME, tf_manager_,
+    test_node_, POLYGON_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, rclcpp::Duration(0s), false);
   polygon->configure();
@@ -970,7 +972,7 @@ TEST_F(Tester, testRangeObstaclesAngleValidation)
     std::string(RANGE_NAME) + ".obstacles_angle", rclcpp::ParameterValue(0.0));
 
   range_ = std::make_shared<RangeWrapper>(
-    test_node_, RANGE_NAME, tf_manager_,
+    test_node_, RANGE_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, true);
 
@@ -981,7 +983,7 @@ TEST_F(Tester, testRangeObstaclesAngleValidation)
   test_node_->declare_parameter(
     valid_range_name + ".obstacles_angle", rclcpp::ParameterValue(M_PI / 180.0));
   range_ = std::make_shared<RangeWrapper>(
-    test_node_, valid_range_name, tf_manager_,
+    test_node_, valid_range_name, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, true);
 
@@ -1033,7 +1035,7 @@ TEST_F(Tester, testPointCloudMinRange)
     std::string(POINTCLOUD_NAME) + ".min_range", rclcpp::ParameterValue(0.16));
 
   pointcloud_ = std::make_shared<PointCloudWrapper>(
-    test_node_, POINTCLOUD_NAME, tf_manager_,
+    test_node_, POINTCLOUD_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, true);
   pointcloud_->configure();
@@ -1087,6 +1089,25 @@ TEST_F(Tester, testCostmapTransformFailure)
   ASSERT_FALSE(result);
   // Data should be empty
   ASSERT_EQ(data.size(), 0u);
+}
+
+TEST_F(Tester, testCostmapRejectsShortData)
+{
+  createSources();
+
+  auto msg = std::make_shared<nav2_msgs::msg::Costmap>();
+  msg->header.frame_id = SOURCE_FRAME_ID;
+  msg->metadata.resolution = 0.1;
+  msg->metadata.size_x = 10;
+  msg->metadata.size_y = 10;
+  msg->data.resize(99);  // one short of 10x10
+
+  costmap_->dataCallback(msg);
+  EXPECT_FALSE(costmap_->dataReceived());
+
+  msg->data.resize(100);
+  costmap_->dataCallback(msg);
+  EXPECT_TRUE(costmap_->dataReceived());
 }
 
 int main(int argc, char ** argv)

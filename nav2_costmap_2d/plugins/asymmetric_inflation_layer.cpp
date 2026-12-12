@@ -26,8 +26,9 @@
 #include <omp.h>
 #endif
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -151,6 +152,11 @@ AsymmetricInflationLayer::deactivate()
 void
 AsymmetricInflationLayer::globalPathCallback(const nav_msgs::msg::Path::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received global path message is malformed. Rejecting.");
+    return;
+  }
+
   if (latest_global_path_ && *latest_global_path_ == *msg) {return;}
 
   // Cache the path
@@ -218,7 +224,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   geometry_msgs::msg::TransformStamped transform;
   if (need_transform) {
     std::string tf_error;
-    const auto transform_result = tf_manager_->getLatestTransform(
+    const auto transform_result = transform_manager_->getLatestTransform(
       global_frame, path_frame, transform_staleness_threshold_, &tf_error);
     if (!transform_result) {
       RCLCPP_WARN_THROTTLE(

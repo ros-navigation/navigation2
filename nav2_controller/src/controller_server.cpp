@@ -19,7 +19,7 @@
 #include <utility>
 #include <limits>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -28,6 +28,7 @@
 #include "nav2_util/path_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
 #include "nav2_controller/controller_server.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::chrono_literals;
 using rcl_interfaces::msg::ParameterType;
@@ -174,7 +175,7 @@ ControllerServer::on_configure(const rclcpp_lifecycle::State & state)
         params_->controller_ids[i].c_str(), params_->controller_types[i].c_str());
       controller->configure(
         node, params_->controller_ids[i],
-        costmap_ros_->getTfManager(), costmap_ros_);
+        costmap_ros_->getTransformManager(), costmap_ros_);
       controllers_.insert({params_->controller_ids[i], controller});
     } catch (const pluginlib::PluginlibException & ex) {
       RCLCPP_FATAL(
@@ -205,7 +206,6 @@ ControllerServer::on_configure(const rclcpp_lifecycle::State & state)
     action_server_ = create_action_server<Action>(
       "follow_path",
       std::bind(&ControllerServer::computeControl, this),
-      std::bind(&ControllerServer::goalReceived, this, std::placeholders::_1),
       nullptr,
       std::chrono::milliseconds(500),
       true /*spin thread*/, params_->use_realtime_priority /*soft realtime*/);
@@ -253,7 +253,7 @@ ControllerServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   for (auto & ph : path_handlers_) {
     ph.second->initialize(
       node, get_logger(), ph.first, costmap_ros_,
-      costmap_ros_->getTfManager());
+      costmap_ros_->getTransformManager());
   }
 
   // create bond connection
@@ -447,48 +447,6 @@ bool ControllerServer::findPathHandlerId(
   } else {
     RCLCPP_DEBUG(get_logger(), "Selected path handler: %s.", c_name.c_str());
     current_path_handler = c_name;
-  }
-
-  return true;
-}
-
-bool ControllerServer::goalReceived(std::shared_ptr<const Action::Goal> goal)
-{
-  std::string current_controller;
-  if (!findControllerId(goal->controller_id, current_controller)) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Requested controller %s is not available.", goal->controller_id.c_str());
-    return false;
-  }
-
-  std::string current_goal_checker;
-  if (!findGoalCheckerId(goal->goal_checker_id, current_goal_checker)) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Requested goal checker %s is not available.", goal->goal_checker_id.c_str());
-    return false;
-  }
-
-  std::string current_progress_checker;
-  if (!findProgressCheckerId(goal->progress_checker_id, current_progress_checker)) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Requested progress checker %s is not available.", goal->progress_checker_id.c_str());
-    return false;
-  }
-
-  std::string current_path_handler;
-  if (!findPathHandlerId(goal->path_handler_id, current_path_handler)) {
-    RCLCPP_WARN(
-      get_logger(),
-      "Requested path handler %s is not available.", goal->path_handler_id.c_str());
-    return false;
-  }
-
-  if (goal->path.poses.empty()) {
-    RCLCPP_WARN(get_logger(), "Requested path to follow is empty.");
-    return false;
   }
 
   return true;
@@ -723,7 +681,8 @@ void ControllerServer::transformedPlanAndGoal(
 {
   end_pose_.header.stamp = current_robot_pose.header.stamp;
   std::string tf_error_details;
-  const auto transformed_end_pose_result = costmap_ros_->getTfManager()->transformStampedPose(
+  const auto transformed_end_pose_result =
+    costmap_ros_->getTransformManager()->transformStampedPose(
     costmap_ros_->getGlobalFrameID(), end_pose_, transform_tolerance_,
       &tf_error_details);
   if (!transformed_end_pose_result) {
@@ -805,7 +764,7 @@ void ControllerServer::computeAndPublishVelocity(
     // Transform robot pose to path frame for path tracking calculations
 
     std::string tf_error_details;
-    const auto robot_pose_in_path_frame = costmap_ros_->getTfManager()->transformStampedPose(
+    const auto robot_pose_in_path_frame = costmap_ros_->getTransformManager()->transformStampedPose(
       current_path_.header.frame_id, current_robot_pose,
       transform_tolerance_, &tf_error_details);
     if (!robot_pose_in_path_frame) {
@@ -976,7 +935,7 @@ bool ControllerServer::isGoalReached(const geometry_msgs::msg::PoseStamped & cur
 geometry_msgs::msg::PoseStamped ControllerServer::getCurrentRobotPose()
 {
   std::string pose_result_error;
-  const auto pose_result = costmap_ros_->getTfManager()->getLatestPose(
+  const auto pose_result = costmap_ros_->getTransformManager()->getLatestPose(
     costmap_ros_->getGlobalFrameID(), costmap_ros_->getBaseFrameID(),
       params_->transform_staleness_threshold, &pose_result_error);
   if (!pose_result) {
@@ -989,6 +948,11 @@ geometry_msgs::msg::PoseStamped ControllerServer::getCurrentRobotPose()
 
 void ControllerServer::speedLimitCallback(const nav2_msgs::msg::SpeedLimit::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received speed limit message is malformed. Rejecting.");
+    return;
+  }
+
   ControllerMap::iterator it;
   for (it = controllers_.begin(); it != controllers_.end(); ++it) {
     it->second->setSpeedLimit(msg->speed_limit, msg->percentage);

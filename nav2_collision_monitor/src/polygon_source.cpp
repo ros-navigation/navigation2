@@ -21,9 +21,10 @@
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "tf2/transform_datatypes.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 
 namespace nav2_collision_monitor
@@ -32,14 +33,14 @@ namespace nav2_collision_monitor
 PolygonSource::PolygonSource(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & source_name,
-  const nav2::TransformManager::SharedPtr tf_manager,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   const std::string & global_frame_id,
   double transform_tolerance,
   const rclcpp::Duration & source_timeout,
   const bool base_shift_correction)
 : Source(
-    node, source_name, tf_manager, base_frame_id, global_frame_id,
+    node, source_name, transform_manager, base_frame_id, global_frame_id,
     transform_tolerance, source_timeout, base_shift_correction)
 {
 }
@@ -167,6 +168,11 @@ void PolygonSource::getParameters(std::string & source_topic)
 
 void PolygonSource::dataCallback(geometry_msgs::msg::PolygonInstanceStamped::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received polygon source message is malformed. Rejecting.");
+    return;
+  }
+
   auto node = node_.lock();
   if (!node) {
     throw std::runtime_error{"Failed to lock node"};

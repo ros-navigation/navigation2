@@ -85,7 +85,7 @@ PlannerServer::on_configure(const rclcpp_lifecycle::State & state)
     get_logger(), "Costmap size: %d,%d",
     costmap_->getSizeInCellsX(), costmap_->getSizeInCellsY());
 
-  tf_manager_ = costmap_ros_->getTfManager();
+  transform_manager_ = costmap_ros_->getTransformManager();
   try {
     param_handler_ = std::make_unique<ParameterHandler>(
       node, get_logger());
@@ -103,7 +103,7 @@ PlannerServer::on_configure(const rclcpp_lifecycle::State & state)
       RCLCPP_INFO(
         get_logger(), "Created global planner plugin %s of type %s",
         params_->planner_ids[i].c_str(), params_->planner_types[i].c_str());
-      planner->configure(node, params_->planner_ids[i], tf_manager_, costmap_ros_);
+      planner->configure(node, params_->planner_ids[i], transform_manager_, costmap_ros_);
       planners_.insert({params_->planner_ids[i], planner});
     } catch (const std::exception & ex) {
       RCLCPP_FATAL(
@@ -133,7 +133,6 @@ PlannerServer::on_configure(const rclcpp_lifecycle::State & state)
   action_server_pose_ = create_action_server<ActionToPose>(
     "compute_path_to_pose",
     std::bind(&PlannerServer::computePlan, this),
-    std::bind(&PlannerServer::goalReceived<ActionToPose>, this, std::placeholders::_1),
     nullptr,
     std::chrono::milliseconds(500),
     true);
@@ -141,7 +140,6 @@ PlannerServer::on_configure(const rclcpp_lifecycle::State & state)
   action_server_poses_ = create_action_server<ActionThroughPoses>(
     "compute_path_through_poses",
     std::bind(&PlannerServer::computePlanThroughPoses, this),
-    std::bind(&PlannerServer::goalReceived<ActionThroughPoses>, this, std::placeholders::_1),
     nullptr,
     std::chrono::milliseconds(500),
     true);
@@ -223,7 +221,7 @@ PlannerServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   }
 
   planners_.clear();
-  tf_manager_.reset();
+  transform_manager_.reset();
   costmap_ros_->cleanup();
   is_path_valid_service_.reset();
   costmap_thread_.reset();
@@ -236,29 +234,6 @@ PlannerServer::on_shutdown(const rclcpp_lifecycle::State &)
 {
   RCLCPP_INFO(get_logger(), "Shutting down");
   return nav2::CallbackReturn::SUCCESS;
-}
-
-template<typename T>
-bool PlannerServer::goalReceived(std::shared_ptr<const typename T::Goal> goal)
-{
-  if (planners_.find(goal->planner_id) == planners_.end()) {
-    if (planners_.size() == 1 && goal->planner_id.empty()) {
-      RCLCPP_WARN_ONCE(
-        get_logger(), "No planner was specified in action call. "
-        "Server will use only plugin loaded %s. "
-        "This warning will appear once.", planner_ids_concat_.c_str());
-      return true;
-    }
-
-    RCLCPP_ERROR(
-      get_logger(), "Action called with planner name %s, "
-      "which does not exist. Available planners are: %s.",
-      goal->planner_id.c_str(), planner_ids_concat_.c_str());
-    return false;
-  }
-
-  RCLCPP_DEBUG(get_logger(), "Selected planner: %s.", goal->planner_id.c_str());
-  return true;
 }
 
 template<typename T>

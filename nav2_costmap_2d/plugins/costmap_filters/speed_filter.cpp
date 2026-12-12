@@ -43,7 +43,9 @@
 #include <memory>
 #include <string>
 
-#include "nav2_ros_common/tf_manager.hpp"
+
+#include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
 
@@ -162,6 +164,11 @@ void SpeedFilter::initializeFilter(
 void SpeedFilter::filterInfoCallback(
   const nav2_msgs::msg::CostmapFilterInfo::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received filter info message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   nav2::LifecycleNode::SharedPtr node = node_.lock();
@@ -223,6 +230,11 @@ void SpeedFilter::maskCallback(
 {
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "SpeedFilter: Received malformed filter mask. Rejecting.");
+    return;
+  }
+
   if (!filter_mask_) {
     RCLCPP_INFO(
       logger_,
@@ -241,6 +253,11 @@ void SpeedFilter::maskCallback(
 void SpeedFilter::pathCallback(
   const nav_msgs::msg::Path::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received path message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   current_path_ = msg;
@@ -332,7 +349,7 @@ bool SpeedFilter::getSpeedLimitFromLookahead(
   // Transform path if not in the global frame
   nav_msgs::msg::Path transformed_path;
   if (!nav2_util::transformPathInTargetFrame(
-      *current_path_, transformed_path, *tf_manager_, global_frame_,
+      *current_path_, transformed_path, *transform_manager_, global_frame_,
       transform_tolerance_))
   {
     RCLCPP_ERROR_THROTTLE(
@@ -421,7 +438,7 @@ void SpeedFilter::process(
   }
 
   std::string mask_transform_error;
-  const auto mask_transform = tf_manager_->getLatestTransform(
+  const auto mask_transform = transform_manager_->getLatestTransform(
     filter_mask_->header.frame_id, global_frame_, transform_staleness_threshold_,
       &mask_transform_error);
   if (!mask_transform) {

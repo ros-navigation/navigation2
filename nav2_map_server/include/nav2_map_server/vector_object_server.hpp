@@ -23,7 +23,7 @@
 #include "rclcpp/timer.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_msgs/srv/add_shapes.hpp"
 #include "nav2_msgs/srv/remove_shapes.hpp"
@@ -181,7 +181,7 @@ protected:
 
 protected:
   /// @brief Transform manager
-  nav2::TransformManager::SharedPtr tf_manager_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   /// @brief All shapes vector
   std::vector<std::shared_ptr<Shape>> shapes_;

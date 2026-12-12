@@ -48,7 +48,7 @@ public:
       node_);
     config_->blackboard->set(
       "transform_manager",
-      transform_handler_->getTfManager());
+      transform_handler_->getTransformManager());
 
     BT::NodeBuilder builder =
       [](const std::string & name, const BT::NodeConfiguration & config)

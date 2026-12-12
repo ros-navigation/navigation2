@@ -7,6 +7,7 @@ add_library(${library_name} SHARED
   odometry_utils.cpp
   array_parser.cpp
   path_utils.cpp
+  pose_filter.cpp
 )
 target_include_directories(${library_name}
   PUBLIC

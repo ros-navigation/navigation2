@@ -22,7 +22,7 @@
 #include "rclcpp/node.hpp"
 #include "nav2_costmap_2d/footprint.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_costmap_2d
 {
@@ -41,10 +41,10 @@ public:
   explicit FootprintSubscriber(
     const NodeT & parent,
     const std::string & topic_name,
-    nav2::TransformManager & tf_manager,
+    nav2::TransformManager & transform_manager,
     std::string robot_base_frame = "base_link",
     double transform_tolerance = 0.1)
-  : tf_manager_(tf_manager),
+  : transform_manager_(transform_manager),
     logger_(parent->get_logger()),
     robot_base_frame_(robot_base_frame),
     transform_tolerance_(transform_tolerance)
@@ -89,7 +89,7 @@ protected:
    */
   void footprint_callback(const geometry_msgs::msg::PolygonStamped::ConstSharedPtr & msg);
 
-  nav2::TransformManager & tf_manager_;
+  nav2::TransformManager & transform_manager_;
   rclcpp::Logger logger_;
   std::string robot_base_frame_;
   double transform_tolerance_;

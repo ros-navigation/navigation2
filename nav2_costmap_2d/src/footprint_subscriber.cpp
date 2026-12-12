@@ -16,8 +16,9 @@
 #include <vector>
 #include <memory>
 
-#include "nav2_ros_common/tf_manager.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2/utils.hpp"
 
 namespace nav2_costmap_2d
@@ -58,15 +59,15 @@ FootprintSubscriber::getFootprintInRobotFrame(
 
   geometry_msgs::msg::PoseStamped current_pose;
   std::string tf_error_details;
-  const auto current_pose_transform = tf_manager_.getStampedTransform(
+  const auto current_pose_result = transform_manager_.getStampedPose(
     footprint_header.frame_id, robot_base_frame_, rclcpp::Time(footprint_header.stamp),
     transform_tolerance_, &tf_error_details);
-  if (!current_pose_transform) {
+  if (!current_pose_result) {
     RCLCPP_ERROR(logger_, "Failed to transform footprint into robot frame: %s",
       tf_error_details.c_str());
     return false;
   }
-  current_pose = tf_manager_.transformToPoseStamped(*current_pose_transform);
+  current_pose = *current_pose_result;
 
   double x = current_pose.pose.position.x;
   double y = current_pose.pose.position.y;
@@ -86,6 +87,11 @@ void
 FootprintSubscriber::footprint_callback(
   const geometry_msgs::msg::PolygonStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received footprint message is malformed. Rejecting.");
+    return;
+  }
+
 #ifdef __cpp_lib_atomic_shared_ptr
   footprint_.store(msg);
 #else
