@@ -4,6 +4,7 @@ project(nav2_behavior_tree CXX)
 find_package(ament_cmake REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(action_msgs REQUIRED)
+find_package(angles REQUIRED)
 find_package(behaviortree_cpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
@@ -112,6 +113,9 @@ list(APPEND plugin_libs nav2_are_poses_near_condition_bt_node)
 add_library(nav2_globally_updated_goal_condition_bt_node SHARED plugins/condition/globally_updated_goal_condition.cpp)
 list(APPEND plugin_libs nav2_globally_updated_goal_condition_bt_node)
 
+add_library(nav2_route_stamp_changed_condition_bt_node SHARED plugins/condition/route_stamp_changed_condition.cpp)
+list(APPEND plugin_libs nav2_route_stamp_changed_condition_bt_node)
+
 add_library(nav2_goal_updated_condition_bt_node SHARED plugins/condition/goal_updated_condition.cpp)
 list(APPEND plugin_libs nav2_goal_updated_condition_bt_node)
 
@@ -205,6 +209,15 @@ list(APPEND plugin_libs nav2_get_pose_from_path_action_bt_node)
 add_library(nav2_extract_route_nodes_as_goals_action_bt_node SHARED plugins/action/extract_route_nodes_as_goals_action.cpp)
 list(APPEND plugin_libs nav2_extract_route_nodes_as_goals_action_bt_node)
 
+add_library(nav2_pop_next_aligned_route_edges_action_bt_node SHARED plugins/action/pop_next_aligned_route_edges_action.cpp)
+list(APPEND plugin_libs nav2_pop_next_aligned_route_edges_action_bt_node)
+
+add_library(nav2_route_to_path_action_bt_node SHARED plugins/action/route_to_path_action.cpp)
+list(APPEND plugin_libs nav2_route_to_path_action_bt_node)
+
+add_library(nav2_compute_relative_heading_action_bt_node SHARED plugins/action/compute_relative_heading_action.cpp)
+list(APPEND plugin_libs nav2_compute_relative_heading_action_bt_node)
+
 add_library(nav2_get_next_few_goals_action_bt_node SHARED plugins/action/get_next_few_goals_action.cpp)
 list(APPEND plugin_libs nav2_get_next_few_goals_action_bt_node)
 
@@ -283,6 +296,7 @@ foreach(bt_plugin ${plugin_libs})
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
   target_link_libraries(${bt_plugin} PUBLIC
+    angles::angles
     behaviortree_cpp::behaviortree_cpp
     geometry_msgs::geometry_msgs
     nav_msgs::nav_msgs
@@ -344,6 +358,7 @@ endif()
 
 ament_export_dependencies(
   action_msgs
+  angles
   behaviortree_cpp
   geometry_msgs
   nav2_msgs

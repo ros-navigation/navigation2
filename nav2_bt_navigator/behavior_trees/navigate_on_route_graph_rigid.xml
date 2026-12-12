@@ -1,0 +1,65 @@
+<!--
+  This Behavior Tree follows a route one edge at a time, stopping and spinning
+  in place at each node before driving the next edge in a straight line.
+  Roughly aligned edges are followed as one path, so the robot drives through their nodes
+  without stopping. On a reroute, the robot stops the current path and
+  continues on the new route.
+-->
+
+<root BTCPP_format="4" main_tree_to_execute="NavigateOnRouteGraphRigid">
+  <BehaviorTree ID="NavigateOnRouteGraphRigid">
+    <Parallel success_count="2" failure_count="1" name="TrackRouteWhileDrivingEdges">
+      <ComputeAndTrackRoute goal="{goal}" use_poses="true"
+                            route="{route}" path="{route_path}" rerouted="{rerouted}"
+                            last_node_id="{last_node_id}" next_node_id="{next_node_id}"
+                            current_edge_id="{current_edge_id}"
+                            error_code_id="{route_error_code}" error_msg="{route_error_msg}"/>
+      <Fallback name="DriveEdgesUntilRouteComplete">
+        <KeepRunningUntilFailure>
+          <Sequence name="DriveOneEdge">
+            <GetCurrentPose current_pose="{current_pose}"/>
+            <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
+                                      edge_alignment_threshold="0.1" next_edges="{next_edges}"
+                                      heading="{edge_heading}" route_complete="{route_complete}"
+                                      route_stamp="{edge_route_stamp}"/>
+            <RouteToPath route="{next_edges}" path_density="0.05" path="{edge_path}"/>
+            <!-- On a reroute, stop driving the old route's path and pop from the new one -->
+            <ReactiveFallback name="StopOnReroute">
+              <RouteStampChanged route="{route}" route_stamp="{edge_route_stamp}"/>
+              <Sequence name="DriveRigidEdge">
+                <RecoveryNode number_of_retries="10" name="TurnToEdgeOrWait">
+                  <Sequence name="TurnToEdge">
+                    <GetCurrentPose current_pose="{current_pose}"/>
+                    <ComputeRelativeHeading current_pose="{current_pose}"
+                                            target_heading="{edge_heading}"
+                                            spin_dist="{spin_dist}"/>
+                    <Spin spin_dist="{spin_dist}" is_recovery="false" time_allowance="15.0"
+                          error_code_id="{spin_error_code}" error_msg="{spin_error_msg}"/>
+                  </Sequence>
+                  <Wait wait_duration="2.0" error_code_id="{wait_error_code}"
+                        error_msg="{wait_error_msg}"/>
+                </RecoveryNode>
+                <RecoveryNode number_of_retries="10" name="FollowEdgeOrWait">
+                  <Sequence name="FollowRemainingEdge">
+                    <TruncatePathLocal input_path="{edge_path}"
+                                       output_path="{edge_path_remaining}"
+                                       distance_forward="-1.0" distance_backward="0.0"/>
+                    <FollowPath path="{edge_path_remaining}" controller_id="RigidRPP"
+                                goal_checker_id="rigid_goal_checker"
+                                progress_checker_id="rigid_progress_checker"
+                                error_code_id="{follow_path_error_code}"
+                                error_msg="{follow_path_error_msg}"/>
+                  </Sequence>
+                  <Wait wait_duration="2.0" error_code_id="{wait_error_code}"
+                        error_msg="{wait_error_msg}"/>
+                </RecoveryNode>
+              </Sequence>
+            </ReactiveFallback>
+          </Sequence>
+        </KeepRunningUntilFailure>
+        <ScriptCondition code="route_complete"/>
+      </Fallback>
+
+    </Parallel>
+  </BehaviorTree>
+</root>

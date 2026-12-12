@@ -1,0 +1,124 @@
+// Copyright (c) 2026 Hello Robot Inc. (Ola Ghattas)
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_
+#define NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_
+
+#include <string>
+
+#include "behaviortree_cpp/action_node.h"
+#include "builtin_interfaces/msg/time.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "nav2_msgs/msg/route.hpp"
+
+namespace nav2_behavior_tree
+{
+
+/**
+ * @brief A BT::ActionNodeBase that outputs a route's edges one group at a time
+ * @note It will reset its stored route when halted.
+ *
+ * Consecutive edges whose heading changes by at most edge_alignment_threshold are output
+ * together in one group. If the robot is not on the route's first node, the first output
+ * starts with a segment from the robot to that node.
+ *
+ * Returns FAILURE with route_complete set once all edges have been output.
+ *
+ * Usage in XML:
+ * @code
+ * <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
+ *                           edge_alignment_threshold="0.1" next_edges="{next_edges}"
+ *                           heading="{edge_heading}" route_complete="{route_complete}"
+ *                           route_stamp="{edge_route_stamp}"/>
+ * @endcode
+ */
+class PopNextAlignedRouteEdges : public BT::ActionNodeBase
+{
+public:
+  /**
+   * @brief A nav2_behavior_tree::PopNextAlignedRouteEdges constructor
+   * @param xml_tag_name Name for the XML tag for this node
+   * @param conf BT node configuration
+   */
+  PopNextAlignedRouteEdges(
+    const std::string & xml_tag_name,
+    const BT::NodeConfiguration & conf);
+
+  /**
+   * @brief Creates list of BT ports
+   * @return BT::PortsList Containing node-specific ports
+   */
+  static BT::PortsList providedPorts()
+  {
+    return {
+      BT::InputPort<nav2_msgs::msg::Route>("route", "Route to split into edges"),
+      BT::InputPort<geometry_msgs::msg::PoseStamped>("current_pose", "Current robot pose"),
+      BT::InputPort<double>(
+        "node_tolerance", 0.1,
+        "Distance from the route's first node within which the robot is considered on it (m)"),
+      BT::InputPort<double>(
+        "edge_alignment_threshold", 0.0,
+        "Output following edges together while the heading change between "
+        "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
+      BT::OutputPort<nav2_msgs::msg::Route>(
+        "next_edges", "Route made of the next edge, or the next aligned edges"),
+      BT::OutputPort<double>("heading", "Heading of the first of next_edges (rad)"),
+      BT::OutputPort<bool>(
+        "route_complete", "Whether all edges of the route have been output"),
+      BT::OutputPort<builtin_interfaces::msg::Time>(
+        "route_stamp", "Stamp of the route next_edges comes from"),
+    };
+  }
+
+  /**
+   * @brief Resets the stored route
+   */
+  void halt() override;
+
+private:
+  /**
+   * @brief The main override required by a BT action
+   * @return BT::NodeStatus Status of tick execution
+   */
+  BT::NodeStatus tick() override;
+
+  /**
+   * @brief If the route has a new stamp, stores it and restarts from its first edge
+   */
+  void updateRoute(const nav2_msgs::msg::Route & route);
+
+  /**
+   * @brief Appends the following edges one at a time while each turns by at most
+   * edge_alignment_threshold from the edge before it
+   * @param next_edges Route to extend, with at least one edge
+   * @param edge_alignment_threshold Largest heading change between consecutive edges (rad)
+   */
+  void appendAlignedEdges(nav2_msgs::msg::Route & next_edges, double edge_alignment_threshold);
+
+  /**
+   * @brief Appends an edge and its end node to next_edges
+   * @param next_edges Route to extend
+   * @param edge_idx Index of the edge in the stored route
+   */
+  void appendEdge(nav2_msgs::msg::Route & next_edges, size_t edge_idx) const;
+
+  nav2_msgs::msg::Route route_;
+  bool has_route_{false};
+  bool approach_checked_{false};
+  size_t next_edge_idx_{0};
+};
+
+}  // namespace nav2_behavior_tree
+
+#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__POP_NEXT_ALIGNED_ROUTE_EDGES_ACTION_HPP_
