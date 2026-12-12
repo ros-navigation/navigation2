@@ -31,12 +31,24 @@ namespace nav2_controller
  * @struct PrunablePath
  * @brief A path pruned by moving its start index rather than by erasing the passed
  * poses, so pruning does not move every remaining pose in memory. The passed poses
- * stay allocated until the path is replaced.
+ * stay allocated until the path is replaced. The remaining length from each pose is
+ * computed once when the path is set, so it always follows the start index.
  */
 struct PrunablePath
 {
   nav_msgs::msg::Path path;
   size_t start_index{0u};
+  /**
+   * Path length from each pose to the end of the path given to set(). Poses cut from
+   * the end of the path afterwards are still counted, so it can be longer than the path.
+   */
+  std::vector<double> remaining_lengths;
+
+  /**
+   * @brief Set a new, unpruned path and compute the remaining length from each pose
+   * @param new_path Path to set
+   */
+  void set(const nav_msgs::msg::Path & new_path);
 
   /**
    * @brief Get the first pose that has not been pruned
@@ -61,6 +73,16 @@ struct PrunablePath
    * @return True if no poses are left
    */
   bool empty() const {return size() == 0u;}
+
+  /**
+   * @brief Get the path length from the first pose that has not been pruned to the end
+   * of the path given to set()
+   * @return Remaining path length, 0 if no path was set
+   */
+  double remainingLength() const
+  {
+    return start_index < remaining_lengths.size() ? remaining_lengths[start_index] : 0.0;
+  }
 
   /**
    * @brief Prune the poses before new_begin
@@ -141,6 +163,13 @@ public:
    */
   geometry_msgs::msg::PoseStamped getTransformedGoal(
     const builtin_interfaces::msg::Time & stamp) override;
+
+  /**
+   * @brief Get the path length from the pose the plan was last pruned to until the end
+   * of the plan, including the poses after a constraint that are not followed yet
+   * @return Remaining path length
+   */
+  double getRemainingPathLength() override;
 
   /**
    * @brief Gets the global plan

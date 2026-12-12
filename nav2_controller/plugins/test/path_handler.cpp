@@ -22,6 +22,7 @@
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/utilities.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
@@ -62,7 +63,7 @@ public:
 
   void setGlobalPlanUpToInversion(const nav_msgs::msg::Path & path)
   {
-    global_plan_up_to_constraint_ = {path};
+    global_plan_up_to_constraint_.set(path);
   }
 
   bool isWithinInversionTolerancesWrapper(const geometry_msgs::msg::PoseStamped & robot_pose)
@@ -311,6 +312,74 @@ TEST(PathHandlerTests, TestPruningKeepsPosesUntilNewPlan)
   handler.setPlan(path);
   EXPECT_EQ(pruned_path.begin(), pruned_path.path.poses.begin());
   EXPECT_EQ(pruned_path.size(), path.poses.size());
+}
+
+TEST(PathHandlerTests, TestRemainingPathLength)
+{
+  PathHandlerWrapper handler;
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  node->declare_parameter("dummy.max_robot_pose_search_dist", rclcpp::ParameterValue(99999.9));
+  node->declare_parameter("dummy.enforce_path_inversion", true);
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  rclcpp_lifecycle::State state;
+  costmap_ros->on_configure(state);
+  costmap_ros->set_parameters_atomically(
+    {rclcpp::Parameter("global_frame", "odom"),
+      rclcpp::Parameter("robot_base_frame", "base_link")});
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
+
+  geometry_msgs::msg::TransformStamped t;
+  t.header.frame_id = "map";
+  t.child_frame_id = "odom";
+  t.transform.rotation.w = 1.0;
+  ASSERT_TRUE(costmap_ros->getTransformManager()->getRawBuffer()->setTransform(t, "test", true));
+
+  // Nothing is left before a plan is set
+  EXPECT_DOUBLE_EQ(handler.getRemainingPathLength(), 0.0);
+
+  // A path that goes 1 m forward and then back again, with an inversion at the far end
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
+  for (unsigned int i = 0; i != 50; ++i) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header.frame_id = "map";
+    pose.pose.position.x = 0.02 * i;
+    path.poses.push_back(pose);
+  }
+  for (unsigned int i = 0; i != 51; ++i) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header.frame_id = "map";
+    pose.pose.position.x = 1.0 - 0.02 * i;
+    path.poses.push_back(pose);
+  }
+
+  // The poses after the inversion count before it is reached
+  handler.setPlan(path);
+  EXPECT_LT(handler.getInvertedPath().path.poses.size(), path.poses.size());
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path), 1e-9);
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "odom";
+  robot_pose.pose.position.x = 0.4;
+  auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
+  EXPECT_NO_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end));
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path, 20u), 1e-9);
+
+  // Reaching the inversion moves on to the rest of the path
+  robot_pose.pose.position.x = 1.0;
+  std::tie(closest, pruned_plan_end) = handler.findPlanSegmentWrapper(robot_pose);
+  EXPECT_NO_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end));
+  const size_t passed_poses = path.poses.size() - handler.getPlan().poses.size();
+  EXPECT_GT(passed_poses, 0u);
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path, passed_poses), 1e-9);
 }
 
 TEST(PathHandlerTests, TestTransforms)

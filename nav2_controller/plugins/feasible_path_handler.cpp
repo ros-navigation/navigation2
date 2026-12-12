@@ -31,6 +31,17 @@ namespace nav2_controller
 {
 using nav2_util::geometry_utils::euclidean_distance;
 
+void PrunablePath::set(const nav_msgs::msg::Path & new_path)
+{
+  path = new_path;
+  start_index = 0u;
+  remaining_lengths.assign(path.poses.size(), 0.0);
+  for (size_t i = path.poses.size(); i > 1; --i) {
+    remaining_lengths[i - 2] = remaining_lengths[i - 1] +
+      euclidean_distance(path.poses[i - 2].pose, path.poses[i - 1].pose);
+  }
+}
+
 FeasiblePathHandler::~FeasiblePathHandler()
 {
   auto node = node_.lock();
@@ -130,7 +141,7 @@ void FeasiblePathHandler::setPlan(const nav_msgs::msg::Path & path)
 {
   std::lock_guard<std::mutex> lock_reinit(mutex_);
   global_plan_ = path;
-  global_plan_up_to_constraint_ = {global_plan_};
+  global_plan_up_to_constraint_.set(global_plan_);
   if (enforce_path_inversion_ || enforce_path_rotation_) {
     constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(
       global_plan_up_to_constraint_.path, enforce_path_inversion_, minimum_rotation_angle_);
@@ -248,7 +259,7 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
   if ((enforce_path_inversion_ || enforce_path_rotation_) && constraint_locale_ != 0u) {
     if (isWithinInversionTolerances(global_pose_)) {
       prunePlan(global_plan_, global_plan_.poses.begin() + constraint_locale_);
-      global_plan_up_to_constraint_ = {global_plan_};
+      global_plan_up_to_constraint_.set(global_plan_);
       constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(
         global_plan_up_to_constraint_.path, enforce_path_inversion_, minimum_rotation_angle_);
     }
@@ -259,6 +270,12 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
   }
 
   return transformed_plan;
+}
+
+double FeasiblePathHandler::getRemainingPathLength()
+{
+  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  return global_plan_up_to_constraint_.remainingLength();
 }
 
 geometry_msgs::msg::PoseStamped FeasiblePathHandler::getTransformedGoal(
