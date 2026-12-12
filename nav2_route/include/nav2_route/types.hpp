@@ -265,6 +265,7 @@ struct ApproachTrackingState
   std::vector<float> radii;
   float max_radius{0.0f};
   // IDs of the nodes each operation has approached and not yet achieved
+  // Outer vector is indexed by approach_operations_ order
   std::vector<std::vector<unsigned int>> approached_ids;
   // Route last processed, to detect a new route (new goal or reroute)
   NodePtr route_start{nullptr};
