@@ -25,6 +25,26 @@ NUM_OF_HEADINGS = 16
 TRAJECTORY_DISTINCTNESS_RATIO = 0.9
 
 
+class TestWaveFront(unittest.TestCase):
+    """Check the search when the minimum turn is shorter than half a cell."""
+
+    def test_search_starts_one_cell_from_origin(self):
+        resolution = 0.1
+        generator = LatticeGenerator({
+            'motion_model': 'ackermann',
+            'turning_radius': TURNING_RADIUS,
+            'grid_resolution': resolution,
+            'stopping_threshold': 1,
+            'num_of_headings': 64,
+            'trajectory_distinctness_ratio': TRAJECTORY_DISTINCTNESS_RATIO,
+        })
+
+        _, trajectories = generator._compute_for_single_heading(0.0)
+        endpoints = [tuple(point) for point, _ in trajectories]
+        self.assertIn((resolution, 0.0), endpoints)
+        self.assertNotIn((0.0, 0.0), endpoints)
+
+
 class TestLatticeGenerator(unittest.TestCase):
     """Contains the unit tests for the TrajectoryGenerator."""
 

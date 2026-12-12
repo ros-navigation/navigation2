@@ -324,12 +324,9 @@ class LatticeGenerator:
         trajectories_by_heading: Dict[float, List[Tuple[FloatNDArray, float]]] = defaultdict(list)
         local_trajectories: List[Tuple[FloatNDArray, float]] = []
         prior_end_poses = index.Index()
-        # Use the minimum trajectory length to find the starting wave front
+        # Wave front zero contains only the origin and would produce a zero-length path.
         min_trajectory_length = self._compute_min_trajectory_length()
-        wave_front_start_pos = int(
-            np.round(min_trajectory_length / self.grid_resolution)
-        )
-        wave_front_cur_pos = wave_front_start_pos
+        wave_front_cur_pos = max(1, int(np.round(min_trajectory_length / self.grid_resolution)))
         iterations_without_trajectory = 0
 
         # To get target headings: sort headings radially and remove those
