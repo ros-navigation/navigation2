@@ -1,7 +1,7 @@
 /*********************************************************************
  * Software License Agreement (BSD License)
  *
- *  Copyright (c) 2026, Ye_X
+ *  Copyright (c) 2026, Xinyi Ye
  *  All rights reserved.
  *
  *  Redistribution and use in source and binary forms, with or without
@@ -127,6 +127,11 @@ protected:
   double robot_y_{0.0};
   bool pose_valid_{false};
   unsigned char recovery_cost_{200};
+
+private:
+  void updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters);
+
+  rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr post_set_params_handler_;
 };
 }  // namespace nav2_costmap_2d
 #endif  // NAV2_COSTMAP_2D__ROUTE_CORRIDOR_LAYER_HPP_
