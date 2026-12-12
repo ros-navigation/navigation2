@@ -260,8 +260,8 @@ struct RouteTrackingState
  */
 struct ApproachTrackingState
 {
-  // Approach radius of each operation, read once when loaded, and the largest of them
-  // bounding how far ahead on the route nodes are checked
+  // Largest possible approach radius of each operation, read once when loaded
+  // Indexed by approach_operations_ plugin order
   std::vector<float> radii;
   float max_radius{0.0f};
   // IDs of the nodes each operation has approached and not yet achieved
