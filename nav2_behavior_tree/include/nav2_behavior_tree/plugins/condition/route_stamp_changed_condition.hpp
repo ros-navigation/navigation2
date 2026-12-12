@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_UPDATED_CONDITION_HPP_
-#define NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_UPDATED_CONDITION_HPP_
+#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_STAMP_CHANGED_CONDITION_HPP_
+#define NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_STAMP_CHANGED_CONDITION_HPP_
 
 #include <string>
 
@@ -25,23 +25,23 @@ namespace nav2_behavior_tree
 {
 
 /**
- * @brief A BT::ConditionNode that returns SUCCESS when the route is newer than the one being
- * followed and FAILURE otherwise
+ * @brief A BT::ConditionNode that returns SUCCESS when the route's stamp differs from the
+ * stamp of the route being followed and FAILURE otherwise
  *
  * Usage in XML:
  * @code
- * <RouteUpdated route="{route}" route_stamp="{edge_route_stamp}"/>
+ * <RouteStampChanged route="{route}" route_stamp="{edge_route_stamp}"/>
  * @endcode
  */
-class RouteUpdated : public BT::ConditionNode
+class RouteStampChanged : public BT::ConditionNode
 {
 public:
   /**
-   * @brief A nav2_behavior_tree::RouteUpdated constructor
+   * @brief A nav2_behavior_tree::RouteStampChanged constructor
    * @param xml_tag_name Name for the XML tag for this node
    * @param conf BT node configuration
    */
-  RouteUpdated(
+  RouteStampChanged(
     const std::string & xml_tag_name,
     const BT::NodeConfiguration & conf);
 
@@ -68,4 +68,4 @@ private:
 
 }  // namespace nav2_behavior_tree
 
-#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_UPDATED_CONDITION_HPP_
+#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_STAMP_CHANGED_CONDITION_HPP_

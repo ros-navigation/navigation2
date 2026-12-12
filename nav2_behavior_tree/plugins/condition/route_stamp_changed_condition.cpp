@@ -14,19 +14,19 @@
 
 #include <string>
 
-#include "nav2_behavior_tree/plugins/condition/route_updated_condition.hpp"
+#include "nav2_behavior_tree/plugins/condition/route_stamp_changed_condition.hpp"
 
 namespace nav2_behavior_tree
 {
 
-RouteUpdated::RouteUpdated(
+RouteStampChanged::RouteStampChanged(
   const std::string & name,
   const BT::NodeConfiguration & conf)
 : BT::ConditionNode(name, conf)
 {
 }
 
-BT::NodeStatus RouteUpdated::tick()
+BT::NodeStatus RouteStampChanged::tick()
 {
   nav2_msgs::msg::Route route;
   builtin_interfaces::msg::Time route_stamp;
@@ -46,5 +46,5 @@ BT::NodeStatus RouteUpdated::tick()
 #include "behaviortree_cpp/bt_factory.h"
 BT_REGISTER_NODES(factory)
 {
-  factory.registerNodeType<nav2_behavior_tree::RouteUpdated>("RouteUpdated");
+  factory.registerNodeType<nav2_behavior_tree::RouteStampChanged>("RouteStampChanged");
 }

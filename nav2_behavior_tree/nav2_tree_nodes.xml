@@ -469,7 +469,7 @@
       <input_port name="goals" type="nav_msgs::msg::Goals">Vector of goals to check. Takes in a blackboard variable, "{goals}" if not specified.</input_port>
     </Condition>
 
-    <Condition ID="RouteUpdated">
+    <Condition ID="RouteStampChanged">
       <input_port name="route" type="nav2_msgs::msg::Route">Current route.</input_port>
       <input_port name="route_stamp" type="builtin_interfaces::msg::Time">Stamp of the route the robot is following.</input_port>
     </Condition>

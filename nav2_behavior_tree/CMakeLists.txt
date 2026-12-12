@@ -113,8 +113,8 @@ list(APPEND plugin_libs nav2_are_poses_near_condition_bt_node)
 add_library(nav2_globally_updated_goal_condition_bt_node SHARED plugins/condition/globally_updated_goal_condition.cpp)
 list(APPEND plugin_libs nav2_globally_updated_goal_condition_bt_node)
 
-add_library(nav2_route_updated_condition_bt_node SHARED plugins/condition/route_updated_condition.cpp)
-list(APPEND plugin_libs nav2_route_updated_condition_bt_node)
+add_library(nav2_route_stamp_changed_condition_bt_node SHARED plugins/condition/route_stamp_changed_condition.cpp)
+list(APPEND plugin_libs nav2_route_stamp_changed_condition_bt_node)
 
 add_library(nav2_goal_updated_condition_bt_node SHARED plugins/condition/goal_updated_condition.cpp)
 list(APPEND plugin_libs nav2_goal_updated_condition_bt_node)

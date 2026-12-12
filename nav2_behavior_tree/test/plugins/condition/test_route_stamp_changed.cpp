@@ -21,20 +21,20 @@
 #include "nav2_msgs/msg/route.hpp"
 #include "rclcpp/rclcpp.hpp"
 
-#include "nav2_behavior_tree/plugins/condition/route_updated_condition.hpp"
+#include "nav2_behavior_tree/plugins/condition/route_stamp_changed_condition.hpp"
 
-class RouteUpdatedTestFixture : public ::testing::Test
+class RouteStampChangedTestFixture : public ::testing::Test
 {
 public:
   void SetUp() override
   {
-    factory_.registerNodeType<nav2_behavior_tree::RouteUpdated>("RouteUpdated");
+    factory_.registerNodeType<nav2_behavior_tree::RouteStampChanged>("RouteStampChanged");
     blackboard_ = BT::Blackboard::create();
     const std::string xml_txt =
       R"(
         <root BTCPP_format="4">
           <BehaviorTree ID="MainTree">
-            <RouteUpdated route="{route}" route_stamp="{route_stamp}"/>
+            <RouteStampChanged route="{route}" route_stamp="{route_stamp}"/>
           </BehaviorTree>
         </root>)";
     tree_ = std::make_unique<BT::Tree>(factory_.createTreeFromText(xml_txt, blackboard_));
@@ -57,13 +57,13 @@ protected:
   std::unique_ptr<BT::Tree> tree_;
 };
 
-TEST_F(RouteUpdatedTestFixture, test_same_route)
+TEST_F(RouteStampChangedTestFixture, test_same_route)
 {
   EXPECT_EQ(check(1, 1), BT::NodeStatus::FAILURE);
   EXPECT_EQ(check(1, 1), BT::NodeStatus::FAILURE);
 }
 
-TEST_F(RouteUpdatedTestFixture, test_rerouted)
+TEST_F(RouteStampChangedTestFixture, test_rerouted)
 {
   EXPECT_EQ(check(1, 1), BT::NodeStatus::FAILURE);
   // Rerouted while still following the old route
@@ -73,7 +73,7 @@ TEST_F(RouteUpdatedTestFixture, test_rerouted)
   EXPECT_EQ(check(2, 2), BT::NodeStatus::FAILURE);
 }
 
-TEST_F(RouteUpdatedTestFixture, test_missing_input_fails)
+TEST_F(RouteStampChangedTestFixture, test_missing_input_fails)
 {
   EXPECT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::FAILURE);
 }
