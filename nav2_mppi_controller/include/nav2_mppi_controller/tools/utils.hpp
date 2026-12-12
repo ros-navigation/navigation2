@@ -677,10 +677,9 @@ inline float clampVelocityByAccel(
   const float last_vel, const float curr_vel,
   const float min_delta, const float max_delta)
 {
-  if (last_vel >= 0) {
-    return clamp(last_vel + min_delta, last_vel + max_delta, curr_vel);
-  }
-  return clamp(last_vel - max_delta, last_vel - min_delta, curr_vel);
+  const float lower_bound = (last_vel > 0.0f) ? (last_vel + min_delta) : (last_vel - max_delta);
+  const float upper_bound = (last_vel >= 0.0f) ? (last_vel + max_delta) : (last_vel - min_delta);
+  return clamp(lower_bound, upper_bound, curr_vel);
 }
 
 /**
