@@ -277,17 +277,6 @@ def add_sub_tree(
     if subtree_id is None:
         raise RuntimeError('SubTree node has no ID attribute')
 
-    # Create a unique dot node for this SubTree element
-    subtree_dot_name = str(hash(parent_node))
-    dot.node(
-        subtree_dot_name,
-        f'SubTree: {subtree_id}',
-        color=node_color('SubTree'),
-        style='filled',
-        shape='box'
-    )
-    dot.edge(parent_dot_name, subtree_dot_name)
-
     # Try to expand it if present, otherwise leave it as a leaf
     try:
         behavior_tree = find_behavior_tree(xml_tree, subtree_id)
@@ -297,8 +286,8 @@ def add_sub_tree(
         # not contain the requested BehaviorTree.
         return
 
-    # Recurse into the referenced tree
-    convert_subtree(dot, behavior_tree, subtree_dot_name, xml_tree)
+    # Attach the referenced tree's children to the node already created by add_nodes.
+    convert_subtree(dot, behavior_tree, parent_dot_name, xml_tree)
 
 
 def add_nodes(
@@ -308,15 +297,15 @@ def add_nodes(
     xml_tree: ET.ElementTree,
 ) -> None:
     for node in list(parent_node):
-        label = make_label(node)
+        dot_name = str(hash(node))
+        label = f"SubTree: {node.get('ID')}" if node.tag == 'SubTree' else make_label(node)
         dot.node(
-            str(hash(node)),
+            dot_name,
             label,
             color=node_color(node.tag),
             style='filled',
             shape='box',
         )
-        dot_name = str(hash(node))
         dot.edge(parent_dot_name, dot_name)
         convert_subtree(dot, node, dot_name, xml_tree)
 
