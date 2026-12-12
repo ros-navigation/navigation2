@@ -27,18 +27,6 @@ namespace opennav_docking
 using nav2::declare_parameter_if_not_declared;
 using rcl_interfaces::msg::ParameterType;
 
-namespace
-{
-bool isQosOverrideOnly(const std::vector<rclcpp::Parameter> & parameters)
-{
-  return !parameters.empty() && std::all_of(
-    parameters.begin(), parameters.end(),
-    [](const rclcpp::Parameter & param) {
-      return param.get_name().starts_with("qos_overrides.");
-    });
-}
-}  // namespace
-
 ParameterHandler::ParameterHandler(
   const nav2::LifecycleNode::SharedPtr & node,
   const rclcpp::Logger & logger)
@@ -82,13 +70,6 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-  // Allow read-only qos_overrides.* parameter declarations made by rclcpp when
-  // subscriptions/publishers are created dynamically during an active action
-  // (e.g. SimpleChargingDock with subscribe_toggle enabled).
-  if (isQosOverrideOnly(parameters)) {
-    return result;
-  }
-
   std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
   if (!param_lock.owns_lock()) {
     RCLCPP_WARN(
@@ -131,12 +112,6 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  // See validateParameterUpdatesCallback: allow read-only qos_overrides.*
-  // declarations without taking mutex_.
-  if (isQosOverrideOnly(parameters)) {
-    return;
-  }
-
   std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
   if (!param_lock.owns_lock()) {
     RCLCPP_WARN(

@@ -107,9 +107,12 @@ void SimpleChargingDock::configure(
   detection_active_ = false;
   initial_pose_received_ = false;
 
-  // Create persistent subscription if toggling is disabled.
-  if (use_external_detection_pose_ && !subscribe_toggle_) {
-    dock_pose_.header.stamp = rclcpp::Time(0);
+  // Create persistent subscription if toggling is disabled. When toggling is enabled,
+  // create and reset it here so QoS override parameters are declared before docking.
+  if (use_external_detection_pose_ || subscribe_toggle_) {
+    if (!subscribe_toggle_) {
+      dock_pose_.header.stamp = rclcpp::Time(0);
+    }
     dock_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
       "detected_dock_pose",
       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
@@ -122,6 +125,9 @@ void SimpleChargingDock::configure(
         initial_pose_received_ = true;
       },
       nav2::qos::StandardTopicQoS());
+    if (subscribe_toggle_) {
+      dock_pose_sub_.reset();
+    }
   }
 
   dock_direction_ = utils::getDockDirectionFromString(dock_direction);
