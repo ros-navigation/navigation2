@@ -178,6 +178,7 @@ void OperationsManager::processApproachOperations(
         // If we're too far, already triggered, or not approaching, skip
         if (route_dist > state.radii[i] || contains(state.approached_ids[i], ahead->nodeid) ||
           !plugin->isApproaching(ahead, route_dist)) {continue;}
+        // Not previously triggered, if rerouted 
         if (!contains(previous[i], ahead->nodeid)) {
           updateResult(
             plugin->getName(),
