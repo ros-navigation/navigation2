@@ -147,8 +147,8 @@ void OperationsManager::processApproachOperations(
   if (route_operations.empty()) {return;}
   ApproachTrackingState & state = approach_state_;
 
-  // Re-arm a newly achieved node. The last achieved node is kept across routes,
-  // as a new route may start at it
+  // Removing the achieved node from the approached_ids state, as it has now been completed
+  // This is retained between reroutes and preemptions to not duplicate calls (not new goals).
   if (node && node != state.last_node) {
     for (std::vector<unsigned int> & ids : state.approached_ids) {
       ids.erase(std::remove(ids.begin(), ids.end(), node->nodeid), ids.end());
