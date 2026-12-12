@@ -29,16 +29,16 @@ namespace nav2_behavior_tree
  * @brief A BT::ActionNodeBase that outputs a route's edges one group at a time
  * @note It will reset its stored route when halted.
  *
- * Consecutive edges whose heading changes by at most max_merge_angle are output together
- * in one group. If the robot is not on the route's first node, the first output starts with
- * a segment from the robot to that node.
+ * Consecutive edges whose heading changes by at most edge_alignment_threshold are output
+ * together in one group. If the robot is not on the route's first node, the first output
+ * starts with a segment from the robot to that node.
  *
  * Returns FAILURE with route_complete set once all edges have been output.
  *
  * Usage in XML:
  * @code
  * <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
- *                           max_merge_angle="0.1" next_edges="{next_edges}"
+ *                           edge_alignment_threshold="0.1" next_edges="{next_edges}"
  *                           heading="{edge_heading}" route_complete="{route_complete}"
  *                           route_stamp="{edge_route_stamp}"/>
  * @endcode
@@ -68,7 +68,7 @@ public:
         "node_tolerance", 0.1,
         "Distance from the route's first node within which the robot is considered on it (m)"),
       BT::InputPort<double>(
-        "max_merge_angle", 0.0,
+        "edge_alignment_threshold", 0.0,
         "Output following edges together while the heading change between "
         "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
       BT::OutputPort<nav2_msgs::msg::Route>(
@@ -100,11 +100,11 @@ private:
 
   /**
    * @brief Appends the following edges one at a time while each turns by at most
-   * max_merge_angle from the edge before it
+   * edge_alignment_threshold from the edge before it
    * @param next_edges Route to extend, with at least one edge
-   * @param max_merge_angle Largest heading change between consecutive edges (rad)
+   * @param edge_alignment_threshold Largest heading change between consecutive edges (rad)
    */
-  void appendAlignedEdges(nav2_msgs::msg::Route & next_edges, double max_merge_angle);
+  void appendAlignedEdges(nav2_msgs::msg::Route & next_edges, double edge_alignment_threshold);
 
   /**
    * @brief Appends an edge and its end node to next_edges

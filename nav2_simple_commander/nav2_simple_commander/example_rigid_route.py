@@ -33,7 +33,8 @@ With reroute enabled, it closes an edge ahead of the robot mid-drive and asks th
 route server to reroute.
 """
 
-# Edges within this heading change are driven as one straight line (should match max_merge_angle)
+# Edges within this heading change are driven as one straight line
+# (should match edge_alignment_threshold)
 STRAIGHT_ANGLE = 0.1
 
 

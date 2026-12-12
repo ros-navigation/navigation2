@@ -78,9 +78,9 @@ void PopNextAlignedRouteEdges::appendEdge(
 
 void PopNextAlignedRouteEdges::appendAlignedEdges(
   nav2_msgs::msg::Route & next_edges,
-  double max_merge_angle)
+  double edge_alignment_threshold)
 {
-  if (max_merge_angle <= 0.0) {
+  if (edge_alignment_threshold <= 0.0) {
     return;
   }
 
@@ -89,7 +89,7 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
     const auto & last = next_edges.edges.back();
     const double turn = angles::shortest_angular_distance(
       segmentHeading(last.start, last.end), segmentHeading(edge.start, edge.end));
-    if (std::fabs(turn) > max_merge_angle) {
+    if (std::fabs(turn) > edge_alignment_threshold) {
       return;
     }
 
@@ -118,8 +118,8 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   double node_tolerance = 0.1;
   getInput("node_tolerance", node_tolerance);
 
-  double max_merge_angle = 0.0;
-  getInput("max_merge_angle", max_merge_angle);
+  double edge_alignment_threshold = 0.0;
+  getInput("edge_alignment_threshold", edge_alignment_threshold);
 
   nav2_msgs::msg::Route next_edges;
   next_edges.header = route_.header;
@@ -164,7 +164,7 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
     ++next_edge_idx_;
   }
 
-  appendAlignedEdges(next_edges, max_merge_angle);
+  appendAlignedEdges(next_edges, edge_alignment_threshold);
 
   const auto & first_edge = next_edges.edges.front();
   setOutput("next_edges", next_edges);

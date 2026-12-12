@@ -50,7 +50,7 @@ public:
   {
     blackboard_ = BT::Blackboard::create();
     blackboard_->set("node", node_);
-    useMergeAngle(0.0);
+    useAlignmentThreshold(0.0);
   }
 
   void TearDown() override
@@ -64,22 +64,22 @@ protected:
     return tree_->rootNode()->executeTick();
   }
 
-  void useMergeAngle(double max_merge_angle)
+  void useAlignmentThreshold(double edge_alignment_threshold)
   {
     std::string xml_txt =
       R"(
         <root BTCPP_format="4">
           <BehaviorTree ID="MainTree">
             <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
-                                      max_merge_angle="MERGE_ANGLE"
+                                      edge_alignment_threshold="ALIGNMENT_THRESHOLD"
                                       next_edges="{next_edges}" heading="{heading}"
                                       route_complete="{route_complete}"
                                       route_stamp="{route_stamp}"/>
           </BehaviorTree>
         </root>)";
-    const std::string placeholder = "MERGE_ANGLE";
+    const std::string placeholder = "ALIGNMENT_THRESHOLD";
     xml_txt.replace(
-      xml_txt.find(placeholder), placeholder.size(), std::to_string(max_merge_angle));
+      xml_txt.find(placeholder), placeholder.size(), std::to_string(edge_alignment_threshold));
     tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, blackboard_));
   }
 
@@ -323,9 +323,9 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_no_approach_within_node_toleran
   EXPECT_TRUE(routeComplete());
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merges_aligned_edges)
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_groups_aligned_edges)
 {
-  useMergeAngle(0.1);
+  useAlignmentThreshold(0.1);
   setRobotPose(0.0, 0.0);
   // Three roughly aligned edges, then a left turn
   blackboard_->set(
@@ -339,7 +339,7 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merges_aligned_edges)
   EXPECT_EQ(next_edges.edges[2].edgeid, 103u);
   EXPECT_NEAR(heading(), 0.0, 1e-9);
 
-  // The turn is too sharp to merge
+  // The turn is too sharp to group
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{3.0, 0.05}, {3.0, 1.0}});
   EXPECT_NEAR(heading(), M_PI_2, 1e-9);
@@ -348,9 +348,9 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merges_aligned_edges)
   EXPECT_TRUE(routeComplete());
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_merged_when_aligned)
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_grouped_when_aligned)
 {
-  useMergeAngle(0.1);
+  useAlignmentThreshold(0.1);
   setRobotPose(-1.0, 0.0);
   // The approach is aligned with the first two edges
   blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {2.0, 1.0}}, 1));
@@ -366,9 +366,9 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_merged_when_aligned)
   EXPECT_TRUE(routeComplete());
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_not_merged_when_not_aligned)
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_not_grouped_when_not_aligned)
 {
-  useMergeAngle(0.1);
+  useAlignmentThreshold(0.1);
   setRobotPose(0.0, -1.0);
   // The approach goes up to the first node, the first edges go right
   blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, 1));
@@ -377,7 +377,7 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_not_merged_when_not_al
   expectNodes({{0.0, -1.0}, {0.0, 0.0}});
   EXPECT_NEAR(heading(), M_PI_2, 1e-9);
 
-  // Route edges still merge
+  // Route edges are still grouped
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}});
 
@@ -385,10 +385,10 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_approach_not_merged_when_not_al
   EXPECT_TRUE(routeComplete());
 }
 
-TEST_F(PopNextAlignedRouteEdgesTestFixture, test_merge_threshold_is_per_edge)
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_alignment_threshold_is_per_edge)
 {
   // Each turn is 0.08 rad: under the threshold, so the gentle curve comes out together
-  useMergeAngle(0.1);
+  useAlignmentThreshold(0.1);
   setRobotPose(0.0, 0.0);
   Points points{{0.0, 0.0}};
   double angle = 0.0;
