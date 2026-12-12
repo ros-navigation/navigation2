@@ -12,7 +12,7 @@
       │   └── FollowPath
       └── LastMile
 
-  The corridor layer reads the route path published on /route_plan.
+  The planner and route server share the plan topic.
   Clear the corridor layer in both costmaps after navigation succeeds or goal aborted,
 -->
 <root BTCPP_format="4" main_tree_to_execute="NavigateWithRouteTrackingWRecovery">
@@ -28,6 +28,7 @@
             <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
             <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
 
+            <SubTree ID="SetRouteCorridor" enabled="false" _autoremap="true"/>
             <!-- Find a route to the goal and get its starting pose. -->
             <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}" error_msg="{compute_route_error_msg}"/>
             <GetPoseFromPath path="{route_path}" index="0" pose="{route_start_pose}"/>
@@ -47,6 +48,7 @@
               </Sequence>
             </Fallback>
 
+            <SubTree ID="SetRouteCorridor" enabled="true" _autoremap="true"/>
             <!-- Compute a new route if a new goal is found or the path is no longer valid, with contextual recoveries.-->
             <PipelineSequence name="FollowRouteWithReplanning">
               <RecoveryNode number_of_retries="1" name="ComputeRoute">
@@ -74,6 +76,7 @@
               <!-- Follow the route. -->
               <FollowPath path="{route_path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}" error_msg="{follow_path_error_msg}"/>
             </PipelineSequence>
+            <SubTree ID="SetRouteCorridor" enabled="false" _autoremap="true"/>
 
             <!--
               If the robot is within 0.1 m of the goal, finish.
@@ -110,9 +113,21 @@
       </Sequence>
       <!-- If goal fails, also clear route corridor layers, but preserve the failed navigation result. -->
       <ForceFailure>
-        <SubTree ID="ClearCostmapsAfterNavigation" _autoremap="true"/>
+        <Sequence>
+          <ForceSuccess>
+            <SubTree ID="SetRouteCorridor" enabled="false" _autoremap="true"/>
+          </ForceSuccess>
+          <SubTree ID="ClearCostmapsAfterNavigation" _autoremap="true"/>
+        </Sequence>
       </ForceFailure>
     </Fallback>
+  </BehaviorTree>
+
+  <BehaviorTree ID="SetRouteCorridor">
+    <Sequence>
+      <SetParameterBool service_name="local_costmap/local_costmap/set_parameters" parameter="route_corridor_layer.enabled" enabled="{enabled}"/>
+      <SetParameterBool service_name="global_costmap/global_costmap/set_parameters" parameter="route_corridor_layer.enabled" enabled="{enabled}"/>
+    </Sequence>
   </BehaviorTree>
 
   <!-- Clear both costmaps-->

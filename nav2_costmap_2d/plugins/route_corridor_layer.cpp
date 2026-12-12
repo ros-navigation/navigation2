@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Ye_X
+// Copyright (c) 2026 Xinyi Ye
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,8 +15,8 @@
 #include "nav2_costmap_2d/route_corridor_layer.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -69,6 +69,30 @@ void RouteCorridorLayer::onInitialize()
     joinWithParentNamespace(path_topic),
     std::bind(&RouteCorridorLayer::pathCallback, this, std::placeholders::_1),
     rclcpp::QoS(1).reliable(), callback_group_);
+
+  // Dynamic reconfigure
+  post_set_params_handler_ = node->add_post_set_parameters_callback(
+    std::bind(
+      &RouteCorridorLayer::updateParametersCallback,
+      this, std::placeholders::_1));
+}
+
+void RouteCorridorLayer::updateParametersCallback(
+  const std::vector<rclcpp::Parameter> & parameters)
+{
+  for (const auto & parameter : parameters) {
+    if (parameter.get_name() != name_ + ".enabled" ||
+      parameter.get_type() != rclcpp::ParameterType::PARAMETER_BOOL)
+    {
+      continue;
+    }
+    std::lock_guard<Costmap2D::mutex_t> guard(*layered_costmap_->getCostmap()->getMutex());
+    if (enabled_ != parameter.as_bool()) {
+      enabled_ = parameter.as_bool();
+      setCurrent(false);
+    }
+    RCLCPP_INFO(logger_, "Set %s to %s", parameter.get_name().c_str(), enabled_ ? "true" : "false");
+  }
 }
 
 void RouteCorridorLayer::matchSize()
@@ -83,9 +107,9 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
   nav_msgs::msg::Path transformed_path;
   transformed_path.header = path->header;
   transformed_path.poses.reserve(path->poses.size());
-  RCLCPP_INFO(
-  logger_, "Corridor received path: %zu poses, frame='%s'",
-  path->poses.size(), path->header.frame_id.c_str());
+  // RCLCPP_INFO(
+  // logger_, "Corridor received path: %zu poses, frame='%s'",
+  // path->poses.size(), path->header.frame_id.c_str());
   const auto & frame = layered_costmap_->getGlobalFrameID();
   transformed_path.header.frame_id = frame;
   for (auto pose : path->poses) {
@@ -137,11 +161,11 @@ void RouteCorridorLayer::updateCosts(
         std::max(master.getCost(x, y), outside_cost));  // Preserve the original cost.
     }
   }
+  current_ = true;
 }
 
 void RouteCorridorLayer::buildMask(Costmap2D & master)
 {
-  const auto build_start = std::chrono::steady_clock::now();
   resizeMap(
     master.getSizeInCellsX(), master.getSizeInCellsY(), master.getResolution(),
     master.getOriginX(), master.getOriginY());
@@ -227,14 +251,14 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
     }
   }
   built_ = true;
-  // Measure construction time.
-  const double build_ms = std::chrono::duration<double, std::milli>(
-    std::chrono::steady_clock::now() - build_start).count();
-  RCLCPP_INFO(
-    logger_, "Built corridor mask in %.3f ms (%u x %u cells, "
-    "%zu corridor cells, %zu boundary cells; excludes publishing)",
-    build_ms, getSizeInCellsX(), getSizeInCellsY(),
-    corridor_indices.size(), boundary_indices_.size());
+//   // Measure construction time.
+//   const double build_ms = std::chrono::duration<double, std::milli>(
+//     std::chrono::steady_clock::now() - build_start).count();
+//   RCLCPP_INFO(
+//     logger_, "Built corridor mask in %.3f ms (%u x %u cells, "
+//     "%zu corridor cells, %zu boundary cells; excludes publishing)",
+//     build_ms, getSizeInCellsX(), getSizeInCellsY(),
+//     corridor_indices.size(), boundary_indices_.size());
 }
 
 bool RouteCorridorLayer::insideCorridor(double wx, double wy) const
@@ -254,7 +278,8 @@ void RouteCorridorLayer::updateBounds(
   double * min_x, double * min_y, double * max_x, double * max_y)
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (!enabled_) {
+  // Refresh the old boundary once before LayeredCostmap marks the disabled layer current.
+  if (!enabled_ && current_) {
     return;
   }
   robot_x_ = robot_x;
