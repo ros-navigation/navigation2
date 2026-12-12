@@ -159,6 +159,12 @@ ParameterHandler::updateParametersCallback(
         params_.initial_perception_timeout = parameter.as_double();
       } else if (param_name == "wait_charge_timeout") {
         params_.wait_charge_timeout = parameter.as_double();
+      } else if (param_name == "dock_approach_timeout") {
+        params_.dock_approach_timeout = parameter.as_double();
+      } else if (param_name == "rotate_to_dock_timeout") {
+        params_.rotate_to_dock_timeout = parameter.as_double();
+      } else if (param_name == "dock_prestaging_tolerance") {
+        params_.dock_prestaging_tolerance = parameter.as_double();
       } else if (param_name == "undock_linear_tolerance") {
         params_.undock_linear_tolerance = parameter.as_double();
       } else if (param_name == "undock_angular_tolerance") {

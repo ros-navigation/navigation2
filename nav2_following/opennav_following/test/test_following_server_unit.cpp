@@ -52,6 +52,11 @@ public:
 
   using FollowingServer::getRobotPose;
 
+  Parameters * getParams()
+  {
+    return params_;
+  }
+
   void setTransform(const geometry_msgs::msg::TransformStamped & transform)
   {
     transform_manager_->getRawBuffer()->setTransform(transform, "test", false);
@@ -455,7 +460,7 @@ TEST(FollowingServerTests, GetFramePose)
 
 TEST(FollowingServerTests, DynamicParams)
 {
-  auto node = std::make_shared<opennav_following::FollowingServer>();
+  auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->on_configure(rclcpp_lifecycle::State());
   node->on_activate(rclcpp_lifecycle::State());
 
@@ -479,7 +484,8 @@ TEST(FollowingServerTests, DynamicParams)
       rclcpp::Parameter("search_by_rotating", true),
       rclcpp::Parameter("search_angle", 8.0),
       rclcpp::Parameter("transform_tolerance", 9.0),
-      rclcpp::Parameter("transform_staleness_threshold", 10.0)
+      rclcpp::Parameter("transform_staleness_threshold", 10.0),
+      rclcpp::Parameter("max_retries", 11)
     });
 
   // Spin
@@ -500,6 +506,8 @@ TEST(FollowingServerTests, DynamicParams)
   EXPECT_EQ(node->get_parameter("search_angle").as_double(), 8.0);
   EXPECT_EQ(node->get_parameter("transform_tolerance").as_double(), 9.0);
   EXPECT_EQ(node->get_parameter("transform_staleness_threshold").as_double(), 10.0);
+  EXPECT_EQ(node->get_parameter("max_retries").as_int(), 11);
+  EXPECT_EQ(node->getParams()->max_retries, 11);
 
   // Now, set invalid parameters and check that they are not set
   results = params->set_parameters_atomically(

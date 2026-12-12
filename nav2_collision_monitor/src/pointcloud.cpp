@@ -18,6 +18,8 @@
 
 #include "sensor_msgs/point_cloud2_iterator.hpp"
 #include "tf2/transform_datatypes.hpp"
+
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
@@ -197,6 +199,14 @@ void PointCloud::getParameters(std::string & source_topic)
 
 void PointCloud::dataCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      logger_,
+      "[%s]: Malformed point cloud message. Rejecting...",
+      source_name_.c_str());
+    return;
+  }
+
   data_ = msg;
 }
 

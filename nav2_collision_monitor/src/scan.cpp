@@ -18,6 +18,7 @@
 #include <functional>
 
 #include "tf2/transform_datatypes.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 
 
@@ -109,6 +110,14 @@ bool Scan::getSourceData(
 
 void Scan::dataCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      logger_,
+      "[%s]: Malformed laser scan message. Rejecting...",
+      source_name_.c_str());
+    return;
+  }
+
   data_ = msg;
 }
 
