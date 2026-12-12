@@ -41,7 +41,7 @@ class TestWaveFront(unittest.TestCase):
 
         _, trajectories = generator._compute_for_single_heading(0.0)
         endpoints = [tuple(point) for point, _ in trajectories]
-        self.assertIn((resolution, 0.0), endpoints)
+        self.assertEqual(endpoints.count((resolution, 0.0)), 1)
         self.assertNotIn((0.0, 0.0), endpoints)
 
 
