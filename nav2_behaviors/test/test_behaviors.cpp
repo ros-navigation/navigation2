@@ -327,3 +327,18 @@ int main(int argc, char ** argv)
 
   return all_successful;
 }
+
+TEST_F(BehaviorTest, testingDeactivateStopsRobot)
+{
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node_lifecycle_->get_node_base_interface());
+
+  behavior_->deactivate();
+  for (int i = 0; i < 20; ++i) {
+    executor.spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+
+  ASSERT_FALSE(velocities_.empty());
+  EXPECT_EQ(velocities_.back(), 0.0);
+}

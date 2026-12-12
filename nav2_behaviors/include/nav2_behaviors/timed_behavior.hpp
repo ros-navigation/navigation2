@@ -170,9 +170,12 @@ public:
   // Deactivate server on lifecycle transition
   void deactivate() override
   {
+    enabled_ = false;
+    // Send a zero velocity while the publisher is still active so a behavior
+    // in progress does not leave its last command in effect.
+    stopRobot();
     vel_pub_->on_deactivate();
     action_server_->deactivate();
-    enabled_ = false;
   }
 
 protected:
@@ -261,6 +264,10 @@ protected:
 
     while (rclcpp::ok()) {
       elapsed_time_ = clock_->now() - start_time;
+      if (!enabled_) {
+        RCLCPP_INFO(logger_, "%s deactivated, stopping", behavior_name_.c_str());
+        return;
+      }
       // TODO(orduno) #868 Enable preempting a Behavior on-the-fly without stopping
       if (action_server_->is_preempt_requested()) {
         RCLCPP_ERROR(
