@@ -65,7 +65,7 @@ public:
    * @param current_pose Current pose of the robot
    * @return true, if all the nested progress checkers report progress, false otherwise
    */
-  bool check(const geometry_msgs::msg::PoseStamped & current_pose) override;
+  bool check(geometry_msgs::msg::PoseStamped & current_pose) override;
 
   /**
    * @brief Reset the state of every nested progress checker

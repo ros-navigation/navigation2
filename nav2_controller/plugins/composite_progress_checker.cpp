@@ -69,7 +69,7 @@ void CompositeProgressChecker::initialize(
   }
 }
 
-bool CompositeProgressChecker::check(const geometry_msgs::msg::PoseStamped & current_pose)
+bool CompositeProgressChecker::check(geometry_msgs::msg::PoseStamped & current_pose)
 {
   // Every nested progress checker runs at each call, so that each one keeps its state up to date
   bool progress = true;
