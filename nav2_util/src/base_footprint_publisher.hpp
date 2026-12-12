@@ -26,8 +26,9 @@
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "tf2/utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
 
 namespace nav2_util
 {
@@ -76,13 +77,8 @@ public:
         transform.transform.translation.z = 0.0;
 
         // Remove Roll and Pitch
-        tf2::Quaternion q;
-        q.setRPY(0, 0, tf2::getYaw(t.transform.rotation));
-        q.normalize();
-        transform.transform.rotation.x = q.x();
-        transform.transform.rotation.y = q.y();
-        transform.transform.rotation.z = q.z();
-        transform.transform.rotation.w = q.w();
+        transform.transform.rotation = nav2_util::geometry_utils::orientationAroundZAxis(
+          tf2::getYaw(t.transform.rotation));
 
         transform_manager_.sendTransform(transform);
         return;

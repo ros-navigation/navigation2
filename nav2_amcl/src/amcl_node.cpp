@@ -614,8 +614,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
       if (tf_broadcast_ == true) {
         // We want to send a transform that is good up until a
         // tolerance time so that odom can be used
-        auto stamp = tf2_ros::fromMsg(laser_scan->header.stamp);
-        tf2::TimePoint transform_expiration = stamp + tf2::durationFromSec(transform_tolerance_);
+        const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+          rclcpp::Duration::from_seconds(transform_tolerance_);
         sendMapToOdomTransform(transform_expiration);
         sent_first_transform_ = true;
       }
@@ -626,8 +626,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
     if (tf_broadcast_ == true) {
       // Nothing changed, so we'll just republish the last transform, to keep
       // everybody happy.
-      tf2::TimePoint transform_expiration = tf2_ros::fromMsg(laser_scan->header.stamp) +
-        tf2::durationFromSec(transform_tolerance_);
+      const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+        rclcpp::Duration::from_seconds(transform_tolerance_);
       sendMapToOdomTransform(transform_expiration);
     }
   }
@@ -920,13 +920,13 @@ AmclNode::calculateMaptoOdomTransform(
 }
 
 void
-AmclNode::sendMapToOdomTransform(const tf2::TimePoint & transform_expiration)
+AmclNode::sendMapToOdomTransform(const rclcpp::Time & transform_expiration)
 {
   // AMCL will update transform only when it has knowledge about robot's initial position
   if (!initial_pose_is_known_) {return;}
   geometry_msgs::msg::TransformStamped tmp_tf_stamped;
   tmp_tf_stamped.header.frame_id = global_frame_id_;
-  tmp_tf_stamped.header.stamp = tf2_ros::toMsg(transform_expiration);
+  tmp_tf_stamped.header.stamp = transform_expiration;
   tmp_tf_stamped.child_frame_id = odom_frame_id_;
   tf2::impl::Converter<false, true>::convert(latest_tf_.inverse(), tmp_tf_stamped.transform);
   transform_manager_->sendTransform(tmp_tf_stamped);

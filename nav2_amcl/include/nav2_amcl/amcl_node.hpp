@@ -355,7 +355,7 @@ protected:
   /*
    * @brief Publish TF transformation from map to odom
    */
-  void sendMapToOdomTransform(const tf2::TimePoint & transform_expiration);
+  void sendMapToOdomTransform(const rclcpp::Time & transform_expiration);
   /*
    * @brief Handle a new pose estimate callback
    */

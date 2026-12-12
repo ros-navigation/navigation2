@@ -22,6 +22,7 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/quaternion.hpp"
+#include "tf2/LinearMath/Quaternion.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
@@ -40,6 +41,20 @@ inline geometry_msgs::msg::Quaternion orientationAroundZAxis(double angle)
 {
   tf2::Quaternion q;
   q.setRPY(0, 0, angle);  // void returning function
+  return tf2::toMsg(q);
+}
+
+/**
+ * @brief Get a geometry_msgs Quaternion from roll, pitch and yaw
+ * @param roll Rotation about the fixed x axis in radians, applied first
+ * @param pitch Rotation about the fixed y axis in radians, applied second
+ * @param yaw Rotation about the fixed z axis in radians, applied last
+ * @return Orientation
+ */
+inline geometry_msgs::msg::Quaternion orientationFromRPY(double roll, double pitch, double yaw)
+{
+  tf2::Quaternion q;
+  q.setRPY(roll, pitch, yaw);
   return tf2::toMsg(q);
 }
 

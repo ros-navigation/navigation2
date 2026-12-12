@@ -622,7 +622,7 @@ Costmap2DROS::mapUpdateLoop(double frequency)
 
 #if 0
     // TODO(bpwilcox): find ROS2 equivalent or port for r.cycletime()
-    if (r.period() > tf2::durationFromSec(1 / frequency)) {
+    if (r.period() > rclcpp::Duration::from_seconds(1 / frequency)) {
       RCLCPP_WARN(
         get_logger(),
         "Costmap2DROS: Map update loop missed its desired rate of %.4fHz... "
