@@ -90,6 +90,28 @@ class TestLatticeGenerator(unittest.TestCase):
                     self.assertLessEqual(angle, 2 * np.pi)
 
 
+class TestInPlaceTurns(unittest.TestCase):
+
+    def test_short_turns_reach_their_end_heading(self):
+        generator = LatticeGenerator({
+            'motion_model': 'diff',
+            'turning_radius': TURNING_RADIUS,
+            'grid_resolution': GRID_RESOLUTION,
+            'stopping_threshold': STOPPING_THRESHOLD,
+            'num_of_headings': 64,
+            'trajectory_distinctness_ratio': TRAJECTORY_DISTINCTNESS_RATIO,
+        })
+        turns = generator._add_in_place_turns({angle: [] for angle in generator.headings})
+
+        for heading, pair in turns.items():
+            self.assertEqual(len(pair), 2)
+            for turn in pair:
+                self.assertAlmostEqual(turn.path.yaws[0], heading % (2 * np.pi))
+                self.assertAlmostEqual(
+                    turn.path.yaws[-1], turn.parameters.end_angle % (2 * np.pi)
+                )
+
+
 class TestOmniLatticeGenerator(unittest.TestCase):
     """Contains the unit tests for the omnidirectional motion model."""
 

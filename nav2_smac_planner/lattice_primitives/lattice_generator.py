@@ -671,10 +671,9 @@ class LatticeGenerator:
                 end_angle=prev_angle,
             )
 
-            # Calculate number of steps needed to rotate by roughly 10 degrees
-            # for each pose
+            # Sample roughly every 10 degrees, including both endpoints even for short turns.
             angle_dif = angle_difference(start_angle, next_angle)
-            steps = int(round(angle_dif / np.deg2rad(10))) + 1
+            steps = max(2, int(round(angle_dif / np.deg2rad(10))) + 1)
 
             position = np.full(steps, 0)
             left_yaws = interpolate_yaws(start_angle, next_angle, True, steps)
