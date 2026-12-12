@@ -17,6 +17,7 @@
 # for instructions
 
 import argparse
+import html
 import logging
 import os
 import xml.etree.ElementTree as ET
@@ -325,13 +326,14 @@ def add_nodes(
 # type, the name if provided, and the parameters.
 def make_label(node: ET.Element) -> str:
     label = "< <table border='0' cellspacing='0' cellpadding='0'>"
-    label += f"<tr><td align='text'><i>{node.tag}</i></td></tr>"
+    label += f"<tr><td align='text'><i>{html.escape(node.tag, quote=False)}</i></td></tr>"
     name = node.get('name')
     if name:
-        label += f"<tr><td align='text'><b>{name}</b></td></tr>"
+        label += f"<tr><td align='text'><b>{html.escape(name, quote=False)}</b></td></tr>"
 
     for param_name, value in node.items():
-        label += f"<tr><td align='left'><sub>{param_name}={value}</sub></td></tr>"
+        param = html.escape(f'{param_name}={value}', quote=False)
+        label += f"<tr><td align='left'><sub>{param}</sub></td></tr>"
     label += '</table> >'
     return label
 
