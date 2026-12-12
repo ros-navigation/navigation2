@@ -175,6 +175,7 @@ void OperationsManager::processApproachOperations(
   const auto approach = [&](const NodePtr ahead, const EdgePtr edge, const float route_dist) {
       for (size_t i = 0; i != route_operations.size(); ++i) {
         const RouteOperation::Ptr & plugin = route_operations[i];
+        // If we're too far, already triggered, or not approaching, skip
         if (route_dist > state.radii[i] || contains(state.approached_ids[i], ahead->nodeid) ||
           !plugin->isApproaching(ahead, route_dist)) {continue;}
         if (!contains(previous[i], ahead->nodeid)) {
