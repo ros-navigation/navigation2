@@ -143,6 +143,12 @@ def create_header(config: ConfigDict, minimal_set_trajectories: Dict[float, List
         header_dict['lattice_metadata'][key] = value
 
     heading_angles = create_heading_angle_list(minimal_set_trajectories)
+    if len(heading_angles) != config['num_of_headings']:
+        raise ValueError(
+            f"Generated {len(heading_angles)} of {config['num_of_headings']} headings. "
+            'Try increasing stopping_threshold.'
+        )
+
     adjusted_heading_angles = [
         angle + 2 * np.pi if angle < 0 else angle for angle in heading_angles
     ]
