@@ -37,7 +37,7 @@ namespace opennav_docking
 {
 /**
  * @class opennav_docking::ControllerManager
- * @brief Default control law for approaching a dock target
+ * @brief Manages the docking controller plugins and the shared collision checker
  */
 class ControllerManager
 {
@@ -65,7 +65,7 @@ public:
   void activate();
 
   /**
-   * @brief An deactivation method
+   * @brief A deactivation method
    */
   void deactivate();
 
