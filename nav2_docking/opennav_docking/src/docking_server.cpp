@@ -62,10 +62,15 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
     true);
 
   // Create composed utilities
-  controller_ = std::make_unique<Controller>(node, transform_manager_, params_->base_frame);
+  controller_manager_ = std::make_unique<ControllerManager>(node, transform_manager_,
+    params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
-  if (!dock_db_->initialize(node, transform_manager_)) {
+  // controller_manager_->initialize requires dock plugins instantiated first and should be
+  // called after DockDatabase is initialized.
+  if (!dock_db_->initialize(node, transform_manager_) ||
+    !controller_manager_->initialize(node, get_parameter("dock_plugins").as_string_array()))
+  {
     on_cleanup(state);
     return nav2::CallbackReturn::FAILURE;
   }
@@ -81,6 +86,7 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   auto node = shared_from_this();
 
   dock_db_->activate();
+  controller_manager_->activate();
   navigator_->activate();
   vel_publisher_->on_activate();
   docking_action_server_->activate();
@@ -102,6 +108,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
   dock_db_->deactivate();
+  controller_manager_->deactivate();
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
   param_handler_->deactivate();
@@ -122,7 +129,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   dock_db_.reset();
   navigator_.reset();
   curr_dock_type_.clear();
-  controller_.reset();
+  controller_manager_.reset();
   vel_publisher_.reset();
   params_->dock_backwards.reset();
   odom_sub_.reset();
@@ -208,6 +215,8 @@ void DockingServer::dockRobot()
         goal->dock_pose.pose.position.x, goal->dock_pose.pose.position.y);
       dock = generateGoalDock(goal);
     }
+
+    controller_manager_->selectController(dock->type);
 
     // Check if robot is docked or charging before proceeding, only applicable to charging docks
     if (dock->plugin->isCharger() && (dock->plugin->isDocked() || dock->plugin->isCharging())) {
@@ -451,7 +460,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header = robot_pose.header;
-    command->twist = controller_->computeRotateToHeadingCommand(
+    command->twist = controller_manager_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel->twist, dt);
 
     vel_publisher_->publish(std::move(command));
@@ -524,7 +533,7 @@ bool DockingServer::approachDock(
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
-    if (!controller_->computeVelocityCommand(
+    if (!controller_manager_->computeVelocityCommand(
         target_pose.pose, collision_pose.pose, command->twist, base_to_fixed_transform, true,
         backward))
     {
@@ -645,7 +654,7 @@ bool DockingServer::getCommandToPose(
       transform_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
-  if (!controller_->computeVelocityCommand(
+  if (!controller_manager_->computeVelocityCommand(
       target_pose.pose, target_pose.pose, cmd, base_to_fixed_transform, is_docking, backward))
   {
     throw nav2_core::FailedToControl("Failed to get control");
@@ -689,6 +698,8 @@ void DockingServer::undockRobot()
     if (!dock) {
       throw nav2_core::DockNotValid("No dock information to undock from!");
     }
+
+    controller_manager_->selectController(dock_type);
     RCLCPP_INFO(
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());

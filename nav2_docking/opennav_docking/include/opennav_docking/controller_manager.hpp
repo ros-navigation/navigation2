@@ -13,11 +13,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef OPENNAV_DOCKING__CONTROLLER_HPP_
-#define OPENNAV_DOCKING__CONTROLLER_HPP_
+#ifndef OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_
+#define OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_
 
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
@@ -26,36 +27,47 @@
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
-#include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "opennav_docking_core/controller.hpp"
+#include "pluginlib/class_loader.hpp"
 
 namespace opennav_docking
 {
 /**
- * @class opennav_docking::Controller
- * @brief Default control law for approaching a dock target
+ * @class opennav_docking::ControllerManager
+ * @brief Manages the docking controller plugins and the shared collision checker
  */
-class Controller
+class ControllerManager
 {
 public:
   /**
-   * @brief Create a controller instance. Configure ROS 2 parameters.
+   * @brief Configure ROS 2 parameters and the collision checker.
    *
    * @param node Lifecycle node
    * @param transform_manager Transform manager
    * @param base_frame Robot base frame
    */
-  Controller(
+  ControllerManager(
     const nav2::LifecycleNode::SharedPtr & node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::string base_frame);
 
   /**
-   * @brief A destructor for opennav_docking::Controller
+   * @brief A destructor for opennav_docking::ControllerManager
    */
-  ~Controller();
+  ~ControllerManager();
+
+  /**
+   * @brief An activation method
+   */
+  void activate();
+
+  /**
+   * @brief A deactivation method
+   */
+  void deactivate();
 
   /**
    * @brief Compute a velocity command using control law.
@@ -84,6 +96,21 @@ public:
     const double & angular_distance_to_heading,
     const geometry_msgs::msg::Twist & current_velocity,
     const double & dt);
+
+  /**
+   * @brief Load the controller plugins and assign a controller to each dock type
+   * @param node Lifecycle node
+   * @param dock_types Dock types to assign a controller to
+   * @return True if the controllers are loaded and every dock type has a loaded controller
+   */
+  bool initialize(
+    const nav2::LifecycleNode::SharedPtr & node, const std::vector<std::string> & dock_types);
+
+  /**
+   * @brief Select the controller of a dock type for the following control calls
+   * @param dock_type Dock type
+   */
+  void selectController(const std::string & dock_type);
 
 protected:
   /**
@@ -138,28 +165,29 @@ protected:
   std::mutex dynamic_params_lock_;
 
   rclcpp::Logger logger_{rclcpp::get_logger("Controller")};
-  // Smooth control law
-  std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
-  double k_phi_, k_delta_, beta_, lambda_;
-  double slowdown_radius_, deceleration_max_, v_linear_min_, v_linear_max_, v_angular_max_;
-  double rotate_to_heading_angular_vel_, rotate_to_heading_max_angular_accel_;
+  pluginlib::ClassLoader<opennav_docking_core::Controller> controller_loader_{
+    "opennav_docking_core", "opennav_docking_core::Controller"};
+  // Loaded controllers by name and destroyed before their pluginlib class loader
+  std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
+  // Name of the selected controller
+  std::string selected_controller_name_;
+  // Controller name of each dock type
+  std::unordered_map<std::string, std::string> dock_type_controllers_;
 
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;
 
   // Used for collision checking
   bool use_collision_detection_;
-  double projection_time_;
-  double simulation_time_step_;
-  double dock_collision_threshold_;
   double transform_tolerance_;
   nav2::TransformManager::SharedPtr transform_manager_;
   std::unique_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_sub_;
   std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> footprint_sub_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;
   std::string base_frame_;
+  double rotate_to_heading_angular_vel_, rotate_to_heading_max_angular_accel_;
 };
 
 }  // namespace opennav_docking
 
-#endif  // OPENNAV_DOCKING__CONTROLLER_HPP_
+#endif  // OPENNAV_DOCKING__CONTROLLER_MANAGER_HPP_

@@ -24,7 +24,7 @@
 #include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/pose.hpp"
-#include "opennav_docking/controller.hpp"
+#include "opennav_docking/controller_manager.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -36,15 +36,17 @@
 namespace opennav_docking
 {
 
-class ControllerFixture : public opennav_docking::Controller
+class ControllerFixture : public opennav_docking::ControllerManager
 {
 public:
   ControllerFixture(
     const nav2::LifecycleNode::SharedPtr & node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::string fixed_frame, std::string base_frame)
-  : Controller(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
+  : ControllerManager(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
   {
+    initialize(node, {"test_dock"});
+    selectController("test_dock");
   }
 
   ~ControllerFixture() = default;
@@ -56,13 +58,16 @@ public:
     base_to_fixed_transform.header.frame_id = fixed_frame_;
     base_to_fixed_transform.child_frame_id = base_frame_;
     base_to_fixed_transform.transform.rotation.w = 1.0;
-    return opennav_docking::Controller::isTrajectoryCollisionFree(
+    return opennav_docking::ControllerManager::isTrajectoryCollisionFree(
       target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
   }
 
   void setCollisionTolerance(double tolerance)
   {
-    dock_collision_threshold_ = tolerance;
+    auto & controller = controllers_.at(selected_controller_name_);
+    auto params = controller->getCollisionParams();
+    params.dock_collision_threshold = tolerance;
+    controller->setCollisionParams(params);
   }
 
 private:
@@ -213,8 +218,10 @@ TEST(ControllerTests, ObjectLifecycle)
   nav2::declare_parameter_if_not_declared(
     node, "controller.use_collision_detection", rclcpp::ParameterValue(false));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, transform_manager, "test_base_frame");
+  EXPECT_TRUE(controller->initialize(node, {"test_dock"}));
+  controller->selectController("test_dock");
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
@@ -231,8 +238,9 @@ TEST(ControllerTests, ObjectLifecycle)
 
 TEST(ControllerTests, DynamicParameters) {
   auto node = std::make_shared<nav2::LifecycleNode>("test");
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
+  EXPECT_TRUE(controller->initialize(node, {}));
 
   auto params = std::make_shared<rclcpp::AsyncParametersClient>(
     node->get_node_base_interface(), node->get_node_topics_interface(),
@@ -570,7 +578,7 @@ TEST(ControllerTests, RotateToHeading) {
     node, "controller.rotate_to_heading_max_angular_accel",
     rclcpp::ParameterValue(rotate_to_heading_max_angular_accel));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
 
   geometry_msgs::msg::Twist current_velocity;

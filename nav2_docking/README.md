@@ -87,9 +87,22 @@ The **dock plugins** are specified in the parameter file as shown below. If you'
 dock_plugins: ["dockv1", "dockv3"]
 dockv1:
   plugin: "my_custom_dock_ns::Dockv1"
+  controller: "controller"
 dockv3:
   plugin: "my_custom_dock_ns::Dockv3"
   timeout: 10.0
+  controller: "slow_controller"
+```
+
+Each dock plugin sets the controller used to dock and undock by its `controller` parameter. It may be left empty if only one controller is loaded. Controllers are loaded from the `controllers` parameter.
+
+```
+controllers: ["controller", "slow_controller"]
+controller:
+  plugin: "opennav_docking::GracefulController"
+slow_controller:
+  plugin: "opennav_docking::GracefulController"
+  v_linear_max: 0.1
 ```
 
 There are two ways to populate the database of **dock instances** in your environment: through the parameter file or an external file. If you'd like to embed your dock information in your Docking Server config file (if you only have a couple of docks), you may use a similar method as defining the dock plugins, specifying the docks in the ``docks`` parameter. Note that we specify the plugin type and the dock's location `[x, y, theta]` in a particular frame.
@@ -218,6 +231,12 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 | dock_database  |  The filepath to the dock database to use for this environment | string |  N/A  |
 | docks  |  Instead of `dock_database`, the set of docks specified in the params file itself | vector<string> | N/A     |
 | navigator_bt_xml  | BT XML to use for Navigator, if non-default | string | ""     |
+| controllers  | Controller plugins to load | vector<string> | ["controller"]     |
+| <controller_name>.plugin  | Plugin type of a controller | string | "opennav_docking::GracefulController" for `controller`, else N/A     |
+| <dock_plugin>.controller  | Controller used to dock and undock with this dock plugin, required if more than one controller is loaded | string | ""     |
+| <controller_name>.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
+| <controller_name>.simulation_time_step | Time step for projections (s). | double | 0.1     |
+| <controller_name>.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
 | controller.k_phi  | Ratio of the rate of change in phi to the rate of change in r. Controls the convergence of the slow subsystem  | double | 3.0  |
 | controller.k_delta  | Constant factor applied to the heading error feedback. Controls the convergence of the fast subsystem | double | 2.0     |
 | controller.beta  | Constant factor applied to the path curvature. This value must be positive. Determines how fast the velocity drops when the curvature increases | double | 0.4  |
@@ -227,17 +246,16 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 | controller.v_angular_max | Maximum angular velocity (rad/s) produced by the control law | double | 0.75    |
 | controller.slowdown_radius | Radius (m) around the goal pose in which the robot will start to slow down | double | 0.25     |
 | controller.deceleration_max | Maximum deceleration (m/s²) used to compute a velocity limit based on distance to the goal: `v = sqrt(2 * dist * deceleration_max)` | double | 2.5     |
-| controller.rotate_to_heading_angular_vel | Angular velocity (rad/s) to rotate to the goal heading when rotate_to_dock is enabled | double | 1.0    |
-| controller.rotate_to_heading_max_angular_accel | Maximum angular acceleration (rad/s^2) to rotate to the goal heading when rotate_to_dock is enabled | double | 3.2    |
-| controller.use_collision_detection | Whether to use collision detection to avoid obstacles | bool | true     |
-| controller.costmap_topic | The topic to use for the costmap | string | "local_costmap/costmap_raw"     |
-| controller.footprint_topic | The topic to use for the robot's footprint | string | "local_costmap/published_footprint"     |
-| controller.transform_tolerance | Time with which to post-date the transform that is published, to indicate that this transform is valid into the future. | double | 0.1     |
-| controller.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
-| controller.simulation_time_step | Time step for projections (s). | double | 0.1     |
-| controller.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
+| controller_manager.rotate_to_heading_angular_vel | Angular velocity (rad/s) to rotate to the goal heading when rotate_to_dock is enabled | double | 1.0    |
+| controller_manager.rotate_to_heading_max_angular_accel | Maximum angular acceleration (rad/s^2) to rotate to the goal heading when rotate_to_dock is enabled | double | 3.2    |
+| controller_manager.use_collision_detection | Whether to use collision detection to avoid obstacles | bool | true     |
+| controller_manager.costmap_topic | The topic to use for the costmap | string | "local_costmap/costmap_raw"     |
+| controller_manager.footprint_topic | The topic to use for the robot's footprint | string | "local_costmap/published_footprint"     |
+| controller_manager.transform_tolerance | Time with which to post-date the transform that is published, to indicate that this transform is valid into the future. | double | 0.1     |
 
 Note: `dock_plugins` and either `docks` or `dock_database` are required.
+
+Note: Some parameters listed above were under `controller.*` namespace and now are renamed to `controller_manager.*`. The old names are deprecated but still read.
 
 
 | SimpleChargingDock Parameter | Description                                             | Type   | Default   |

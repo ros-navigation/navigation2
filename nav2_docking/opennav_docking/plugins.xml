@@ -9,6 +9,11 @@
       <description>A simple non-charging dock plugin.</description>
     </class>
   </library>
+  <library path="graceful_controller">
+    <class type="opennav_docking::GracefulController"  base_class_type="opennav_docking_core::Controller">
+      <description>A graceful docking controller plugin.</description>
+    </class>
+  </library>
   <library path="test_dock">
       <class type="opennav_docking::TestFailureDock"
             base_class_type="opennav_docking_core::ChargingDock">
