@@ -45,7 +45,8 @@ public:
     std::string fixed_frame, std::string base_frame)
   : ControllerManager(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
   {
-    initialize(node, {});
+    initialize(node, {"test_dock"});
+    selectController("test_dock");
   }
 
   ~ControllerFixture() = default;
@@ -219,7 +220,8 @@ TEST(ControllerTests, ObjectLifecycle)
 
   auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, transform_manager, "test_base_frame");
-  EXPECT_TRUE(controller->initialize(node, {}));
+  EXPECT_TRUE(controller->initialize(node, {"test_dock"}));
+  controller->selectController("test_dock");
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;

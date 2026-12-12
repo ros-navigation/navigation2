@@ -70,6 +70,10 @@ public:
   DockingServerRealTFShim()
   : DockingServer() {}
   nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
+  void selectController(const std::string & dock_type)
+  {
+    controller_manager_->selectController(dock_type);
+  }
 };
 
 TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
@@ -93,6 +97,7 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   node->declare_parameter(
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
+  node->selectController("test_plugin");
 
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";
@@ -128,6 +133,7 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   node->declare_parameter(
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
+  node->selectController("test_plugin");
 
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";

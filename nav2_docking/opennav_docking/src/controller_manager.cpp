@@ -148,8 +148,6 @@ bool ControllerManager::initialize(
     }
   }
 
-  selected_controller_name_ = controller_ids.front();
-
   for (const auto & dock_type : dock_types) {
     std::string name = node->declare_or_get_parameter(
       dock_type + ".controller", std::string(""));
