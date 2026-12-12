@@ -20,6 +20,8 @@
 #include "nav2_util/geometry_utils.hpp"
 #include "opennav_docking/simple_non_charging_dock.hpp"
 #include "opennav_docking/utils.hpp"
+#include "tf2/utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
 
@@ -161,7 +163,7 @@ geometry_msgs::msg::PoseStamped SimpleNonChargingDock::getStagingPose(
   }
 
   // Compute the staging pose with given offsets
-  const double yaw = nav2_util::geometry_utils::getYaw(pose.orientation);
+  const double yaw = tf2::getYaw(pose.orientation);
   geometry_msgs::msg::PoseStamped staging_pose;
   staging_pose.header.frame_id = frame;
   staging_pose.header.stamp = node_->now();
@@ -225,15 +227,19 @@ bool SimpleNonChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pos
   filtered_dock_pose_pub_->publish(std::make_unique<geometry_msgs::msg::PoseStamped>(detected));
 
   // Rotate the just the orientation, then remove roll/pitch
-  const auto rotated = nav2_util::geometry_utils::composeOrientations(
-    detected.pose.orientation, external_detection_rotation_);
+  geometry_msgs::msg::PoseStamped just_orientation;
+  just_orientation.pose.orientation = external_detection_rotation_;
+  geometry_msgs::msg::TransformStamped transform;
+  transform.transform.rotation = detected.pose.orientation;
+  tf2::doTransform(just_orientation, just_orientation, transform);
+
   dock_pose_.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-    nav2_util::geometry_utils::getYaw(rotated));
+    tf2::getYaw(just_orientation.pose.orientation));
 
   // Construct dock_pose_ by applying translation/rotation
   dock_pose_.header = detected.header;
   dock_pose_.pose.position = detected.pose.position;
-  const double yaw = nav2_util::geometry_utils::getYaw(dock_pose_.pose.orientation);
+  const double yaw = tf2::getYaw(dock_pose_.pose.orientation);
   dock_pose_.pose.position.x += cos(yaw) * external_detection_translation_x_ -
     sin(yaw) * external_detection_translation_y_;
   dock_pose_.pose.position.y += sin(yaw) * external_detection_translation_x_ +

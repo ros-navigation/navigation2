@@ -34,7 +34,6 @@
 #include "rclcpp/version.h"
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "geometry_msgs/msg/transform.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_amcl/motion_model/motion_model.hpp"
 #include "nav2_amcl/sensors/laser/laser.hpp"
@@ -177,7 +176,7 @@ protected:
   nav2::TransformManager::SharedPtr tf_manager_;
   bool sent_first_transform_{false};
   bool latest_tf_valid_{false};
-  geometry_msgs::msg::Transform latest_tf_;  // odom pose of the map frame
+  tf2::Transform latest_tf_;
 
   // Message filters
   /*

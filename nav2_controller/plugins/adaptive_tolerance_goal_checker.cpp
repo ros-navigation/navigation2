@@ -151,8 +151,8 @@ bool AdaptiveToleranceGoalChecker::isGoalReached(
   std::lock_guard<std::mutex> lock_reinit(mutex_);
 
   // XY is satisfied — check yaw
-  const double query_yaw = nav2_util::geometry_utils::getYaw(query_pose.orientation);
-  const double goal_yaw = nav2_util::geometry_utils::getYaw(goal_pose.orientation);
+  const double query_yaw = tf2::getYaw(query_pose.orientation);
+  const double goal_yaw = tf2::getYaw(goal_pose.orientation);
   bool yaw_reached = false;
 
   if (symmetric_yaw_tolerance_) {

@@ -161,7 +161,7 @@ geometry_msgs::msg::Pose AssistedTeleop::projectPose(
 {
   geometry_msgs::msg::Pose projected_pose = pose;
 
-  double theta = nav2_util::geometry_utils::getYaw(pose.orientation);
+  double theta = tf2::getYaw(pose.orientation);
 
   projected_pose.position.x += projection_time * (
     twist.linear.x * cos(theta) -

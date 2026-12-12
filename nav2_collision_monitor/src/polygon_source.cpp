@@ -19,8 +19,9 @@
 #include <unordered_map>
 
 #include "geometry_msgs/msg/polygon_stamped.hpp"
+#include "tf2/transform_datatypes.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
 
@@ -92,30 +93,26 @@ bool PolygonSource::getSourceData(
 
   // Reusing the same transform for each frame so polygons in that
   // frame are transformed consistently during this processing cycle.
-  std::unordered_map<std::string, nav2_util::geometry_utils::PointTransformer> transformers;
+  std::unordered_map<std::string, tf2::Transform> transforms;
   for (const auto & polygon_instance : data_) {
-    const std::string & frame_id = polygon_instance.header.frame_id;
-    auto it = transformers.find(frame_id);
-
-    // With base shift correction each polygon has its own stamp, so look up every time
-    if (base_shift_correction_ || it == transformers.end()) {
-      geometry_msgs::msg::Transform transform;
-      if (!getTransform(curr_time, polygon_instance.header, transform)) {
+    tf2::Transform tf_transform;
+    if (base_shift_correction_) {
+      if (!getTransform(curr_time, polygon_instance.header, tf_transform)) {
         return false;
       }
-      it = transformers.insert_or_assign(
-        frame_id, nav2_util::geometry_utils::PointTransformer(transform)).first;
+    } else {
+      const auto [it, inserted] = transforms.try_emplace(polygon_instance.header.frame_id);
+      if (inserted && !getTransform(curr_time, polygon_instance.header, it->second)) {
+        return false;
+      }
+      tf_transform = it->second;
     }
-
-    geometry_msgs::msg::PolygonStamped poly_out;
-    for (const auto & vertex : polygon_instance.polygon.polygon.points) {
-      const auto p = it->second(vertex.x, vertex.y, vertex.z);
-      geometry_msgs::msg::Point32 point;
-      point.x = p.x;
-      point.y = p.y;
-      point.z = p.z;
-      poly_out.polygon.points.push_back(point);
-    }
+    geometry_msgs::msg::PolygonStamped poly_out, polygon_stamped;
+    geometry_msgs::msg::TransformStamped tf;
+    tf.transform = tf2::toMsg(tf_transform);
+    polygon_stamped.header = polygon_instance.header;
+    polygon_stamped.polygon = polygon_instance.polygon.polygon;
+    tf2::doTransform(polygon_stamped, poly_out, tf);
     convertPolygonStampedToPoints(poly_out, data);
   }
   return true;

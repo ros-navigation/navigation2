@@ -160,8 +160,7 @@ geometry_msgs::msg::TwistStamped GracefulController::computeVelocityCommands(
   if (goal_checker->isGoalXYReached(pose.pose, global_goal.pose, velocity,
       transformed_global_plan))
   {
-    double angle_to_goal =
-      nav2_util::geometry_utils::getYaw(transformed_plan.poses.back().pose.orientation);
+    double angle_to_goal = tf2::getYaw(transformed_plan.poses.back().pose.orientation);
     // Check for collisions between our current pose and goal pose
     size_t num_steps = fabs(angle_to_goal) / params_->in_place_collision_resolution;
     // Need to check at least the end pose
@@ -174,10 +173,10 @@ geometry_msgs::msg::TwistStamped GracefulController::computeVelocityCommands(
       next_pose.header.frame_id = costmap_ros_->getBaseFrameID();
       next_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(yaw);
       geometry_msgs::msg::PoseStamped costmap_pose;
-      nav2::TransformManager::doTransform(next_pose, costmap_pose, costmap_transform);
+      tf2::doTransform(next_pose, costmap_pose, costmap_transform);
       if (params_->use_collision_detection && inCollision(
           costmap_pose.pose.position.x, costmap_pose.pose.position.y,
-          nav2_util::geometry_utils::getYaw(costmap_pose.pose.orientation)))
+          tf2::getYaw(costmap_pose.pose.orientation)))
       {
         collision_free = false;
         break;
@@ -294,7 +293,7 @@ bool GracefulController::validateTargetPose(
   if (params_->allow_backward && target_pose.pose.position.x < 0.0) {
     reversing = true;
     target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-      nav2_util::geometry_utils::getYaw(target_pose.pose.orientation) + M_PI);
+      tf2::getYaw(target_pose.pose.orientation) + M_PI);
   }
 
   // Actually simulate the path
@@ -393,7 +392,7 @@ bool GracefulController::simulateTrajectory(
     moved = false;
     if (sim_initial_rotation) {
       // Compute rotation velocity
-      double next_pose_yaw = nav2_util::geometry_utils::getYaw(next_pose.pose.orientation);
+      double next_pose_yaw = tf2::getYaw(next_pose.pose.orientation);
       auto cmd = rotateToTarget(angle_to_target - next_pose_yaw);
 
       // If this is first iteration, this is our current target velocity
@@ -437,10 +436,10 @@ bool GracefulController::simulateTrajectory(
 
     // Check for collision
     geometry_msgs::msg::PoseStamped global_pose;
-    nav2::TransformManager::doTransform(next_pose, global_pose, costmap_transform);
+    tf2::doTransform(next_pose, global_pose, costmap_transform);
     if (params_->use_collision_detection && inCollision(
         global_pose.pose.position.x, global_pose.pose.position.y,
-        nav2_util::geometry_utils::getYaw(global_pose.pose.orientation), footprint_scaling))
+        tf2::getYaw(global_pose.pose.orientation), footprint_scaling))
     {
       return false;
     }
@@ -472,7 +471,7 @@ double GracefulController::getMaxCost(
 
   for (const auto & pose : path.poses) {
     geometry_msgs::msg::PoseStamped costmap_pose;
-    nav2::TransformManager::doTransform(pose, costmap_pose, costmap_transform);
+    tf2::doTransform(pose, costmap_pose, costmap_transform);
     unsigned int mx, my;
     if (costmap_ros_->getCostmap()->worldToMap(costmap_pose.pose.position.x,
         costmap_pose.pose.position.y, mx, my))
@@ -556,9 +555,9 @@ void GracefulController::validateOrientations(
   if (path.size() < 3) {return;}
 
   // Check if we actually need to add orientations
-  double initial_yaw = nav2_util::geometry_utils::getYaw(path[1].pose.orientation);
+  double initial_yaw = tf2::getYaw(path[1].pose.orientation);
   for (size_t i = 2; i < path.size() - 1; ++i) {
-    double this_yaw = nav2_util::geometry_utils::getYaw(path[i].pose.orientation);
+    double this_yaw = tf2::getYaw(path[i].pose.orientation);
     if (angles::shortest_angular_distance(this_yaw, initial_yaw) > 1e-6) {return;}
   }
 

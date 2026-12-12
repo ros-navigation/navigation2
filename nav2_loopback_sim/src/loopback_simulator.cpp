@@ -24,7 +24,8 @@
 #include <chrono>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
 using std::placeholders::_1;
@@ -235,7 +236,7 @@ void LoopbackSimulator::getBaseToLaserTf()
     RCLCPP_ERROR(get_logger(), "Transform lookup failed: %s", transform_error.c_str());
     return;
   }
-  tf_base_to_laser_ = transform->transform;
+  tf2::fromMsg(transform->transform, tf_base_to_laser_);
   has_base_to_laser_ = true;
 }
 
@@ -312,14 +313,19 @@ void LoopbackSimulator::initialPoseCallback(
   initial_pose_ = msg->pose.pose;
 
   // Adjust map->odom based on new initial pose, keeping odom->base_link the same
-  geometry_msgs::msg::Transform map_to_base;
-  map_to_base.translation.x = initial_pose_.position.x;
-  map_to_base.translation.y = initial_pose_.position.y;
-  map_to_base.rotation = initial_pose_.orientation;
+  tf2::Transform tf_map_to_base;
+  tf_map_to_base.setOrigin(
+    tf2::Vector3(initial_pose_.position.x, initial_pose_.position.y, 0.0));
+  tf_map_to_base.setRotation(
+    tf2::Quaternion(
+      initial_pose_.orientation.x, initial_pose_.orientation.y,
+      initial_pose_.orientation.z, initial_pose_.orientation.w));
 
-  const auto base_to_odom =
-    nav2::TransformManager::invertTransform(t_odom_to_base_link_).transform;
-  t_map_to_odom_.transform = nav2_util::geometry_utils::compose(map_to_base, base_to_odom);
+  tf2::Transform tf_odom_to_base;
+  tf2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
+
+  tf2::Transform tf_map_to_odom = tf_map_to_base * tf_odom_to_base.inverse();
+  t_map_to_odom_.transform = tf2::toMsg(tf_map_to_odom);
 }
 
 void LoopbackSimulator::timerCallback()
@@ -337,7 +343,7 @@ void LoopbackSimulator::timerCallback()
   double dy = curr_cmd_vel_->linear.y * update_dur_;
   double dth = curr_cmd_vel_->angular.z * update_dur_;
 
-  const double yaw = nav2_util::geometry_utils::getYaw(t_odom_to_base_link_.transform.rotation);
+  const double yaw = tf2::getYaw(t_odom_to_base_link_.transform.rotation);
 
   t_odom_to_base_link_.transform.translation.x += dx * std::cos(yaw) - dy * std::sin(yaw);
   t_odom_to_base_link_.transform.translation.y += dx * std::sin(yaw) + dy * std::cos(yaw);
@@ -410,19 +416,28 @@ void LoopbackSimulator::publishOdometry(
 geometry_msgs::msg::Quaternion LoopbackSimulator::addYawToQuat(
   const geometry_msgs::msg::Quaternion & quaternion, double yaw_to_add)
 {
-  return nav2_util::geometry_utils::composeOrientations(
-    quaternion, nav2_util::geometry_utils::orientationAroundZAxis(yaw_to_add));
+  tf2::Quaternion q(quaternion.x, quaternion.y, quaternion.z, quaternion.w);
+  tf2::Quaternion q_yaw;
+  q_yaw.setRPY(0.0, 0.0, yaw_to_add);
+  q = q * q_yaw;
+  q.normalize();
+  return tf2::toMsg(q);
 }
 
 std::tuple<double, double, double> LoopbackSimulator::getLaserPose()
 {
-  const auto map_to_base = nav2_util::geometry_utils::compose(
-    t_map_to_odom_.transform, t_odom_to_base_link_.transform);
-  const auto map_to_laser = nav2_util::geometry_utils::compose(map_to_base, tf_base_to_laser_);
+  tf2::Transform tf_map_to_odom;
+  tf2::fromMsg(t_map_to_odom_.transform, tf_map_to_odom);
 
-  const double x = map_to_laser.translation.x;
-  const double y = map_to_laser.translation.y;
-  const double yaw = nav2_util::geometry_utils::getYaw(map_to_laser.rotation);
+  tf2::Transform tf_odom_to_base;
+  tf2::fromMsg(t_odom_to_base_link_.transform, tf_odom_to_base);
+
+  tf2::Transform tf_map_to_laser = tf_map_to_odom * tf_odom_to_base * tf_base_to_laser_;
+
+  double x = tf_map_to_laser.getOrigin().x();
+  double y = tf_map_to_laser.getOrigin().y();
+  double roll, pitch, yaw;
+  tf2::Matrix3x3(tf_map_to_laser.getRotation()).getRPY(roll, pitch, yaw);
 
   return {x, y, yaw};
 }

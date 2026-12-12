@@ -17,8 +17,8 @@
 #include <cmath>
 #include <functional>
 
+#include "tf2/transform_datatypes.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 
 namespace nav2_collision_monitor
@@ -83,23 +83,24 @@ bool Scan::getSourceData(
     return false;
   }
 
-  geometry_msgs::msg::Transform transform;
-  if (!getTransform(curr_time, data_->header, transform)) {
+  tf2::Transform tf_transform;
+  if (!getTransform(curr_time, data_->header, tf_transform)) {
     return false;
   }
-  const nav2_util::geometry_utils::PointTransformer to_base(transform);
 
   // Calculate poses and refill data array
   float angle = data_->angle_min;
   for (size_t i = 0; i < data_->ranges.size(); i++) {
     if (data_->ranges[i] >= data_->range_min && data_->ranges[i] <= data_->range_max) {
       // Transform point coordinates from source frame -> to base frame
-      const auto p = to_base(
+      tf2::Vector3 p_v3_s(
         data_->ranges[i] * std::cos(angle),
-        data_->ranges[i] * std::sin(angle));
+        data_->ranges[i] * std::sin(angle),
+        0.0);
+      tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
 
       // Refill data array
-      data.push_back({p.x, p.y, p.z, source_name_});
+      data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
     }
     angle += data_->angle_increment;
   }

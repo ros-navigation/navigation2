@@ -26,7 +26,6 @@
 #include "nav2_msgs/action/drive_on_heading.hpp"
 #include "nav2_msgs/action/back_up.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "geometry_msgs/msg/twist_stamped.hpp"
 
 namespace nav2_behaviors
@@ -210,7 +209,7 @@ protected:
     const double diff_dist = abs(command_x_) - distance;
     const int max_cycle_count = static_cast<int>(this->cycle_frequency_ * simulate_ahead_time_);
     geometry_msgs::msg::Pose init_pose = pose;
-    double init_theta = nav2_util::geometry_utils::getYaw(init_pose.orientation);
+    double init_theta = tf2::getYaw(init_pose.orientation);
     bool fetch_data = true;
 
     while (cycle_count < max_cycle_count) {

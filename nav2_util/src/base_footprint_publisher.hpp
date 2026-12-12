@@ -25,8 +25,10 @@
 #include "tf2_ros/transform_listener.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
 
 namespace nav2_util
 {
@@ -74,7 +76,7 @@ public:
 
         // Remove Roll and Pitch
         transform.transform.rotation = nav2_util::geometry_utils::orientationAroundZAxis(
-          nav2_util::geometry_utils::getYaw(t.transform.rotation));
+          tf2::getYaw(t.transform.rotation));
 
         tf_manager_.sendTransform(transform);
         return;

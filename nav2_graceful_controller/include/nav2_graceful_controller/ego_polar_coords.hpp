@@ -20,7 +20,6 @@
 #include "angles/angles.h"
 #include "geometry_msgs/msg/pose.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_graceful_controller
 {
@@ -64,10 +63,8 @@ struct EgocentricPolarCoordinates
     float line_of_sight = backward ? (std::atan2(-dY, dX) + M_PI) : std::atan2(-dY, dX);
     // Compute the ego polar coordinates
     r = sqrt(dX * dX + dY * dY);
-    phi = angles::normalize_angle(nav2_util::geometry_utils::getYaw(target.orientation) +
-      line_of_sight);
-    delta = angles::normalize_angle(nav2_util::geometry_utils::getYaw(current.orientation) +
-      line_of_sight);
+    phi = angles::normalize_angle(tf2::getYaw(target.orientation) + line_of_sight);
+    delta = angles::normalize_angle(tf2::getYaw(current.orientation) + line_of_sight);
   }
 };
 

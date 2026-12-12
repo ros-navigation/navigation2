@@ -20,9 +20,10 @@
 #include <utility>
 #include <vector>
 
+#include "tf2/LinearMath/Transform.hpp"
+#include "tf2/LinearMath/Vector3.hpp"
 
 #include "nav2_util/array_parser.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 
@@ -80,21 +81,21 @@ inline bool parsePolygonPoints(
 }
 
 /**
- * @brief Transforms polygon vertices on the z = 0 plane.
- * @param transformer Transform to apply to each vertex
+ * @brief Transforms polygon vertices by a tf2 transform on the z = 0 plane.
+ * @param tf Transform to apply to each vertex
  * @param in Input vertices
  * @param out Output vertices (resized to match in; x/y transformed, z/source default)
  */
 inline void transformPolygonPoints(
-  const nav2_util::geometry_utils::PointTransformer & transformer,
+  const tf2::Transform & tf,
   const std::vector<Point> & in,
   std::vector<Point> & out)
 {
   out.resize(in.size());
   for (std::size_t i = 0; i < in.size(); ++i) {
-    const auto p = transformer(in[i].x, in[i].y);
-    out[i].x = p.x;
-    out[i].y = p.y;
+    const tf2::Vector3 p_b = tf * tf2::Vector3(in[i].x, in[i].y, 0.0);
+    out[i].x = p_b.x();
+    out[i].y = p_b.y();
   }
 }
 

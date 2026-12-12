@@ -162,7 +162,7 @@ bool Controller::isTrajectoryCollisionFree(
     // Transform pose from base_frame into fixed_frame
     geometry_msgs::msg::PoseStamped local_pose = next_pose;
     local_pose.header.stamp = trajectory->header.stamp;
-    nav2::TransformManager::doTransform(local_pose, local_pose, base_to_fixed_transform);
+    tf2::doTransform(local_pose, local_pose, base_to_fixed_transform);
 
     // Determine the distance at which to check for collisions
     // Skip the final segment of the trajectory for docking

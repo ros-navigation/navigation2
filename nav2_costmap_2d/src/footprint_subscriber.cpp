@@ -17,7 +17,6 @@
 #include <memory>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "tf2/utils.hpp"
 
@@ -71,7 +70,7 @@ FootprintSubscriber::getFootprintInRobotFrame(
 
   double x = current_pose.pose.position.x;
   double y = current_pose.pose.position.y;
-  double theta = nav2_util::geometry_utils::getYaw(current_pose.pose.orientation);
+  double theta = tf2::getYaw(current_pose.pose.orientation);
 
   std::vector<geometry_msgs::msg::Point> temp;
   transformFootprint(-x, -y, 0, footprint, temp);

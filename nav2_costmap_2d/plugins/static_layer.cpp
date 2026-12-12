@@ -43,8 +43,9 @@
 #include <string>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
+#include "tf2/convert.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
 
 #define EPSILON 1e-5
@@ -482,7 +483,7 @@ StaticLayer::updateCosts(
   }
 
   // global_frame_ -> map_frame_; only needed for rolling costmaps, where the frames differ
-  geometry_msgs::msg::Transform transform;  // identity unless rolling
+  tf2::Transform tf2_transform = tf2::Transform::getIdentity();
   if (layered_costmap_->isRolling()) {
     std::string tf_error_details;
     const auto transform_result = tf_manager_->getLatestTransform(
@@ -494,9 +495,8 @@ StaticLayer::updateCosts(
       setCurrent(false);
       return;
     }
-    transform = transform_result->transform;
+    tf2::fromMsg(transform_result->transform, tf2_transform);
   }
-  const nav2_util::geometry_utils::PointTransformer to_map(transform);
 
   std::vector<MapLocation> map_region_to_restore;
   if (footprint_clearing_enabled_) {
@@ -504,9 +504,9 @@ StaticLayer::updateCosts(
     std::vector<geometry_msgs::msg::Point> footprint_in_map_frame = transformed_footprint_;
     if (layered_costmap_->isRolling()) {
       for (auto & point : footprint_in_map_frame) {
-        const auto p = to_map(point.x, point.y);
-        point.x = p.x;
-        point.y = p.y;
+        const tf2::Vector3 p = tf2_transform * tf2::Vector3(point.x, point.y, 0);
+        point.x = p.x();
+        point.y = p.y();
       }
     }
     map_region_to_restore.reserve(100);
@@ -532,9 +532,10 @@ StaticLayer::updateCosts(
         // Convert master_grid coordinates (i,j) into global_frame_(wx,wy) coordinates
         layered_costmap_->getCostmap()->mapToWorld(i, j, wx, wy);
         // Transform from global_frame_ to map_frame_
-        const auto p = to_map(wx, wy);
+        tf2::Vector3 p(wx, wy, 0);
+        p = tf2_transform * p;
         // Set master_grid with cell from map
-        if (worldToMap(p.x, p.y, mx, my)) {
+        if (worldToMap(p.x(), p.y(), mx, my)) {
           const unsigned char cost = getCost(mx, my);
           if (!use_maximum_) {
             master_grid.setCost(i, j, cost);

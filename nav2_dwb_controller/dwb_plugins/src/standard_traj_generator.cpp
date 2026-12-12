@@ -203,7 +203,7 @@ geometry_msgs::msg::Pose StandardTrajectoryGenerator::computeNewPosition(
 {
   geometry_msgs::msg::Pose new_pose;
 
-  double theta = nav2_util::geometry_utils::getYaw(start_pose.orientation);
+  double theta = tf2::getYaw(start_pose.orientation);
   new_pose.position.x = start_pose.position.x +
     (vel.x * cos(theta) + vel.y * cos(M_PI_2 + theta)) * dt;
   new_pose.position.y = start_pose.position.y +

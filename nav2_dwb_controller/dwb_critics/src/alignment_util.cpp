@@ -36,7 +36,6 @@
 #include <cmath>
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 using std::cos;
 using std::sin;
@@ -46,7 +45,7 @@ namespace dwb_critics
 geometry_msgs::msg::Pose getForwardPose(const geometry_msgs::msg::Pose & pose, double distance)
 {
   geometry_msgs::msg::Pose forward_pose;
-  double theta = nav2_util::geometry_utils::getYaw(pose.orientation);
+  double theta = tf2::getYaw(pose.orientation);
   forward_pose.position.x = pose.position.x + distance * cos(theta);
   forward_pose.position.y = pose.position.y + distance * sin(theta);
   forward_pose.position.z = pose.position.z;

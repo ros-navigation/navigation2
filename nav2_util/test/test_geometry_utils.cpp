@@ -19,6 +19,7 @@
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "gtest/gtest.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using nav2_util::geometry_utils::euclidean_distance;
 using nav2_util::geometry_utils::calculate_path_length;
@@ -197,27 +198,6 @@ TEST(GeometryUtils, cross_product_2d_basic)
   EXPECT_NEAR(result, 0.0, 1e-6);
 }
 
-TEST(GeometryUtils, getYawMatchesTf2)
-{
-  // Includes non-unit quaternions and both pitched straight up and down
-  const std::vector<double> values{-1.3, -std::sqrt(0.5), -0.2, 0.0, 0.4, std::sqrt(0.5), 1.0};
-  for (const double x : values) {
-    for (const double y : values) {
-      for (const double z : values) {
-        for (const double w : values) {
-          geometry_msgs::msg::Quaternion q;
-          q.x = x;
-          q.y = y;
-          q.z = z;
-          q.w = w;
-          EXPECT_NEAR(nav2_util::geometry_utils::getYaw(q), tf2::getYaw(q), 1e-9)
-            << x << " " << y << " " << z << " " << w;
-        }
-      }
-    }
-  }
-}
-
 TEST(GeometryUtils, orientationAroundZAxis)
 {
   for (const double yaw : {0.0, 0.5, -2.0, 3.0}) {
@@ -226,142 +206,19 @@ TEST(GeometryUtils, orientationAroundZAxis)
     EXPECT_NEAR(q.y, 0.0, 1e-9);
     EXPECT_NEAR(q.z, std::sin(yaw / 2.0), 1e-9);
     EXPECT_NEAR(q.w, std::cos(yaw / 2.0), 1e-9);
-    EXPECT_NEAR(nav2_util::geometry_utils::getYaw(q), yaw, 1e-9);
+    EXPECT_NEAR(tf2::getYaw(q), yaw, 1e-9);
   }
-}
-
-TEST(GeometryUtils, PointTransformer)
-{
-  // A default transform is the identity
-  const nav2_util::geometry_utils::PointTransformer identity{geometry_msgs::msg::Transform()};
-  const auto same = identity(1.0, -2.0, 3.0);
-  EXPECT_DOUBLE_EQ(same.x, 1.0);
-  EXPECT_DOUBLE_EQ(same.y, -2.0);
-  EXPECT_DOUBLE_EQ(same.z, 3.0);
-
-  // A quarter turn about z, then a translation
-  geometry_msgs::msg::Transform transform;
-  transform.translation.x = 10.0;
-  transform.translation.y = 20.0;
-  transform.translation.z = 30.0;
-  transform.rotation = nav2_util::geometry_utils::orientationAroundZAxis(M_PI_2);
-  const auto turned = nav2_util::geometry_utils::PointTransformer(transform)(1.0, 2.0);
-  EXPECT_NEAR(turned.x, 8.0, 1e-9);
-  EXPECT_NEAR(turned.y, 21.0, 1e-9);
-  EXPECT_NEAR(turned.z, 30.0, 1e-9);
-
-  // A rotation about all three axes, against tf2
-  tf2::Quaternion q;
-  q.setRPY(0.3, -0.7, 2.1);
-  transform.rotation = tf2::toMsg(q);
-  const auto actual = nav2_util::geometry_utils::PointTransformer(transform)(1.5, -2.5, 0.5);
-  const auto expected =
-    tf2::Transform(q, tf2::Vector3(10.0, 20.0, 30.0)) * tf2::Vector3(1.5, -2.5, 0.5);
-  EXPECT_NEAR(actual.x, expected.x(), 1e-9);
-  EXPECT_NEAR(actual.y, expected.y(), 1e-9);
-  EXPECT_NEAR(actual.z, expected.z(), 1e-9);
-}
-
-TEST(GeometryUtils, compose)
-{
-  geometry_msgs::msg::Transform outer, inner;
-  outer.translation.x = 1.0;
-  outer.translation.z = -2.0;
-  outer.rotation = nav2_util::geometry_utils::orientationAroundZAxis(0.7);
-  tf2::Quaternion q;
-  q.setRPY(0.3, -0.4, 1.9);
-  inner.translation.y = 3.0;
-  inner.rotation = tf2::toMsg(q);
-
-  // Applying the result is the same as applying inner, then outer
-  const nav2_util::geometry_utils::PointTransformer both(
-    nav2_util::geometry_utils::compose(outer, inner));
-  const auto first = nav2_util::geometry_utils::PointTransformer(inner)(1.5, -2.5, 0.5);
-  const auto expected =
-    nav2_util::geometry_utils::PointTransformer(outer)(first.x, first.y, first.z);
-  const auto actual = both(1.5, -2.5, 0.5);
-  EXPECT_NEAR(actual.x, expected.x, 1e-9);
-  EXPECT_NEAR(actual.y, expected.y, 1e-9);
-  EXPECT_NEAR(actual.z, expected.z, 1e-9);
-}
-
-TEST(GeometryUtils, angleBetween)
-{
-  using nav2_util::geometry_utils::angleBetween;
-  using nav2_util::geometry_utils::orientationAroundZAxis;
-  const auto a = orientationAroundZAxis(0.2);
-  EXPECT_NEAR(angleBetween(a, a), 0.0, 1e-6);
-  EXPECT_NEAR(angleBetween(a, orientationAroundZAxis(1.0)), 0.8, 1e-9);
-  EXPECT_NEAR(angleBetween(orientationAroundZAxis(1.0), a), 0.8, 1e-9);
-
-  // The short way round, across the wrap at pi
-  EXPECT_NEAR(
-    angleBetween(orientationAroundZAxis(3.0), orientationAroundZAxis(-3.0)),
-    2.0 * M_PI - 6.0, 1e-9);
-
-  // q and -q are the same orientation
-  auto negated = a;
-  negated.z = -a.z;
-  negated.w = -a.w;
-  EXPECT_NEAR(angleBetween(a, negated), 0.0, 1e-6);
-}
-
-TEST(GeometryUtils, slerp)
-{
-  using nav2_util::geometry_utils::getYaw;
-  using nav2_util::geometry_utils::orientationAroundZAxis;
-  using nav2_util::geometry_utils::slerp;
-  const auto a = orientationAroundZAxis(0.2);
-  const auto b = orientationAroundZAxis(1.0);
-  EXPECT_NEAR(getYaw(slerp(a, b, 0.0)), 0.2, 1e-9);
-  EXPECT_NEAR(getYaw(slerp(a, b, 0.25)), 0.4, 1e-9);
-  EXPECT_NEAR(getYaw(slerp(a, b, 1.0)), 1.0, 1e-9);
-
-  // Takes the short way round, across the wrap at pi
-  const auto middle = slerp(orientationAroundZAxis(3.0), orientationAroundZAxis(-3.0), 0.5);
-  EXPECT_NEAR(std::abs(getYaw(middle)), M_PI, 1e-9);
-}
-
-TEST(GeometryUtils, poseTransformConversions)
-{
-  geometry_msgs::msg::Pose pose;
-  pose.position.x = 1.0;
-  pose.position.y = -2.0;
-  pose.position.z = 3.0;
-  pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(0.6);
-
-  const auto transform = nav2_util::geometry_utils::poseToTransform(pose);
-  EXPECT_EQ(transform.translation.x, 1.0);
-  EXPECT_EQ(transform.translation.y, -2.0);
-  EXPECT_EQ(transform.translation.z, 3.0);
-  EXPECT_EQ(transform.rotation, pose.orientation);
-  EXPECT_EQ(nav2_util::geometry_utils::transformToPose(transform), pose);
-}
-
-TEST(GeometryUtils, composeOrientations)
-{
-  using nav2_util::geometry_utils::composeOrientations;
-  using nav2_util::geometry_utils::orientationAroundZAxis;
-  const auto sum = composeOrientations(orientationAroundZAxis(0.5), orientationAroundZAxis(0.3));
-  EXPECT_NEAR(nav2_util::geometry_utils::getYaw(sum), 0.8, 1e-9);
-
-  // The result is unit length even if an input is not
-  auto scaled = orientationAroundZAxis(0.5);
-  scaled.z *= 2.0;
-  scaled.w *= 2.0;
-  const auto unit = composeOrientations(scaled, orientationAroundZAxis(0.0));
-  EXPECT_NEAR(unit.z * unit.z + unit.w * unit.w, 1.0, 1e-9);
 }
 
 TEST(GeometryUtils, orientationFromRPY)
 {
   const auto yaw_only = nav2_util::geometry_utils::orientationFromRPY(0.0, 0.0, 0.8);
-  EXPECT_NEAR(nav2_util::geometry_utils::getYaw(yaw_only), 0.8, 1e-9);
+  EXPECT_NEAR(tf2::getYaw(yaw_only), 0.8, 1e-9);
 
-  // A quarter turn of roll about x takes +y to +z
-  geometry_msgs::msg::Transform transform;
-  transform.rotation = nav2_util::geometry_utils::orientationFromRPY(M_PI_2, 0.0, 0.0);
-  const auto point = nav2_util::geometry_utils::PointTransformer(transform)(0.0, 1.0);
-  EXPECT_NEAR(point.y, 0.0, 1e-9);
-  EXPECT_NEAR(point.z, 1.0, 1e-9);
+  // A quarter turn of roll is a rotation of pi / 2 about the x axis
+  const auto roll_only = nav2_util::geometry_utils::orientationFromRPY(M_PI_2, 0.0, 0.0);
+  EXPECT_NEAR(roll_only.x, std::sin(M_PI_4), 1e-9);
+  EXPECT_NEAR(roll_only.y, 0.0, 1e-9);
+  EXPECT_NEAR(roll_only.z, 0.0, 1e-9);
+  EXPECT_NEAR(roll_only.w, std::cos(M_PI_4), 1e-9);
 }

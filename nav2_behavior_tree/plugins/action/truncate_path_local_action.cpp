@@ -24,6 +24,7 @@
 #include "nav2_util/geometry_utils.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "rclcpp/logging.hpp"
+#include "tf2/LinearMath/Quaternion.hpp"
 
 #include "nav2_behavior_tree/plugins/action/truncate_path_local_action.hpp"
 
@@ -150,8 +151,11 @@ TruncatePathLocal::poseDistance(
   double dy = pose1.pose.position.y - pose2.pose.position.y;
   // taking angular distance into account in addition to spatial distance
   // (to improve picking a correct pose near cusps and loops)
-  double da = angular_distance_weight *
-    nav2_util::geometry_utils::angleBetween(pose1.pose.orientation, pose2.pose.orientation);
+  tf2::Quaternion q1;
+  tf2::convert(pose1.pose.orientation, q1);
+  tf2::Quaternion q2;
+  tf2::convert(pose2.pose.orientation, q2);
+  double da = angular_distance_weight * std::abs(q1.angleShortestPath(q2));
   return std::sqrt(dx * dx + dy * dy + da * da);
 }
 

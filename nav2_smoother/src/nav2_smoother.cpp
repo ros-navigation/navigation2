@@ -24,7 +24,6 @@
 #include "nav2_smoother/nav2_smoother.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 using namespace std::chrono_literals;
 
@@ -298,12 +297,12 @@ void SmootherServer::smoothPlan()
           RCLCPP_ERROR(
             get_logger(),
             "Smoothed path leads to a collision at x: %lf, y: %lf, theta: %lf",
-            pose.position.x, pose.position.y, nav2_util::geometry_utils::getYaw(pose.orientation));
+            pose.position.x, pose.position.y, tf2::getYaw(pose.orientation));
           throw nav2_core::SmoothedPathInCollision(
                   "Smoothed Path collided at"
                   "X: " + std::to_string(pose.position.x) +
                   "Y: " + std::to_string(pose.position.y) +
-                  "Theta: " + std::to_string(nav2_util::geometry_utils::getYaw(pose.orientation)));
+                  "Theta: " + std::to_string(tf2::getYaw(pose.orientation)));
         }
         fetch_data = false;
       }

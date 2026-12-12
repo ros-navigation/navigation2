@@ -113,7 +113,7 @@ geometry_msgs::msg::Pose SmoothControlLaw::calculateNextPose(
 {
   geometry_msgs::msg::Twist vel = calculateRegularVelocity(target, current, backward);
   geometry_msgs::msg::Pose next;
-  double yaw = nav2_util::geometry_utils::getYaw(current.orientation);
+  double yaw = tf2::getYaw(current.orientation);
   next.position.x = current.position.x + vel.linear.x * dt * cos(yaw);
   next.position.y = current.position.y + vel.linear.x * dt * sin(yaw);
   yaw += vel.angular.z * dt;

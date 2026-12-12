@@ -259,7 +259,7 @@ bool SpeedFilter::getSpeedLimitAtPose(
   // All samples in this process call use the same global-to-mask transform.
   auto planar_pose = pose;
   planar_pose.position.z = 0.0;
-  nav2::TransformManager::doTransform(planar_pose, mask_pose, mask_transform);
+  tf2::doTransform(planar_pose, mask_pose, mask_transform);
 
   // Converting mask_pose robot position to filter_mask_ indexes (mask_robot_i, mask_robot_j)
   unsigned int mask_robot_i, mask_robot_j;

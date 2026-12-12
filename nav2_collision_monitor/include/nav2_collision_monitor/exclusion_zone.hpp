@@ -26,9 +26,9 @@
 #include "rclcpp/time.hpp"
 #include "rclcpp/node_interfaces/node_parameters_interface.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
-#include "geometry_msgs/msg/transform.hpp"
 
 #include "tf2/time.hpp"
+#include "tf2/LinearMath/Transform.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
@@ -150,11 +150,11 @@ protected:
   /**
    * @brief Resolve the zone-frame -> base-frame transform for this cycle.
    * @param curr_time Current node time
-   * @param zone_to_base Output zone-frame -> base-frame transform on success
+   * @param tf_zone_to_base Output zone-frame -> base-frame transform on success
    * @return True if the zone can be localised (within the hold window), false otherwise
    */
   bool getZoneToBaseTransform(
-    const rclcpp::Time & curr_time, geometry_msgs::msg::Transform & zone_to_base) const;
+    const rclcpp::Time & curr_time, tf2::Transform & tf_zone_to_base) const;
 
   // ----- Variables -----
 

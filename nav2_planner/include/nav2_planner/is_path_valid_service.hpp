@@ -267,7 +267,7 @@ private:
           cost = nav2_costmap_2d::LETHAL_OBSTACLE;
         }
       } else {
-        auto theta = nav2_util::geometry_utils::getYaw(request->path.poses[i].pose.orientation);
+        auto theta = tf2::getYaw(request->path.poses[i].pose.orientation);
         cost = static_cast<unsigned int>(collision_checker->footprintCostAtPose(
             position.x, position.y, theta, footprint));
       }

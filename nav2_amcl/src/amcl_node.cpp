@@ -39,6 +39,10 @@
 #include "nav2_util/string_utils.hpp"
 #include "nav2_amcl/sensors/laser/laser.hpp"
 #include "rclcpp/node_options.hpp"
+#include "tf2/convert.hpp"
+#include "tf2/utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
+#include "tf2/LinearMath/Transform.hpp"
 #include "nav2_ros_common/message_filter.hpp"
 
 #include "nav2_amcl/portable_utils.hpp"
@@ -258,8 +262,7 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
     set_parameter(
       rclcpp::Parameter(
         "initial_pose.yaw",
-        rclcpp::ParameterValue(nav2_util::geometry_utils::getYaw(
-          last_published_pose_.pose.pose.orientation))));
+        rclcpp::ParameterValue(tf2::getYaw(last_published_pose_.pose.pose.orientation))));
   }
 
   return nav2::CallbackReturn::SUCCESS;
@@ -310,7 +313,7 @@ AmclNode::getOdomPose(
   scan_error_count_ = 0;  // reset since we got a good transform
   x = odom_pose.pose.position.x;
   y = odom_pose.pose.position.y;
-  yaw = nav2_util::geometry_utils::getYaw(odom_pose.pose.orientation);
+  yaw = tf2::getYaw(odom_pose.pose.orientation);
 
   return true;
 }
@@ -464,29 +467,33 @@ AmclNode::handleInitialPose(geometry_msgs::msg::PoseWithCovarianceStamped & msg)
       RCLCPP_WARN(get_logger(), "Failed to transform initial pose in time (%s)",
           tx_odom_result_error.c_str());
     }
-    tx_odom.transform = geometry_msgs::msg::Transform();  // identity
+    tf2::impl::Converter<false, true>::convert(tf2::Transform::getIdentity(), tx_odom.transform);
   } else {
     tx_odom = *tx_odom_result;
   }
 
-  const auto pose_new = nav2_util::geometry_utils::compose(
-    nav2_util::geometry_utils::poseToTransform(msg.pose.pose), tx_odom.transform);
-  const double yaw_new = nav2_util::geometry_utils::getYaw(pose_new.rotation);
+  tf2::Transform tx_odom_tf2;
+  tf2::impl::Converter<true, false>::convert(tx_odom.transform, tx_odom_tf2);
+
+  tf2::Transform pose_old;
+  tf2::impl::Converter<true, false>::convert(msg.pose.pose, pose_old);
+
+  tf2::Transform pose_new = pose_old * tx_odom_tf2;
 
   // Transform into the global frame
 
   RCLCPP_INFO(
     get_logger(), "Setting pose (%.6f): %.3f %.3f %.3f",
     now().nanoseconds() * 1e-9,
-    pose_new.translation.x,
-    pose_new.translation.y,
-    yaw_new);
+    pose_new.getOrigin().x(),
+    pose_new.getOrigin().y(),
+    tf2::getYaw(pose_new.getRotation()));
 
   // Re-initialize the filter
   pf_vector_t pf_init_pose_mean = pf_vector_zero();
-  pf_init_pose_mean.v[0] = pose_new.translation.x;
-  pf_init_pose_mean.v[1] = pose_new.translation.y;
-  pf_init_pose_mean.v[2] = yaw_new;
+  pf_init_pose_mean.v[0] = pose_new.getOrigin().x();
+  pf_init_pose_mean.v[1] = pose_new.getOrigin().y();
+  pf_init_pose_mean.v[2] = tf2::getYaw(pose_new.getRotation());
 
   pf_matrix_t pf_init_pose_cov = pf_matrix_zero();
   // Copy in the covariance, converting from 6-D to 3-D
@@ -697,10 +704,10 @@ bool AmclNode::updateFilter(
         tf_error_details.c_str());
     return false;
   }
-  nav2::TransformManager::doTransform(min_q, min_q, *min_q_transform);
-  nav2::TransformManager::doTransform(inc_q, inc_q, *min_q_transform);
-  double angle_min = nav2_util::geometry_utils::getYaw(min_q.quaternion);
-  double angle_increment = nav2_util::geometry_utils::getYaw(inc_q.quaternion) - angle_min;
+  tf2::doTransform(min_q, min_q, *min_q_transform);
+  tf2::doTransform(inc_q, inc_q, *min_q_transform);
+  double angle_min = tf2::getYaw(min_q.quaternion);
+  double angle_increment = tf2::getYaw(inc_q.quaternion) - angle_min;
 
   // wrapping angle to [-pi .. pi]
   angle_increment = fmod(angle_increment + 5 * M_PI, 2 * M_PI) - M_PI;
@@ -880,17 +887,17 @@ AmclNode::calculateMaptoOdomTransform(
 {
   // subtracting base to odom from map to base and send map to odom instead
 
-  geometry_msgs::msg::TransformStamped map_to_base;
-  map_to_base.transform.translation.x = hyps[max_weight_hyp].pf_pose_mean.v[0];
-  map_to_base.transform.translation.y = hyps[max_weight_hyp].pf_pose_mean.v[1];
-  map_to_base.transform.rotation = nav2_util::geometry_utils::orientationAroundZAxis(
-    hyps[max_weight_hyp].pf_pose_mean.v[2]);
+  tf2::Quaternion q;
+  q.setRPY(0, 0, hyps[max_weight_hyp].pf_pose_mean.v[2]);
+  tf2::Transform tmp_tf(q, tf2::Vector3(
+        hyps[max_weight_hyp].pf_pose_mean.v[0],
+        hyps[max_weight_hyp].pf_pose_mean.v[1],
+        0.0));
 
   geometry_msgs::msg::PoseStamped tmp_tf_stamped;
   tmp_tf_stamped.header.frame_id = base_frame_id_;
   tmp_tf_stamped.header.stamp = laser_scan->header.stamp;
-  tmp_tf_stamped.pose = nav2_util::geometry_utils::transformToPose(
-    nav2::TransformManager::invertTransform(map_to_base).transform);
+  tf2::toMsg(tmp_tf.inverse(), tmp_tf_stamped.pose);
 
   std::string tf_error;
   const auto odom_to_map = tf_manager_->transformStampedPose(
@@ -901,7 +908,7 @@ AmclNode::calculateMaptoOdomTransform(
     return;
   }
 
-  latest_tf_ = nav2_util::geometry_utils::poseToTransform(odom_to_map->pose);
+  tf2::impl::Converter<true, false>::convert(odom_to_map->pose, latest_tf_);
   latest_tf_valid_ = true;
 }
 
@@ -910,14 +917,11 @@ AmclNode::sendMapToOdomTransform(const rclcpp::Time & transform_expiration)
 {
   // AMCL will update transform only when it has knowledge about robot's initial position
   if (!initial_pose_is_known_) {return;}
-  geometry_msgs::msg::TransformStamped odom_to_map;
-  odom_to_map.transform = latest_tf_;
-
   geometry_msgs::msg::TransformStamped tmp_tf_stamped;
   tmp_tf_stamped.header.frame_id = global_frame_id_;
   tmp_tf_stamped.header.stamp = transform_expiration;
   tmp_tf_stamped.child_frame_id = odom_frame_id_;
-  tmp_tf_stamped.transform = nav2::TransformManager::invertTransform(odom_to_map).transform;
+  tf2::impl::Converter<false, true>::convert(latest_tf_.inverse(), tmp_tf_stamped.transform);
   tf_manager_->sendTransform(tmp_tf_stamped);
 }
 
@@ -1389,7 +1393,7 @@ AmclNode::initTransforms()
 
   sent_first_transform_ = false;
   latest_tf_valid_ = false;
-  latest_tf_ = geometry_msgs::msg::Transform();  // identity
+  latest_tf_ = tf2::Transform::getIdentity();
 }
 
 void
@@ -1473,7 +1477,7 @@ AmclNode::initOdometry()
   // When pausing and resuming, remember the last robot pose so we don't start at 0:0 again
   init_pose_[0] = last_published_pose_.pose.pose.position.x;
   init_pose_[1] = last_published_pose_.pose.pose.position.y;
-  init_pose_[2] = nav2_util::geometry_utils::getYaw(last_published_pose_.pose.pose.orientation);
+  init_pose_[2] = tf2::getYaw(last_published_pose_.pose.pose.orientation);
 
   if (!initial_pose_is_known_) {
     init_cov_[0] = 0.5 * 0.5;
@@ -1569,7 +1573,7 @@ AmclNode::savePoseToFile()
     file << "x: " << pose.pose.pose.position.x << "\n";
     file << "y: " << pose.pose.pose.position.y << "\n";
     file << "z: " << pose.pose.pose.position.z << "\n";
-    file << "yaw: " << nav2_util::geometry_utils::getYaw(pose.pose.pose.orientation) << "\n";
+    file << "yaw: " << tf2::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
 
     // Atomic rename

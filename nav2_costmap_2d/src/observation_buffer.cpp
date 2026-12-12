@@ -107,8 +107,8 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
       sensor_frame_.c_str(), cloud.header.frame_id.c_str(), tf_error_details.c_str());
     return;
   }
-  nav2::TransformManager::doTransform(local_origin, global_origin, *global_origin_transform);
-  observation->origin_ = global_origin.point;
+  tf2::doTransform(local_origin, global_origin, *global_origin_transform);
+  tf2::convert(global_origin.point, observation->origin_);
 
   // make sure to pass on the raytrace/obstacle range
   // of the observation buffer to the observations
@@ -131,7 +131,7 @@ void ObservationBuffer::bufferCloud(const sensor_msgs::msg::PointCloud2 & cloud)
         tf_error_details.c_str());
     return;
   }
-  nav2::TransformManager::doTransform(cloud, global_frame_cloud, *global_frame_cloud_transform);
+  tf2::doTransform(cloud, global_frame_cloud, *global_frame_cloud_transform);
   global_frame_cloud.header.stamp = cloud.header.stamp;
 
   // now we need to remove observations from the cloud that are below

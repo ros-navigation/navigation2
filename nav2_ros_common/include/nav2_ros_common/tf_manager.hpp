@@ -22,12 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "geometry_msgs/msg/point.hpp"
-#include "geometry_msgs/msg/point_stamped.hpp"
-#include "geometry_msgs/msg/polygon_stamped.hpp"
-#include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "geometry_msgs/msg/quaternion_stamped.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "rclcpp/callback_group.hpp"
 #include "rclcpp/clock.hpp"
@@ -35,7 +30,6 @@
 #include "rclcpp/node_interfaces/node_topics_interface.hpp"
 #include "rclcpp/time.hpp"
 #include "rclcpp/version.h"
-#include "sensor_msgs/msg/point_cloud2.hpp"
 #include "tf2/LinearMath/Transform.hpp"
 #include "tf2/exceptions.hpp"
 #include "tf2/time.hpp"
@@ -45,7 +39,6 @@
 #include "tf2_ros/static_transform_broadcaster.hpp"
 #include "tf2_ros/transform_broadcaster.hpp"
 #include "tf2_ros/transform_listener.hpp"
-#include "tf2_sensor_msgs/tf2_sensor_msgs.hpp"
 
 namespace nav2
 {
@@ -193,73 +186,6 @@ public:
     transform.transform.translation.z = pose.pose.position.z;
     transform.transform.rotation = pose.pose.orientation;
     return transform;
-  }
-
-  /**
-   * @brief Apply a transform to a message, with the same behavior as tf2::doTransform.
-   *
-   * For PolygonStamped, data_in and data_out must be different objects.
-   * For stamped types and point clouds, the output header is taken from the transform.
-   * Each supported type has its own overload.
-   *
-   * @param data_in Data to transform
-   * @param data_out Transformed data
-   * @param transform Transform to apply
-   */
-  static void doTransform(
-    const geometry_msgs::msg::Point & data_in,
-    geometry_msgs::msg::Point & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const geometry_msgs::msg::PointStamped & data_in,
-    geometry_msgs::msg::PointStamped & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const geometry_msgs::msg::Pose & data_in,
-    geometry_msgs::msg::Pose & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const geometry_msgs::msg::PoseStamped & data_in,
-    geometry_msgs::msg::PoseStamped & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const geometry_msgs::msg::QuaternionStamped & data_in,
-    geometry_msgs::msg::QuaternionStamped & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const geometry_msgs::msg::PolygonStamped & data_in,
-    geometry_msgs::msg::PolygonStamped & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
-  }
-
-  static void doTransform(
-    const sensor_msgs::msg::PointCloud2 & data_in,
-    sensor_msgs::msg::PointCloud2 & data_out,
-    const geometry_msgs::msg::TransformStamped & transform)
-  {
-    tf2::doTransform(data_in, data_out, transform);
   }
 
   /**
@@ -542,7 +468,7 @@ public:
     }
 
     geometry_msgs::msg::PoseStamped result;
-    doTransform(input, result, *transform);
+    tf2::doTransform(input, result, *transform);
     return result;
   }
 

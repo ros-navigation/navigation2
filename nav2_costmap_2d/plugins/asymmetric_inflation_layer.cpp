@@ -28,8 +28,8 @@
 
 #include "nav2_ros_common/tf_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "pluginlib/class_list_macros.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 
@@ -234,7 +234,7 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   // Transform the goal pose from the path frame to the costmap frame (e.g., map -> odom)
   geometry_msgs::msg::PoseStamped goal_pose = current_path.poses.back();
   if (need_transform) {
-    nav2::TransformManager::doTransform(goal_pose, goal_pose, transform);
+    tf2::doTransform(goal_pose, goal_pose, transform);
   }
 
   // Disable asymmetry near the goal to prevent target oscillations
@@ -258,9 +258,9 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   double win_min_x = map_min_x, win_max_x = map_max_x;
   double win_min_y = map_min_y, win_max_y = map_max_y;
   if (need_transform) {
-    // transform is path_frame -> global_frame, so invert it
-    const nav2_util::geometry_utils::PointTransformer to_path(
-      nav2::TransformManager::invertTransform(transform).transform);
+    tf2::Transform tf;
+    tf2::fromMsg(transform.transform, tf);           // path_frame -> global_frame
+    const tf2::Transform inv = tf.inverse();         // global_frame -> path_frame
 
     win_min_x = win_min_y = std::numeric_limits<double>::max();
     win_max_x = win_max_y = std::numeric_limits<double>::lowest();
@@ -268,11 +268,11 @@ AsymmetricInflationLayer::extractLocalPathSegments(
     const double cxs[4] = {map_min_x, map_max_x, map_max_x, map_min_x};
     const double cys[4] = {map_min_y, map_min_y, map_max_y, map_max_y};
     for (int c = 0; c < 4; ++c) {
-      const auto p = to_path(cxs[c], cys[c]);
-      win_min_x = std::min(win_min_x, p.x);
-      win_max_x = std::max(win_max_x, p.x);
-      win_min_y = std::min(win_min_y, p.y);
-      win_max_y = std::max(win_max_y, p.y);
+      const tf2::Vector3 p = inv * tf2::Vector3(cxs[c], cys[c], 0.0);
+      win_min_x = std::min(win_min_x, p.x());
+      win_max_x = std::max(win_max_x, p.x());
+      win_min_y = std::min(win_min_y, p.y());
+      win_max_y = std::max(win_max_y, p.y());
     }
   }
 
@@ -297,8 +297,8 @@ AsymmetricInflationLayer::extractLocalPathSegments(
     if (need_transform) {
       geometry_msgs::msg::PoseStamped transformed_start;
       geometry_msgs::msg::PoseStamped transformed_end;
-      nav2::TransformManager::doTransform(current_path.poses[i - 1], transformed_start, transform);
-      nav2::TransformManager::doTransform(current_path.poses[i], transformed_end, transform);
+      tf2::doTransform(current_path.poses[i - 1], transformed_start, transform);
+      tf2::doTransform(current_path.poses[i], transformed_end, transform);
       ax = transformed_start.pose.position.x;
       ay = transformed_start.pose.position.y;
       bx = transformed_end.pose.position.x;

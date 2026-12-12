@@ -103,7 +103,7 @@ bool ConstrainedSmoother::smooth(nav_msgs::msg::Path & path, const rclcpp::Durat
   Eigen::Vector2d end_dir;
   for (size_t i = 0; i < path.poses.size(); i++) {
     auto & pose = path.poses[i].pose;
-    double angle = nav2_util::geometry_utils::getYaw(pose.orientation);
+    double angle = tf2::getYaw(pose.orientation);
     Eigen::Vector2d orientation(cos(angle), sin(angle));
     if (i == path.poses.size() - 1) {
       // Note: `reversing` indicates the direction of the segment after the point and

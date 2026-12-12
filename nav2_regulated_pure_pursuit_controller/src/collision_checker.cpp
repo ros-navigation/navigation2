@@ -20,7 +20,6 @@
 #include <utility>
 
 #include "nav2_regulated_pure_pursuit_controller/collision_checker.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_regulated_pure_pursuit_controller
 {
@@ -57,7 +56,7 @@ bool CollisionChecker::isCollisionImminent(
   // check current point is OK
   if (inCollision(
       robot_pose.pose.position.x, robot_pose.pose.position.y,
-      nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation)))
+      tf2::getYaw(robot_pose.pose.orientation)))
   {
     return true;
   }
@@ -117,7 +116,7 @@ bool CollisionChecker::isCollisionImminent(
   while (i * projection_time < max_allowed_time_to_collision_check) {
     i++;
 
-    double theta = nav2_util::geometry_utils::getYaw(curr_pose.orientation);
+    double theta = tf2::getYaw(curr_pose.orientation);
 
     // apply velocity at curr_pose over distance
     curr_pose.position.x += projection_time * (linear_vel * cos(theta));

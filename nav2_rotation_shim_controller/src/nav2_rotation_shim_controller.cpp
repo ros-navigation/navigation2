@@ -133,8 +133,8 @@ geometry_msgs::msg::TwistStamped RotationShimController::computeVelocityCommands
       if (goal_checker->isGoalXYReached(pose.pose, global_goal.pose, velocity,
         transformed_global_plan))
       {
-        double pose_yaw = nav2_util::geometry_utils::getYaw(pose.pose.orientation);
-        double goal_yaw = nav2_util::geometry_utils::getYaw(global_goal.pose.orientation);
+        double pose_yaw = tf2::getYaw(pose.pose.orientation);
+        double goal_yaw = tf2::getYaw(global_goal.pose.orientation);
 
         double angular_distance_to_heading = angles::shortest_angular_distance(pose_yaw, goal_yaw);
 
@@ -161,8 +161,8 @@ geometry_msgs::msg::TwistStamped RotationShimController::computeVelocityCommands
       double angular_distance_to_heading;
       if (params_->use_path_orientations) {
         angular_distance_to_heading = angles::shortest_angular_distance(
-          nav2_util::geometry_utils::getYaw(pose.pose.orientation),
-          nav2_util::geometry_utils::getYaw(sampled_pt.pose.orientation));
+          tf2::getYaw(pose.pose.orientation),
+          tf2::getYaw(sampled_pt.pose.orientation));
       } else {
         geometry_msgs::msg::Pose sampled_pt_base = transformPoseToBaseFrame(sampled_pt);
         angular_distance_to_heading = std::atan2(
@@ -292,7 +292,7 @@ void RotationShimController::isCollisionFree(
 {
   // Simulate rotation ahead by time in control frequency increments
   double simulated_time = 0.0;
-  double initial_yaw = nav2_util::geometry_utils::getYaw(pose.pose.orientation);
+  double initial_yaw = tf2::getYaw(pose.pose.orientation);
   double yaw = 0.0;
   double footprint_cost = 0.0;
   double remaining_rotation_before_thresh =

@@ -15,7 +15,6 @@
 #include "nav2_ros_common/tf_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
@@ -260,7 +259,7 @@ void DockingServer::dockRobot()
     auto staging_pose = dock->getStagingPose();
     if (dock->plugin->shouldRotateToDock()) {
       staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        nav2_util::geometry_utils::getYaw(staging_pose.pose.orientation) + M_PI);
+        tf2::getYaw(staging_pose.pose.orientation) + M_PI);
     }
 
     // Docking control loop: while not docked, run controller
@@ -433,7 +432,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
   const double dt = 1.0 / params_->controller_frequency;
   auto target_pose = dock_pose;
   target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-    nav2_util::geometry_utils::getYaw(target_pose.pose.orientation) + M_PI);
+    tf2::getYaw(target_pose.pose.orientation) + M_PI);
 
   nav2::Rate loop_rate(this, params_->controller_frequency);
   auto start = this->now();
@@ -442,8 +441,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
   while (rclcpp::ok()) {
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
     auto angular_distance_to_heading = angles::shortest_angular_distance(
-      nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation),
-        nav2_util::geometry_utils::getYaw(target_pose.pose.orientation));
+      tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(target_pose.pose.orientation));
     if (fabs(angular_distance_to_heading) < params_->rotation_angular_tolerance) {
       break;
     }
@@ -501,7 +499,7 @@ bool DockingServer::approachDock(
     const auto robot_pose = getRobotPoseInFrame(params_->fixed_frame);
     const auto base_to_fixed_transform = tf_manager_->poseToTransformStamped(
       robot_pose, params_->base_frame);
-    nav2::TransformManager::doTransform(target_pose, target_pose,
+    tf2::doTransform(target_pose, target_pose,
         tf_manager_->invertTransform(base_to_fixed_transform));
 
     geometry_msgs::msg::PoseStamped collision_pose(target_pose);
@@ -511,7 +509,7 @@ bool DockingServer::approachDock(
     // dock so that the robot never gets to the end of the spiral before its in contact
     // with the dock to stop the docking procedure.
     const double backward_projection = 0.25;
-    const double yaw = nav2_util::geometry_utils::getYaw(target_pose.pose.orientation);
+    const double yaw = tf2::getYaw(target_pose.pose.orientation);
     target_pose.pose.position.x += cos(yaw) * backward_projection;
     target_pose.pose.position.y += sin(yaw) * backward_projection;
 
@@ -519,7 +517,7 @@ bool DockingServer::approachDock(
     // This is to ensure that the robot doesn't try to dock from the wrong side
     if (backward) {
       target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        nav2_util::geometry_utils::getYaw(target_pose.pose.orientation) + M_PI);
+        tf2::getYaw(target_pose.pose.orientation) + M_PI);
       collision_pose.pose.orientation = target_pose.pose.orientation;
     }
 
@@ -635,15 +633,14 @@ bool DockingServer::getCommandToPose(
     robot_pose.pose.position.x - fixed_pose.pose.position.x,
     robot_pose.pose.position.y - fixed_pose.pose.position.y);
   const double yaw = angles::shortest_angular_distance(
-    nav2_util::geometry_utils::getYaw(robot_pose.pose.orientation),
-      nav2_util::geometry_utils::getYaw(fixed_pose.pose.orientation));
+    tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(fixed_pose.pose.orientation));
   if (dist < linear_tolerance && abs(yaw) < angular_tolerance) {
     return true;
   }
 
   // Transform target_pose into base_link frame
   geometry_msgs::msg::PoseStamped target_pose = fixed_pose;
-  nav2::TransformManager::doTransform(target_pose, target_pose,
+  tf2::doTransform(target_pose, target_pose,
       tf_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
@@ -711,7 +708,7 @@ void DockingServer::undockRobot()
     // Make sure that the staging pose is pointing in the same direction when moving backwards
     if (dock_backward) {
       dock_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        nav2_util::geometry_utils::getYaw(dock_pose.pose.orientation) + M_PI);
+        tf2::getYaw(dock_pose.pose.orientation) + M_PI);
     }
 
     // Get staging pose (in fixed frame)
@@ -722,7 +719,7 @@ void DockingServer::undockRobot()
     // to match the robot orientation
     if (dock->shouldRotateToDock()) {
       staging_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
-        nav2_util::geometry_utils::getYaw(staging_pose.pose.orientation) + M_PI);
+        tf2::getYaw(staging_pose.pose.orientation) + M_PI);
     }
 
     // Control robot to staging pose

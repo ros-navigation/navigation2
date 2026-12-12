@@ -23,7 +23,6 @@
 #include <nav2_ros_common/qos_profiles.hpp>
 #include <nav2_costmap_2d/cost_values.hpp>
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -82,18 +81,16 @@ bool CostmapSource::getSourceData(
   if (!sourceValid(data_->header.stamp, curr_time)) {
     return false;
   }
-  geometry_msgs::msg::Transform transform;  // identity unless the frames differ
+  tf2::Transform tf_transform; tf_transform.setIdentity();
   const std::string src = data_->header.frame_id;
 
   if (src != base_frame_id_) {
-    if (!getTransform(curr_time, data_->header, transform)) {
+    if (!getTransform(curr_time, data_->header, tf_transform)) {
       RCLCPP_WARN(logger_, "[%s] TF %s->%s unavailable at t=%.3f",
         source_name_.c_str(), src.c_str(), base_frame_id_.c_str(), curr_time.seconds());
       return false;
     }
   }
-
-  const nav2_util::geometry_utils::PointTransformer to_base(transform);
 
   // Extract lethal/inscribed cells and transform to base frame
   const auto & cm = *data_;
@@ -109,8 +106,9 @@ bool CostmapSource::getSourceData(
       if (is_obstacle) {
         const double wx = meta.origin.position.x + (x + 0.5) * meta.resolution;
         const double wy = meta.origin.position.y + (y + 0.5) * meta.resolution;
-        const auto p = to_base(wx, wy);
-        data.push_back({p.x, p.y, p.z, source_name_});
+        tf2::Vector3 p_v3_s(wx, wy, 0.0);
+        tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
+        data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
         RCLCPP_DEBUG_THROTTLE(
           logger_, *node->get_clock(), 2000 /*ms*/,
           "[%s] Found obstacles in costmap", source_name_.c_str());

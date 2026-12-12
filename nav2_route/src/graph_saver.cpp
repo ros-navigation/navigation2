@@ -15,7 +15,6 @@
 #include <memory>
 
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "nav2_route/graph_saver.hpp"
 
 namespace nav2_route
@@ -98,7 +97,7 @@ bool GraphSaver::saveGraphToFile(
 
 bool GraphSaver::transformGraph(Graph & graph)
 {
-  std::unordered_map<std::string, nav2_util::geometry_utils::PointTransformer> cached_transforms;
+  std::unordered_map<std::string, tf2::Transform> cached_transforms;
   for (auto & node : graph) {
     std::string node_frame = node.coords.frame_id;
     if (node_frame.empty() || node_frame == route_frame_) {
@@ -108,6 +107,7 @@ bool GraphSaver::transformGraph(Graph & graph)
     }
     // Find the transform to convert node from node frame to route frame
     if (cached_transforms.find(node_frame) == cached_transforms.end()) {
+      tf2::Transform tf_transform;
       std::string transform_error;
       const auto transform = tf_manager_->getLatestTransform(route_frame_, node_frame, 0.0,
           &transform_error);
@@ -120,14 +120,19 @@ bool GraphSaver::transformGraph(Graph & graph)
         return false;
       }
 
-      cached_transforms.emplace(
-        node_frame, nav2_util::geometry_utils::PointTransformer(transform->transform));
+      tf2::fromMsg(transform->transform, tf_transform);
+      cached_transforms.insert({node_frame, tf_transform});
     }
     // Apply the transform
-    const auto new_coord = cached_transforms.at(node_frame)(node.coords.x, node.coords.y);
+    tf2::Vector3 graph_coord(
+      node.coords.x,
+      node.coords.y,
+      0.0);
 
-    node.coords.x = static_cast<float>(new_coord.x);
-    node.coords.y = static_cast<float>(new_coord.y);
+    tf2::Vector3 new_coord = cached_transforms[node_frame] * graph_coord;
+
+    node.coords.x = static_cast<float>(new_coord.x());
+    node.coords.y = static_cast<float>(new_coord.y());
     node.coords.frame_id = route_frame_;
   }
 

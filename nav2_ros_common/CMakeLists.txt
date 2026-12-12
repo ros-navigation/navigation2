@@ -20,7 +20,6 @@ find_package(std_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
-find_package(tf2_sensor_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 
@@ -45,7 +44,6 @@ target_link_libraries(${PROJECT_NAME} INTERFACE
   tf2_ros::tf2_ros
   rclcpp_action::rclcpp_action
   tf2_geometry_msgs::tf2_geometry_msgs
-  tf2_sensor_msgs::tf2_sensor_msgs
   bondcpp::bondcpp
   ament_index_cpp::ament_index_cpp
 )
@@ -87,7 +85,6 @@ ament_export_dependencies(
   tf2
   tf2_geometry_msgs
   tf2_ros
-  tf2_sensor_msgs
   pluginlib
   ament_index_cpp
 )

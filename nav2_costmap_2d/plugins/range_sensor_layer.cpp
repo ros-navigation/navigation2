@@ -308,13 +308,13 @@ void RangeSensorLayer::updateCostmap(
   }
   transform = *transform_result;
 
-  nav2::TransformManager::doTransform(in, out, transform);
+  tf2::doTransform(in, out, transform);
 
   double ox = out.point.x, oy = out.point.y;
 
   in.point.x = range_message.range;
 
-  nav2::TransformManager::doTransform(in, out, transform);
+  tf2::doTransform(in, out, transform);
 
   double tx = out.point.x, ty = out.point.y;
 

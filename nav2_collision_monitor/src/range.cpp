@@ -18,8 +18,8 @@
 #include <cmath>
 #include <functional>
 
+#include "tf2/transform_datatypes.hpp"
 #include "nav2_ros_common/tf_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
@@ -111,11 +111,10 @@ bool Range::getSourceData(
     return false;
   }
 
-  geometry_msgs::msg::Transform transform;
-  if (!getTransform(curr_time, data_->header, transform)) {
+  tf2::Transform tf_transform;
+  if (!getTransform(curr_time, data_->header, tf_transform)) {
     return false;
   }
-  const nav2_util::geometry_utils::PointTransformer to_base(transform);
 
   // Calculate poses and refill data array
   float angle;
@@ -125,20 +124,28 @@ bool Range::getSourceData(
     angle += obstacles_angle_)
   {
     // Transform point coordinates from source frame -> to base frame
-    const auto p = to_base(data_->range * std::cos(angle), data_->range * std::sin(angle));
+    tf2::Vector3 p_v3_s(
+      data_->range * std::cos(angle),
+      data_->range * std::sin(angle),
+      0.0);
+    tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
 
     // Refill data array
-    data.push_back({p.x, p.y, p.z, source_name_});
+    data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
   }
 
   // Make sure that last (field_of_view / 2) point will be in the data array
   angle = data_->field_of_view / 2;
 
   // Transform point coordinates from source frame -> to base frame
-  const auto p = to_base(data_->range * std::cos(angle), data_->range * std::sin(angle));
+  tf2::Vector3 p_v3_s(
+    data_->range * std::cos(angle),
+    data_->range * std::sin(angle),
+    0.0);
+  tf2::Vector3 p_v3_b = tf_transform * p_v3_s;
 
   // Refill data array
-  data.push_back({p.x, p.y, p.z, source_name_});
+  data.push_back({p_v3_b.x(), p_v3_b.y(), p_v3_b.z(), source_name_});
 
   return true;
 }
