@@ -101,8 +101,15 @@ public:
   /**
    * @brief Perform a pure rotation to dock orientation.
    * @param dock_pose The target pose that will be used to rotate.
+   * @param action_server Action server to check for cancel and preemption requests.
+   * @param action_name Action name used in the cancel/preempt warning.
+   * @returns True if the rotation completed, False if cancelled or preempted.
    */
-  void rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose);
+  template<typename ActionT>
+  bool rotateToDock(
+    const geometry_msgs::msg::PoseStamped & dock_pose,
+    std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server,
+    const std::string & action_name);
 
   /**
    * @brief Wait for charging to begin.

@@ -22,8 +22,10 @@
 #include "rclcpp/parameter_client.hpp"
 #include "rclcpp/parameter_value.hpp"
 #include "rclcpp/utilities.hpp"
+#include "rclcpp/wait_for_message.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/twist_stamped.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "opennav_docking/docking_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
@@ -726,6 +728,126 @@ TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_TRUE(result.result->success);
 
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
+TEST(DockingServerTests, ReportsCancelledUndockRotation)
+{
+  auto node = std::make_shared<DockingServerRealTFShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_rotation");
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::SimpleNonChargingDock");
+  node->declare_parameter("test_plugin.dock_direction", "backward");
+  node->declare_parameter("test_plugin.rotate_to_dock", true);
+  node->declare_parameter("test_plugin.staging_x_offset", 0.0);
+  node->declare_parameter("controller.use_collision_detection", false);
+  node->on_configure(rclcpp_lifecycle::State());
+
+  // Start at the staging position so that undocking only requires the final turn.
+  geometry_msgs::msg::TransformStamped tf;
+  tf.header.frame_id = "odom";
+  tf.child_frame_id = "base_link";
+  tf.transform.rotation.w = 1.0;
+  node->getTransformManager()->getRawBuffer()->setTransform(tf, "test_authority", true);
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto dock_goal = std::make_shared<DockRobot::Goal>();
+  dock_goal->dock_type = "test_plugin";
+  dock_goal->dock_pose.header.frame_id = "odom";
+  dock_goal->dock_pose.pose.orientation.w = 1.0;
+  auto dock = node->generateGoalDock(dock_goal);
+  dock->getStagingPose();
+  node->stashDockData(false, dock, true);
+
+  auto client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
+  auto goal = client->async_send_goal(UndockRobot::Goal());
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, goal, 2s), rclcpp::FutureReturnCode::SUCCESS);
+  auto handle = goal.get();
+  ASSERT_TRUE(handle);
+  auto result = client->async_get_result(handle);
+
+  geometry_msgs::msg::TwistStamped cmd;
+  ASSERT_TRUE(rclcpp::wait_for_message(cmd, client_node, "cmd_vel", 3s));
+  ASSERT_NE(cmd.twist.angular.z, 0.0);
+  auto cancel = client->async_cancel_goal(handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, cancel, 2s), rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, result, 2s), rclcpp::FutureReturnCode::SUCCESS);
+  const auto & response = result.get();
+  EXPECT_EQ(response.code, rclcpp_action::ResultCode::CANCELED);
+  EXPECT_FALSE(response.result->success);
+  EXPECT_EQ(response.result->error_code, UndockRobot::Result::FAILED_TO_CONTROL);
+  EXPECT_NE(response.result->error_msg.find("rotation"), std::string::npos);
+
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
+TEST(DockingServerTests, CanCancelDuringRotateToDock)
+{
+  auto node = std::make_shared<DockingServerTFShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_rotate_cancel");
+
+  // Backward non-charging dock with rotate_to_dock makes dockRobot() rotate first.
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
+  node->declare_parameter("test_dock.frame", "odom");
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::SimpleNonChargingDock");
+  node->declare_parameter("test_plugin.dock_direction", "backward");
+  node->declare_parameter("test_plugin.rotate_to_dock", true);
+  node->declare_parameter("controller.use_collision_detection", false);
+
+  node->on_configure(rclcpp_lifecycle::State());
+
+  // Mock the identity transform used for the initial dock pose lookup.
+  geometry_msgs::msg::TransformStamped identity_transform;
+  identity_transform.header.frame_id = "odom";
+  identity_transform.child_frame_id = "odom";
+  identity_transform.transform.rotation.w = 1.0;
+  node->getTransformManager()->getRawBuffer()->setTransform(identity_transform, "test_authority",
+      true);
+
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto client = rclcpp_action::create_client<DockRobot>(client_node, "dock_robot");
+  ASSERT_TRUE(client->wait_for_action_server(2s));
+
+  DockRobot::Goal goal;
+  goal.use_dock_id = true;
+  goal.dock_id = "test_dock";
+  goal.navigate_to_staging_pose = false;
+
+  auto future_goal = client->async_send_goal(goal);
+  rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+  auto goal_handle = future_goal.get();
+  ASSERT_TRUE(goal_handle);
+
+  // Let the server enter the rotate-to-dock control loop before cancelling.
+  rclcpp::sleep_for(500ms);
+
+  auto cancel_start = std::chrono::steady_clock::now();
+  auto future_cancel = client->async_cancel_goal(goal_handle);
+  rclcpp::spin_until_future_complete(client_node, future_cancel, 2s);
+
+  auto future_result = client->async_get_result(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_result, 12s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+    std::chrono::steady_clock::now() - cancel_start).count();
+
+  // Cancelling must not wait for rotate_to_dock_timeout (10s by default).
+  EXPECT_LE(elapsed_ms, 3000);
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
   node->shutdown();
