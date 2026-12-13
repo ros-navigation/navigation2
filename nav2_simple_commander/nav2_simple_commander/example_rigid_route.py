@@ -33,10 +33,6 @@ With reroute enabled, it closes an edge ahead of the robot mid-drive and asks th
 route server to reroute.
 """
 
-# Edges within this heading change are driven as one straight line
-# (should match edge_alignment_threshold)
-STRAIGHT_ANGLE = 0.1
-
 
 def makePose(navigator: BasicNavigator, x: float, y: float, yaw: float) -> PoseStamped:
     pose = PoseStamped()
@@ -53,8 +49,10 @@ def edgeHeading(edge: RouteEdge) -> float:
 
 
 def isStraight(a: RouteEdge, b: RouteEdge) -> bool:
+    # Edges within this heading change are driven as one straight line
+    # (should match edge_alignment_threshold)
     diff = edgeHeading(b) - edgeHeading(a)
-    return abs(math.atan2(math.sin(diff), math.cos(diff))) <= STRAIGHT_ANGLE
+    return abs(math.atan2(math.sin(diff), math.cos(diff))) <= 0.1
 
 
 class RerouteDemo:

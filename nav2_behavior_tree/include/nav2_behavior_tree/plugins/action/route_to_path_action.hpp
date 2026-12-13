@@ -61,7 +61,7 @@ public:
     };
   }
 
-private:
+protected:
   void halt() override {}
 
   /**

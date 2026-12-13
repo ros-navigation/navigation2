@@ -68,7 +68,7 @@ public:
         "node_tolerance", 0.1,
         "Distance from the route's first node within which the robot is considered on it (m)"),
       BT::InputPort<double>(
-        "edge_alignment_threshold", 0.0,
+        "edge_alignment_threshold", 0.26,
         "Output following edges together while the heading change between "
         "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
       BT::OutputPort<nav2_msgs::msg::Route>(
@@ -86,7 +86,7 @@ public:
    */
   void halt() override;
 
-private:
+protected:
   /**
    * @brief The main override required by a BT action
    * @return BT::NodeStatus Status of tick execution

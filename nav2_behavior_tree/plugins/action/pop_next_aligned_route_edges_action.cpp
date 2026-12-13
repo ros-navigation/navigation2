@@ -30,13 +30,6 @@ double segmentHeading(const geometry_msgs::msg::Point & a, const geometry_msgs::
 {
   return std::atan2(b.y - a.y, b.x - a.x);
 }
-
-nav2_msgs::msg::RouteNode makeNode(const geometry_msgs::msg::Point & position)
-{
-  nav2_msgs::msg::RouteNode node;
-  node.position = position;
-  return node;
-}
 }  // namespace
 
 PopNextAlignedRouteEdges::PopNextAlignedRouteEdges(
@@ -100,7 +93,6 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
 
 BT::NodeStatus PopNextAlignedRouteEdges::tick()
 {
-  setStatus(BT::NodeStatus::RUNNING);
   setOutput("route_complete", false);
 
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
@@ -148,7 +140,9 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
       nav2_msgs::msg::RouteEdge approach;
       approach.start = robot;
       approach.end = first_node.position;
-      next_edges.nodes = {makeNode(robot), first_node};
+      nav2_msgs::msg::RouteNode robot_node;
+      robot_node.position = robot;
+      next_edges.nodes = {robot_node, first_node};
       next_edges.edges = {approach};
     }
   }

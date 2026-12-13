@@ -32,8 +32,6 @@ ComputeRelativeHeading::ComputeRelativeHeading(
 
 BT::NodeStatus ComputeRelativeHeading::tick()
 {
-  setStatus(BT::NodeStatus::RUNNING);
-
   geometry_msgs::msg::PoseStamped current_pose;
   double target_heading = 0.0;
   if (!getInput("current_pose", current_pose) || !getInput("target_heading", target_heading)) {

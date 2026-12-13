@@ -24,12 +24,6 @@
 namespace nav2_behavior_tree
 {
 
-namespace
-{
-// Lines shorter than this have no heading and are skipped
-constexpr double kMinSegmentLength = 1e-3;
-}  // namespace
-
 RouteToPath::RouteToPath(
   const std::string & name,
   const BT::NodeConfiguration & conf)
@@ -39,8 +33,6 @@ RouteToPath::RouteToPath(
 
 BT::NodeStatus RouteToPath::tick()
 {
-  setStatus(BT::NodeStatus::RUNNING);
-
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
 
   nav2_msgs::msg::Route route;
@@ -70,13 +62,14 @@ BT::NodeStatus RouteToPath::tick()
       path.poses.push_back(pose);
     };
 
-  const auto * start = &route.nodes.front().position;
+  geometry_msgs::msg::Point start = route.nodes.front().position;
   for (size_t i = 1; i < route.nodes.size(); ++i) {
     const auto & end = route.nodes[i].position;
-    const double dx = end.x - start->x;
-    const double dy = end.y - start->y;
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
     const double length = std::hypot(dx, dy);
-    if (length <= kMinSegmentLength) {
+    // Lines shorter than 1 mm have no heading and are skipped
+    if (length <= 1e-3) {
       continue;
     }
     const auto orientation =
@@ -89,15 +82,15 @@ BT::NodeStatus RouteToPath::tick()
     // Each line after the first starts on the previous line's last pose
     for (size_t step = (path.poses.empty() ? 0 : 1); step <= num_steps; ++step) {
       const double ratio = static_cast<double>(step) / static_cast<double>(num_steps);
-      addPose(start->x + ratio * dx, start->y + ratio * dy, orientation);
+      addPose(start.x + ratio * dx, start.y + ratio * dy, orientation);
     }
-    start = &end;
+    start = end;
   }
 
   // All nodes at the same position
   if (path.poses.empty()) {
     geometry_msgs::msg::Quaternion identity;
-    addPose(start->x, start->y, identity);
+    addPose(start.x, start.y, identity);
   }
 
   setOutput("path", path);

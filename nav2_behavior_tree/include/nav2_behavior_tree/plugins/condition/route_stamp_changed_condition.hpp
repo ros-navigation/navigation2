@@ -58,7 +58,7 @@ public:
     };
   }
 
-private:
+protected:
   /**
    * @brief The main override required by a BT condition
    * @return BT::NodeStatus Status of tick execution
