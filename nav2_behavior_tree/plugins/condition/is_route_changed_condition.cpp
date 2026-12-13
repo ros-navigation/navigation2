@@ -14,28 +14,28 @@
 
 #include <string>
 
-#include "nav2_behavior_tree/plugins/condition/route_stamp_changed_condition.hpp"
+#include "nav2_behavior_tree/bt_utils.hpp"
+#include "nav2_behavior_tree/plugins/condition/is_route_changed_condition.hpp"
 
 namespace nav2_behavior_tree
 {
 
-RouteStampChanged::RouteStampChanged(
-  const std::string & name,
+IsRouteChangedCondition::IsRouteChangedCondition(
+  const std::string & condition_name,
   const BT::NodeConfiguration & conf)
-: BT::ConditionNode(name, conf)
+: BT::ConditionNode(condition_name, conf)
 {
 }
 
-BT::NodeStatus RouteStampChanged::tick()
+BT::NodeStatus IsRouteChangedCondition::tick()
 {
   nav2_msgs::msg::Route route;
-  builtin_interfaces::msg::Time route_stamp;
-  if (!getInput("route", route) || !getInput("route_stamp", route_stamp)) {
+  nav2_msgs::msg::Route followed_route;
+  if (!getInput("route", route) || !getInput("followed_route", followed_route)) {
     return BT::NodeStatus::FAILURE;
   }
 
-  // A new or rerouted route has a new stamp
-  if (route.header.stamp != route_stamp) {
+  if (!BT::countEdgesRemovedFromRouteStart(followed_route, route)) {
     return BT::NodeStatus::SUCCESS;
   }
   return BT::NodeStatus::FAILURE;
@@ -46,5 +46,5 @@ BT::NodeStatus RouteStampChanged::tick()
 #include "behaviortree_cpp/bt_factory.h"
 BT_REGISTER_NODES(factory)
 {
-  factory.registerNodeType<nav2_behavior_tree::RouteStampChanged>("RouteStampChanged");
+  factory.registerNodeType<nav2_behavior_tree::IsRouteChangedCondition>("IsRouteChanged");
 }

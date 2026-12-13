@@ -74,7 +74,7 @@ protected:
                                       edge_alignment_threshold="ALIGNMENT_THRESHOLD"
                                       next_edges="{next_edges}" heading="{heading}"
                                       route_complete="{route_complete}"
-                                      route_stamp="{route_stamp}"/>
+                                      followed_route="{followed_route}"/>
           </BehaviorTree>
         </root>)";
     const std::string placeholder = "ALIGNMENT_THRESHOLD";
@@ -95,21 +95,22 @@ protected:
     blackboard_->set("current_pose", pose);
   }
 
-  // Route through the given points
-  static nav2_msgs::msg::Route makeRoute(const Points & points, int32_t stamp_sec)
+  // Route through the given points, with node IDs counting up from first_id
+  static nav2_msgs::msg::Route makeRoute(
+    const Points & points, int32_t stamp_sec, uint16_t first_id = 0)
   {
     nav2_msgs::msg::Route route;
     route.header.frame_id = "map";
     route.header.stamp.sec = stamp_sec;
     for (size_t i = 0; i < points.size(); ++i) {
       nav2_msgs::msg::RouteNode node;
-      node.nodeid = static_cast<uint16_t>(i);
+      node.nodeid = static_cast<uint16_t>(first_id + i);
       node.position.x = points[i].first;
       node.position.y = points[i].second;
       route.nodes.push_back(node);
       if (i > 0) {
         nav2_msgs::msg::RouteEdge edge;
-        edge.edgeid = static_cast<uint16_t>(100 + i);
+        edge.edgeid = static_cast<uint16_t>(100 + first_id + i);
         edge.start = route.nodes[i - 1].position;
         edge.end = node.position;
         route.edges.push_back(edge);
@@ -138,6 +139,21 @@ protected:
   double heading() const
   {
     return blackboard_->get<double>("heading");
+  }
+
+  nav2_msgs::msg::Route followedRoute() const
+  {
+    return blackboard_->get<nav2_msgs::msg::Route>("followed_route");
+  }
+
+  // Route with its first edges and their start nodes removed
+  static nav2_msgs::msg::Route removeFromStart(
+    nav2_msgs::msg::Route route, size_t num_edges, int32_t stamp_sec)
+  {
+    route.header.stamp.sec = stamp_sec;
+    route.nodes.erase(route.nodes.begin(), route.nodes.begin() + num_edges);
+    route.edges.erase(route.edges.begin(), route.edges.begin() + num_edges);
+    return route;
   }
 
   bool routeComplete() const
@@ -244,13 +260,13 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_new_route_restarts)
   setRobotPose(0.0, 0.0);
   blackboard_->set("route", makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}}, 1));
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  EXPECT_EQ(blackboard_->get<builtin_interfaces::msg::Time>("route_stamp").sec, 1);
+  EXPECT_EQ(followedRoute().header.stamp.sec, 1);
 
-  // Rerouted at (1, 0)
+  // Rerouted at (1, 0) onto different nodes
   setRobotPose(1.0, 0.0);
-  blackboard_->set("route", makeRoute({{1.0, 0.0}, {1.0, 1.0}, {2.0, 1.0}}, 2));
+  blackboard_->set("route", makeRoute({{1.0, 0.0}, {1.0, 1.0}, {2.0, 1.0}}, 2, 10));
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
-  EXPECT_EQ(blackboard_->get<builtin_interfaces::msg::Time>("route_stamp").sec, 2);
+  EXPECT_EQ(followedRoute().header.stamp.sec, 2);
   expectNodes({{1.0, 0.0}, {1.0, 1.0}});
 
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
@@ -258,6 +274,46 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_new_route_restarts)
 
   EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
   EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_route_recomputed_from_reached_node_keeps_place)
+{
+  setRobotPose(0.0, 0.0);
+  const auto route = makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}}, 1);
+  blackboard_->set("route", route);
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{0.0, 0.0}, {1.0, 0.0}});
+
+  // Recomputed from (1, 0) while the robot drives towards it
+  setRobotPose(0.5, 0.0);
+  blackboard_->set("route", removeFromStart(route, 1, 2));
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{1.0, 0.0}, {2.0, 0.0}});
+  EXPECT_EQ(followedRoute().header.stamp.sec, 2);
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{2.0, 0.0}, {3.0, 0.0}});
+
+  EXPECT_EQ(tick(), BT::NodeStatus::FAILURE);
+  EXPECT_TRUE(routeComplete());
+}
+
+TEST_F(PopNextAlignedRouteEdgesTestFixture, test_route_removing_edges_not_output_restarts)
+{
+  setRobotPose(0.0, 0.0);
+  const auto route = makeRoute({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.0}, {3.0, 0.0}}, 1);
+  blackboard_->set("route", route);
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{0.0, 0.0}, {1.0, 0.0}});
+
+  // Recomputed from (2, 0), which removes the edge from (1, 0) that was not output yet
+  setRobotPose(0.5, 0.0);
+  blackboard_->set("route", removeFromStart(route, 2, 2));
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{0.5, 0.0}, {2.0, 0.0}});
+
+  ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
+  expectNodes({{2.0, 0.0}, {3.0, 0.0}});
 }
 
 TEST_F(PopNextAlignedRouteEdgesTestFixture, test_single_node_route)

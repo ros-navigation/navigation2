@@ -21,11 +21,11 @@
             <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
                                       edge_alignment_threshold="0.1" next_edges="{next_edges}"
                                       heading="{edge_heading}" route_complete="{route_complete}"
-                                      route_stamp="{edge_route_stamp}"/>
+                                      followed_route="{followed_route}"/>
             <RouteToPath route="{next_edges}" path_density="0.05" path="{edge_path}"/>
             <!-- On a reroute, stop driving the old route's path and pop from the new one -->
             <ReactiveFallback name="StopOnReroute">
-              <RouteStampChanged route="{route}" route_stamp="{edge_route_stamp}"/>
+              <IsRouteChanged route="{route}" followed_route="{followed_route}"/>
               <Sequence name="DriveRigidEdge">
                 <RecoveryNode number_of_retries="10" name="TurnToEdgeOrWait">
                   <Sequence name="TurnToEdge">

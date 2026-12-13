@@ -18,7 +18,6 @@
 #include <string>
 
 #include "behaviortree_cpp/action_node.h"
-#include "builtin_interfaces/msg/time.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_msgs/msg/route.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -41,7 +40,7 @@ namespace nav2_behavior_tree
  * <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
  *                           edge_alignment_threshold="0.1" next_edges="{next_edges}"
  *                           heading="{edge_heading}" route_complete="{route_complete}"
- *                           route_stamp="{edge_route_stamp}"/>
+ *                           followed_route="{followed_route}"/>
  * @endcode
  */
 class PopNextAlignedRouteEdges : public BT::ActionNodeBase
@@ -77,8 +76,8 @@ public:
       BT::OutputPort<double>("heading", "Heading of the first of next_edges (rad)"),
       BT::OutputPort<bool>(
         "route_complete", "Whether all edges of the route have been output"),
-      BT::OutputPort<builtin_interfaces::msg::Time>(
-        "route_stamp", "Stamp of the route next_edges comes from"),
+      BT::OutputPort<nav2_msgs::msg::Route>(
+        "followed_route", "Route next_edges comes from"),
     };
   }
 
@@ -100,7 +99,9 @@ protected:
   BT::NodeStatus tick() override;
 
   /**
-   * @brief If the route has a new stamp, stores it and restarts from its first edge
+   * @brief Stores a new route. If it is the stored route with only already output edges
+   * removed from its start, output continues from the same edge. Otherwise it restarts
+   * from the new route's first edge.
    */
   void updateRoute(const nav2_msgs::msg::Route & route);
 

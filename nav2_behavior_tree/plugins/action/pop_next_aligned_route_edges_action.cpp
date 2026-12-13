@@ -17,6 +17,7 @@
 
 #include "angles/angles.h"
 #include "nav2_util/geometry_utils.hpp"
+#include "nav2_behavior_tree/bt_utils.hpp"
 
 #include "nav2_behavior_tree/plugins/action/pop_next_aligned_route_edges_action.hpp"
 
@@ -48,9 +49,17 @@ void PopNextAlignedRouteEdges::halt()
 
 void PopNextAlignedRouteEdges::updateRoute(const nav2_msgs::msg::Route & route)
 {
-  // A new or rerouted route has a new stamp
-  if (has_route_ && route.header.stamp == route_.header.stamp) {
-    return;
+  // A route recomputed while driving, with the same edges ahead, is the stored route with
+  // some edges removed from its start. Restarting from its first edge would send the robot
+  // back to edges it already drove, so shift the index to keep the place in the route instead.
+  // If the new route also removed edges not output yet, shifting would skip them, so restart.
+  if (has_route_) {
+    const auto removed = BT::countEdgesRemovedFromRouteStart(route_, route);
+    if (removed && *removed <= next_edge_idx_) {
+      route_ = route;
+      next_edge_idx_ -= *removed;
+      return;
+    }
   }
 
   route_ = route;
@@ -170,7 +179,7 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   const auto & first_edge = next_edges.edges.front();
   setOutput("next_edges", next_edges);
   setOutput("heading", segmentHeading(first_edge.start, first_edge.end));
-  setOutput("route_stamp", route_.header.stamp);
+  setOutput("followed_route", route_);
   return BT::NodeStatus::SUCCESS;
 }
 

@@ -397,7 +397,7 @@
       <output_port name="next_edges" type="nav2_msgs::msg::Route">Route made of the next edge, or the next aligned edges.</output_port>
       <output_port name="heading" type="double">Heading of the first of next_edges (rad).</output_port>
       <output_port name="route_complete" type="bool">Whether all edges of the route have been output.</output_port>
-      <output_port name="route_stamp" type="builtin_interfaces::msg::Time">Stamp of the route next_edges comes from.</output_port>
+      <output_port name="followed_route" type="nav2_msgs::msg::Route">Route next_edges comes from.</output_port>
     </Action>
 
     <Action ID="RouteToPath">
@@ -469,9 +469,9 @@
       <input_port name="goals" type="nav_msgs::msg::Goals">Vector of goals to check. Takes in a blackboard variable, "{goals}" if not specified.</input_port>
     </Condition>
 
-    <Condition ID="RouteStampChanged">
+    <Condition ID="IsRouteChanged">
       <input_port name="route" type="nav2_msgs::msg::Route">Current route.</input_port>
-      <input_port name="route_stamp" type="builtin_interfaces::msg::Time">Stamp of the route the robot is following.</input_port>
+      <input_port name="followed_route" type="nav2_msgs::msg::Route">Route being followed.</input_port>
     </Condition>
 
     <Condition ID="IsBatteryLow">
