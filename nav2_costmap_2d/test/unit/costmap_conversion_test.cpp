@@ -113,6 +113,26 @@ TEST_F(TestNode, convertOccGridToCostmap)
   verifyCostmap();
 }
 
+TEST(CostmapConversion, worldToMapNoBoundsBelowOrigin)
+{
+  const nav2_costmap_2d::Costmap2D map(4, 4, 0.5, 1.0, -2.0);
+  int mx, my;
+
+  // A point just outside the lower edge belongs to cell -1, not cell 0.
+  map.worldToMapNoBounds(0.875, -1.875, mx, my);
+  EXPECT_EQ(mx, -1);
+  EXPECT_EQ(my, 0);
+
+  map.worldToMapNoBounds(1.0, -2.625, mx, my);
+  EXPECT_EQ(mx, 0);
+  EXPECT_EQ(my, -2);
+
+  // Exact cell boundaries and positive coordinates retain their indices.
+  map.worldToMapNoBounds(0.5, -1.25, mx, my);
+  EXPECT_EQ(mx, -1);
+  EXPECT_EQ(my, 1);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

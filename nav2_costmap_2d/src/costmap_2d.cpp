@@ -327,8 +327,8 @@ bool Costmap2D::worldToMapContinuous(double wx, double wy, float & mx, float & m
 
 void Costmap2D::worldToMapNoBounds(double wx, double wy, int & mx, int & my) const
 {
-  mx = static_cast<int>((wx - origin_x_) / resolution_);
-  my = static_cast<int>((wy - origin_y_) / resolution_);
+  mx = static_cast<int>(std::floor((wx - origin_x_) / resolution_));
+  my = static_cast<int>(std::floor((wy - origin_y_) / resolution_));
 }
 
 void Costmap2D::worldToMapEnforceBounds(double wx, double wy, int & mx, int & my) const
