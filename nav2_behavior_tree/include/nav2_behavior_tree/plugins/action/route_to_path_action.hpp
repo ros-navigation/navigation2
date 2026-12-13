@@ -20,6 +20,7 @@
 #include "behaviortree_cpp/action_node.h"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_msgs/msg/route.hpp"
+#include "nav2_ros_common/lifecycle_node.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -65,10 +66,18 @@ protected:
   void halt() override {}
 
   /**
+   * @brief Function to read parameters and initialize class variables
+   */
+  void initialize();
+
+  /**
    * @brief The main override required by a BT action
    * @return BT::NodeStatus Status of tick execution
    */
   BT::NodeStatus tick() override;
+
+  rclcpp::Logger logger_{rclcpp::get_logger("RouteToPath")};
+  rclcpp::Clock::SharedPtr clock_;
 };
 
 }  // namespace nav2_behavior_tree

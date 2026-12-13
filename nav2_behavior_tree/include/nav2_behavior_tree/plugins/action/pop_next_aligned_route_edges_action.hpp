@@ -21,6 +21,7 @@
 #include "builtin_interfaces/msg/time.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_msgs/msg/route.hpp"
+#include "nav2_ros_common/lifecycle_node.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -65,7 +66,7 @@ public:
       BT::InputPort<nav2_msgs::msg::Route>("route", "Route to split into edges"),
       BT::InputPort<geometry_msgs::msg::PoseStamped>("current_pose", "Current robot pose"),
       BT::InputPort<double>(
-        "node_tolerance", 0.1,
+        "node_tolerance", 0.25,
         "Distance from the route's first node within which the robot is considered on it (m)"),
       BT::InputPort<double>(
         "edge_alignment_threshold", 0.26,
@@ -87,6 +88,11 @@ public:
   void halt() override;
 
 protected:
+  /**
+   * @brief Function to read parameters and initialize class variables
+   */
+  void initialize();
+
   /**
    * @brief The main override required by a BT action
    * @return BT::NodeStatus Status of tick execution
@@ -117,6 +123,7 @@ protected:
   bool has_route_{false};
   bool approach_checked_{false};
   size_t next_edge_idx_{0};
+  rclcpp::Logger logger_{rclcpp::get_logger("PopNextAlignedRouteEdges")};
 };
 
 }  // namespace nav2_behavior_tree

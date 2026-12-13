@@ -17,7 +17,6 @@
 
 #include "angles/angles.h"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "nav2_behavior_tree/plugins/action/pop_next_aligned_route_edges_action.hpp"
 
@@ -91,11 +90,19 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
   }
 }
 
+void PopNextAlignedRouteEdges::initialize()
+{
+  auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
+  logger_ = node->get_logger();
+}
+
 BT::NodeStatus PopNextAlignedRouteEdges::tick()
 {
-  setOutput("route_complete", false);
+  if (!BT::isStatusActive(status())) {
+    initialize();
+  }
 
-  auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
+  setOutput("route_complete", false);
 
   // Keep the last route if the input is empty
   nav2_msgs::msg::Route route;
@@ -107,10 +114,10 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
     return BT::NodeStatus::RUNNING;
   }
 
-  double node_tolerance = 0.1;
+  double node_tolerance = 0.25;
   getInput("node_tolerance", node_tolerance);
 
-  double edge_alignment_threshold = 0.0;
+  double edge_alignment_threshold = 0.26;
   getInput("edge_alignment_threshold", edge_alignment_threshold);
 
   nav2_msgs::msg::Route next_edges;
@@ -121,12 +128,12 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   if (!approach_checked_) {
     geometry_msgs::msg::PoseStamped current_pose;
     if (!getInput("current_pose", current_pose)) {
-      RCLCPP_ERROR(node->get_logger(), "PopNextAlignedRouteEdges: current_pose is not set.");
+      RCLCPP_ERROR(logger_, "PopNextAlignedRouteEdges: current_pose is not set.");
       return BT::NodeStatus::FAILURE;
     }
     if (current_pose.header.frame_id != route_.header.frame_id) {
       RCLCPP_ERROR(
-        node->get_logger(),
+        logger_,
         "PopNextAlignedRouteEdges: current_pose frame '%s' does not match route frame '%s'.",
         current_pose.header.frame_id.c_str(), route_.header.frame_id.c_str());
       return BT::NodeStatus::FAILURE;

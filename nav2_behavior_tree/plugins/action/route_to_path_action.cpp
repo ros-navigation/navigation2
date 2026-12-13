@@ -17,7 +17,6 @@
 #include <string>
 
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "nav2_behavior_tree/plugins/action/route_to_path_action.hpp"
 
@@ -31,13 +30,22 @@ RouteToPath::RouteToPath(
 {
 }
 
-BT::NodeStatus RouteToPath::tick()
+void RouteToPath::initialize()
 {
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
+  logger_ = node->get_logger();
+  clock_ = node->get_clock();
+}
+
+BT::NodeStatus RouteToPath::tick()
+{
+  if (!BT::isStatusActive(status())) {
+    initialize();
+  }
 
   nav2_msgs::msg::Route route;
   if (!getInput("route", route) || route.nodes.empty()) {
-    RCLCPP_ERROR(node->get_logger(), "RouteToPath: route is not set or has no nodes.");
+    RCLCPP_ERROR(logger_, "RouteToPath: route is not set or has no nodes.");
     return BT::NodeStatus::FAILURE;
   }
 
@@ -45,13 +53,13 @@ BT::NodeStatus RouteToPath::tick()
   getInput("path_density", density);
   if (density <= 0.0) {
     RCLCPP_ERROR(
-      node->get_logger(), "RouteToPath: path_density must be positive, got %f.", density);
+      logger_, "RouteToPath: path_density must be positive, got %f.", density);
     return BT::NodeStatus::FAILURE;
   }
 
   nav_msgs::msg::Path path;
   path.header.frame_id = route.header.frame_id;
-  path.header.stamp = node->now();
+  path.header.stamp = clock_->now();
 
   auto addPose = [&](double x, double y, const geometry_msgs::msg::Quaternion & orientation) {
       geometry_msgs::msg::PoseStamped pose;
