@@ -80,6 +80,7 @@ class BasicNavigator(Node):
         self.result_future = None
         self.feedback = None
         self.status = None
+        self._status_is_route = False
 
         # Since the route server's compute and track action server is likely
         # to be running simultaneously with another (e.g. controller, WPF) server,
@@ -221,7 +222,6 @@ class BasicNavigator(Node):
 
         `poses` may be a list of `PoseStamped` or a `nav_msgs/Goals` message.
         """
-        self.clearPreviousState()
         self.debug("Waiting for 'NavigateThroughPoses' action server")
         while not self.nav_through_poses_client.wait_for_server(timeout_sec=1.0):
             self.info("'NavigateThroughPoses' action server not available, waiting...")
@@ -238,24 +238,16 @@ class BasicNavigator(Node):
         goal_msg.behavior_tree = behavior_tree
 
         self.info(f'Navigating with {len(poses.goals)} goals....')
-        send_goal_future = self.nav_through_poses_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.nav_through_poses_client, goal_msg):
             msg = f'NavigateThroughPoses request with {len(poses.goals)} was rejected!'
-            self.setTaskRejected(NavigateThroughPoses.Result.UNKNOWN, msg)
+            self.setTaskError(NavigateThroughPoses.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.NAVIGATE_THROUGH_POSES
 
     def goToPose(self, pose: PoseStamped, behavior_tree: str = ''):
         """Send a `NavToPose` action request."""
-        self.clearPreviousState()
         self.debug("Waiting for 'NavigateToPose' action server")
         while not self.nav_to_pose_client.wait_for_server(timeout_sec=1.0):
             self.info("'NavigateToPose' action server not available, waiting...")
@@ -271,13 +263,7 @@ class BasicNavigator(Node):
             + str(pose.pose.position.y)
             + '...'
         )
-        send_goal_future = self.nav_to_pose_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.nav_to_pose_client, goal_msg):
             msg = (
                 'NavigateToPose goal to '
                 + str(pose.pose.position.x)
@@ -285,18 +271,16 @@ class BasicNavigator(Node):
                 + str(pose.pose.position.y)
                 + ' was rejected!'
             )
-            self.setTaskRejected(NavigateToPose.Result.UNKNOWN, msg)
+            self.setTaskError(NavigateToPose.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.NAVIGATE_TO_POSE
 
     def followWaypoints(
         self, poses: list[PoseStamped], number_of_loops: int = 0, goal_index: int = 0
     ):
         """Send a `FollowWaypoints` action request."""
-        self.clearPreviousState()
         self.debug("Waiting for 'FollowWaypoints' action server")
         while not self.follow_waypoints_client.wait_for_server(timeout_sec=1.0):
             self.info("'FollowWaypoints' action server not available, waiting...")
@@ -307,24 +291,16 @@ class BasicNavigator(Node):
         goal_msg.goal_index = goal_index
 
         self.info(f'Following {len(goal_msg.poses)} goals....')
-        send_goal_future = self.follow_waypoints_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.follow_waypoints_client, goal_msg):
             msg = f'Following {len(poses)} waypoints request was rejected!'
-            self.setTaskRejected(FollowWaypoints.Result.UNKNOWN, msg)
+            self.setTaskError(FollowWaypoints.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.FOLLOW_WAYPOINTS
 
     def followGpsWaypoints(self, gps_poses: list[GeoPose]):
         """Send a `FollowGPSWaypoints` action request."""
-        self.clearPreviousState()
         self.debug("Waiting for 'FollowWaypoints' action server")
         while not self.follow_gps_waypoints_client.wait_for_server(timeout_sec=1.0):
             self.info("'FollowWaypoints' action server not available, waiting...")
@@ -333,25 +309,17 @@ class BasicNavigator(Node):
         goal_msg.gps_poses = gps_poses
 
         self.info(f'Following {len(goal_msg.gps_poses)} gps goals....')
-        send_goal_future = self.follow_gps_waypoints_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.follow_gps_waypoints_client, goal_msg):
             msg = f'Following {len(gps_poses)} gps waypoints request was rejected!'
-            self.setTaskRejected(FollowGPSWaypoints.Result.UNKNOWN, msg)
+            self.setTaskError(FollowGPSWaypoints.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.FOLLOW_GPS_WAYPOINTS
 
     def spin(
             self, spin_dist: float = 1.57, time_allowance: int = 10,
             disable_collision_checks: bool = False):
-        self.clearPreviousState()
         self.debug("Waiting for 'Spin' action server")
         while not self.spin_client.wait_for_server(timeout_sec=1.0):
             self.info("'Spin' action server not available, waiting...")
@@ -361,26 +329,18 @@ class BasicNavigator(Node):
         goal_msg.disable_collision_checks = disable_collision_checks
 
         self.info(f'Spinning to angle {goal_msg.target_yaw}....')
-        send_goal_future = self.spin_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.spin_client, goal_msg):
             msg = 'Spin request was rejected!'
-            self.setTaskRejected(Spin.Result.UNKNOWN, msg)
+            self.setTaskError(Spin.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.SPIN
 
     def backup(
             self, backup_dist: float = 0.15, backup_speed: float = 0.025,
             time_allowance: int = 10,
             disable_collision_checks: bool = False):
-        self.clearPreviousState()
         self.debug("Waiting for 'Backup' action server")
         while not self.backup_client.wait_for_server(timeout_sec=1.0):
             self.info("'Backup' action server not available, waiting...")
@@ -391,26 +351,18 @@ class BasicNavigator(Node):
         goal_msg.disable_collision_checks = disable_collision_checks
 
         self.info(f'Backing up {goal_msg.target.x} m at {goal_msg.speed} m/s....')
-        send_goal_future = self.backup_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.backup_client, goal_msg):
             msg = 'Backup request was rejected!'
-            self.setTaskRejected(BackUp.Result.UNKNOWN, msg)
+            self.setTaskError(BackUp.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.BACKUP
 
     def driveOnHeading(
             self, dist: float = 0.15, speed: float = 0.025,
             time_allowance: int = 10,
             disable_collision_checks: bool = False):
-        self.clearPreviousState()
         self.debug("Waiting for 'DriveOnHeading' action server")
         while not self.drive_on_heading_client.wait_for_server(timeout_sec=1.0):
             self.info("'DriveOnHeading' action server not available, waiting...")
@@ -421,24 +373,16 @@ class BasicNavigator(Node):
         goal_msg.disable_collision_checks = disable_collision_checks
 
         self.info(f'Drive {goal_msg.target.x} m on heading at {goal_msg.speed} m/s....')
-        send_goal_future = self.drive_on_heading_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.drive_on_heading_client, goal_msg):
             msg = 'Drive On Heading request was rejected!'
-            self.setTaskRejected(DriveOnHeading.Result.UNKNOWN, msg)
+            self.setTaskError(DriveOnHeading.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.DRIVE_ON_HEADING
 
     def assistedTeleop(self, time_allowance: int = 30):
 
-        self.clearPreviousState()
         self.debug("Wanting for 'assisted_teleop' action server")
 
         while not self.assisted_teleop_client.wait_for_server(timeout_sec=1.0):
@@ -447,25 +391,17 @@ class BasicNavigator(Node):
         goal_msg.time_allowance = Duration(sec=time_allowance)
 
         self.info("Running 'assisted_teleop'....")
-        send_goal_future = self.assisted_teleop_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.assisted_teleop_client, goal_msg):
             msg = 'Assisted Teleop request was rejected!'
-            self.setTaskRejected(AssistedTeleop.Result.UNKNOWN, msg)
+            self.setTaskError(AssistedTeleop.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.ASSISTED_TELEOP
 
     def followPath(self, path: Path, controller_id: str = '',
                    goal_checker_id: str = '', progress_checker_id: str = '',
                    path_handler_id: str = ''):
-        self.clearPreviousState()
         """Send a `FollowPath` action request."""
         self.debug("Waiting for 'FollowPath' action server")
         while not self.follow_path_client.wait_for_server(timeout_sec=1.0):
@@ -479,24 +415,16 @@ class BasicNavigator(Node):
         goal_msg.path_handler_id = path_handler_id
 
         self.info('Executing path...')
-        send_goal_future = self.follow_path_client.send_goal_async(
-            goal_msg, self._feedbackCallback
-        )
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.follow_path_client, goal_msg):
             msg = 'FollowPath goal was rejected!'
-            self.setTaskRejected(FollowPath.Result.UNKNOWN, msg)
+            self.setTaskError(FollowPath.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.FOLLOW_PATH
 
     def dockRobotByPose(self, dock_pose: PoseStamped,
                         dock_type: str = '', nav_to_dock: bool = True):
-        self.clearPreviousState()
         """Send a `DockRobot` action request."""
         self.info("Waiting for 'DockRobot' action server")
         while not self.docking_client.wait_for_server(timeout_sec=1.0):
@@ -509,23 +437,16 @@ class BasicNavigator(Node):
         goal_msg.navigate_to_staging_pose = nav_to_dock  # if want to navigate before staging
 
         self.info('Docking at pose: ' + str(dock_pose) + '...')
-        send_goal_future = self.docking_client.send_goal_async(
-            goal_msg, self._feedbackCallback)
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.docking_client, goal_msg):
             msg = 'DockRobot request was rejected!'
-            self.setTaskRejected(DockRobot.Result.UNKNOWN, msg)
+            self.setTaskError(DockRobot.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.DOCK_ROBOT
 
     def dockRobotByID(self, dock_id: str, nav_to_dock: bool = True):
         """Send a `DockRobot` action request."""
-        self.clearPreviousState()
         self.info("Waiting for 'DockRobot' action server")
         while not self.docking_client.wait_for_server(timeout_sec=1.0):
             self.info('"DockRobot" action server not available, waiting...')
@@ -536,23 +457,16 @@ class BasicNavigator(Node):
         goal_msg.navigate_to_staging_pose = nav_to_dock  # if want to navigate before staging
 
         self.info('Docking at dock ID: ' + str(dock_id) + '...')
-        send_goal_future = self.docking_client.send_goal_async(
-            goal_msg, self._feedbackCallback)
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.docking_client, goal_msg):
             msg = 'DockRobot request was rejected!'
-            self.setTaskRejected(DockRobot.Result.UNKNOWN, msg)
+            self.setTaskError(DockRobot.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.DOCK_ROBOT
 
     def undockRobot(self, dock_type: str = ''):
         """Send a `UndockRobot` action request."""
-        self.clearPreviousState()
         self.info("Waiting for 'UndockRobot' action server")
         while not self.undocking_client.wait_for_server(timeout_sec=1.0):
             self.info('"UndockRobot" action server not available, waiting...')
@@ -561,23 +475,16 @@ class BasicNavigator(Node):
         goal_msg.dock_type = dock_type
 
         self.info('Undocking from dock of type: ' + str(dock_type) + '...')
-        send_goal_future = self.undocking_client.send_goal_async(
-            goal_msg, self._feedbackCallback)
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.undocking_client, goal_msg):
             msg = 'UndockRobot request was rejected!'
-            self.setTaskRejected(UndockRobot.Result.UNKNOWN, msg)
+            self.setTaskError(UndockRobot.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.UNDOCK_ROBOT
 
     def followObjectByTopic(self, topic: str, max_duration: int = 0):
         """Send a `FollowObject` action request."""
-        self.clearPreviousState()
         self.info("Waiting for 'FollowObject' action server")
         while not self.following_client.wait_for_server(timeout_sec=1.0):
             self.info('"FollowObject" action server not available, waiting...')
@@ -587,23 +494,16 @@ class BasicNavigator(Node):
         goal_msg.max_duration = Duration(sec=max_duration)
 
         self.info('Following object on topic: ' + str(topic) + '...')
-        send_goal_future = self.following_client.send_goal_async(
-            goal_msg, self._feedbackCallback)
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.following_client, goal_msg):
             msg = 'FollowObject request was rejected!'
-            self.setTaskRejected(FollowObject.Result.UNKNOWN, msg)
+            self.setTaskError(FollowObject.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.FOLLOW_OBJECT
 
     def followObjectByFrame(self, frame: str, max_duration: int = 0):
         """Send a `FollowObject` action request."""
-        self.clearPreviousState()
         self.info("Waiting for 'FollowObject' action server")
         while not self.following_client.wait_for_server(timeout_sec=1.0):
             self.info('"FollowObject" action server not available, waiting...')
@@ -613,19 +513,50 @@ class BasicNavigator(Node):
         goal_msg.max_duration = Duration(sec=max_duration)
 
         self.info('Following object in frame: ' + str(frame) + '...')
-        send_goal_future = self.following_client.send_goal_async(
-            goal_msg, self._feedbackCallback)
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.goal_handle = send_goal_future.result()
-
-        if not self.goal_handle or not self.goal_handle.accepted:
+        if not self._sendTaskGoal(self.following_client, goal_msg):
             msg = 'FollowObject request was rejected!'
-            self.setTaskRejected(FollowObject.Result.UNKNOWN, msg)
+            self.setTaskError(FollowObject.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.result_future = self.goal_handle.get_result_async()
         return RunningTask.FOLLOW_OBJECT
+
+    def _sendTaskGoal(self, client: ActionClient, goal: Any, *, route: bool = False) -> bool:
+        previous = self.route_result_future if route else self.result_future
+        # The previous task can finish while we wait for the goal response.
+        finished = previous is not None and previous.done()
+        previous_feedback = self.feedback
+        callback = self._routeFeedbackCallback if route else self._feedbackCallback
+        response = client.send_goal_async(goal, callback)
+        rclpy.spin_until_future_complete(self, response)
+        handle = response.result()
+
+        if not handle or not handle.accepted:
+            if not finished:
+                return False
+            if route:
+                self.route_goal_handle = None
+                self.route_result_future = None
+                self.route_feedback.clear()
+            else:
+                self.goal_handle = None
+                self.result_future = None
+                self.feedback = None
+            if self._status_is_route == route:
+                self.status = GoalStatus.STATUS_UNKNOWN
+            return False
+
+        result = handle.get_result_async()
+        if route:
+            self.route_goal_handle = handle
+            self.route_result_future = result
+        else:
+            self.goal_handle = handle
+            self.result_future = result
+            if self.feedback is previous_feedback:
+                self.feedback = None
+        self.setTaskError(0, '')
+        return True
 
     def cancelTask(self):
         """Cancel pending task request of any type."""
@@ -670,6 +601,7 @@ class BasicNavigator(Node):
         result_response = result_future.result()
 
         if result_response:
+            self._status_is_route = task == RunningTask.COMPUTE_AND_TRACK_ROUTE
             self.status = result_response.status
             if self.status != GoalStatus.STATUS_SUCCEEDED:
                 result = result_response.result
@@ -720,14 +652,6 @@ class BasicNavigator(Node):
         self.last_action_error_code = error_code
         self.last_action_error_msg = error_msg
 
-    def setTaskRejected(self, error_code: int, error_msg: str):
-        self.goal_handle = None
-        self.result_future = None
-        self.route_goal_handle = None
-        self.route_result_future = None
-        self.status = GoalStatus.STATUS_ABORTED
-        self.setTaskError(error_code, error_msg)
-
     def getTaskError(self):
         return (self.last_action_error_code, self.last_action_error_msg)
 
@@ -777,6 +701,7 @@ class BasicNavigator(Node):
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
         self.status = self.result_future.result().status  # type: ignore[union-attr]
+        self._status_is_route = False
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -839,6 +764,7 @@ class BasicNavigator(Node):
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
         self.status = self.result_future.result().status  # type: ignore[union-attr]
+        self._status_is_route = False
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -906,6 +832,7 @@ class BasicNavigator(Node):
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
         self.status = self.result_future.result().status  # type: ignore[union-attr]
+        self._status_is_route = False
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -933,7 +860,6 @@ class BasicNavigator(Node):
         goal: Union[int, PoseStamped], use_start: bool = False
     ):
         """Send a `ComputeAndTrackRoute` action request."""
-        self.clearPreviousState()
         self.debug("Waiting for 'ComputeAndTrackRoute' action server")
         while not self.compute_and_track_route_client.wait_for_server(timeout_sec=1.0):
             self.info("'ComputeAndTrackRoute' action server not available, waiting...")
@@ -951,24 +877,18 @@ class BasicNavigator(Node):
             goal_msg.goal = goal
             goal_msg.use_poses = True
         else:
-            self.setTaskRejected(
-                ComputeAndTrackRoute.Result.UNKNOWN, 'Request type fields were invalid!')
+            self.setTaskError(ComputeAndTrackRoute.Result.UNKNOWN,
+                              'Request type fields were invalid!')
             self.error('Invalid start and goal types. Must be PoseStamped for pose or int for ID')
             return None
 
         self.info('Computing and tracking route...')
-        send_goal_future = self.compute_and_track_route_client.send_goal_async(goal_msg,
-            self._routeFeedbackCallback)  # noqa: E128
-        rclpy.spin_until_future_complete(self, send_goal_future)
-        self.route_goal_handle = send_goal_future.result()
-
-        if not self.route_goal_handle or not self.route_goal_handle.accepted:
+        if not self._sendTaskGoal(self.compute_and_track_route_client, goal_msg, route=True):
             msg = 'Compute and track route was rejected!'
-            self.setTaskRejected(ComputeAndTrackRoute.Result.UNKNOWN, msg)
+            self.setTaskError(ComputeAndTrackRoute.Result.UNKNOWN, msg)
             self.error(msg)
             return None
 
-        self.route_result_future = self.route_goal_handle.get_result_async()
         return RunningTask.COMPUTE_AND_TRACK_ROUTE
 
     def _smoothPathImpl(
@@ -1005,6 +925,7 @@ class BasicNavigator(Node):
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
         self.status = self.result_future.result().status  # type: ignore[union-attr]
+        self._status_is_route = False
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
