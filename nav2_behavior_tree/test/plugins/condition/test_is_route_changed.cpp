@@ -95,9 +95,9 @@ TEST_F(IsRouteChangedConditionTestFixture, test_rerouted)
   EXPECT_EQ(check(makeRoute({0, 1, 2, 3, 4}), makeRoute({1, 2, 3, 4})), BT::NodeStatus::SUCCESS);
 }
 
-TEST_F(IsRouteChangedConditionTestFixture, test_empty_route_is_changed)
+TEST_F(IsRouteChangedConditionTestFixture, test_empty_route_is_not_changed)
 {
-  EXPECT_EQ(check(nav2_msgs::msg::Route(), makeRoute({1, 2})), BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(check(nav2_msgs::msg::Route(), makeRoute({1, 2})), BT::NodeStatus::FAILURE);
 }
 
 TEST_F(IsRouteChangedConditionTestFixture, test_missing_input_fails)

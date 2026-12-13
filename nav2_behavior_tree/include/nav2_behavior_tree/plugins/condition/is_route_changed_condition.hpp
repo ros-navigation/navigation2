@@ -25,7 +25,8 @@ namespace nav2_behavior_tree
 
 /**
  * @brief A BT::ConditionNode that returns SUCCESS when the route is not the same as the end of
- * the route being followed, and FAILURE otherwise
+ * the route being followed, and FAILURE otherwise. An empty route, output when route tracking
+ * has ended, returns FAILURE
  *
  * Usage in XML:
  * @code
@@ -51,7 +52,8 @@ public:
   static BT::PortsList providedPorts()
   {
     return {
-      BT::InputPort<nav2_msgs::msg::Route>("route", "Current route"),
+      BT::InputPort<nav2_msgs::msg::Route>(
+        "route", "Current route, empty when route tracking has ended"),
       BT::InputPort<nav2_msgs::msg::Route>("followed_route", "Route being followed"),
     };
   }

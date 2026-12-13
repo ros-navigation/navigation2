@@ -35,6 +35,12 @@ BT::NodeStatus IsRouteChangedCondition::tick()
     return BT::NodeStatus::FAILURE;
   }
 
+  // ComputeAndTrackRoute outputs an empty route when it finishes, so an empty route means
+  // route tracking has ended, not that the route changed
+  if (route.nodes.empty()) {
+    return BT::NodeStatus::FAILURE;
+  }
+
   if (!BT::countEdgesRemovedFromRouteStart(followed_route, route)) {
     return BT::NodeStatus::SUCCESS;
   }

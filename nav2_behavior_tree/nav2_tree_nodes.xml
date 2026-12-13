@@ -470,7 +470,7 @@
     </Condition>
 
     <Condition ID="IsRouteChanged">
-      <input_port name="route" type="nav2_msgs::msg::Route">Current route.</input_port>
+      <input_port name="route" type="nav2_msgs::msg::Route">Current route, empty when route tracking has ended.</input_port>
       <input_port name="followed_route" type="nav2_msgs::msg::Route">Route being followed.</input_port>
     </Condition>
 

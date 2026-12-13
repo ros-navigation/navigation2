@@ -12,111 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import copy
 import os
-from pathlib import Path
-import tempfile
-from typing import Any
 
 from ament_index_python.packages import get_package_share_directory
-from launch import LaunchContext, LaunchDescription
-from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, ExecuteProcess,
-                            IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler)
-from launch.conditions import IfCondition
-from launch.event_handlers import OnShutdown
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-import yaml
-
-# Robot spawn pose in the warehouse world
-SPAWN_POSE = {'x': 2.00, 'y': -19.65, 'z': 0.01, 'R': 0.00, 'P': 0.00, 'Y': 0.00}
-
-ROUTE_START = {'x': 2.00, 'y': -19.65, 'yaw': 0.00}
-ROUTE_GOAL = {'x': 12.4, 'y': 24.0, 'yaw': 0.00}
-
-# Plugins added to the controller server
-RIGID_ROUTE_PLUGINS = {
-    'controller_plugins': ['RigidRPP'],
-    'goal_checker_plugins': ['rigid_goal_checker'],
-    'progress_checker_plugins': ['rigid_progress_checker'],
-}
-
-# Parameters added to nav2_params.yaml for the rigid route behavior tree
-RIGID_ROUTE_OVERRIDES: dict[str, dict[str, Any]] = {
-    'controller_server': {
-        # Allow waiting for a blocked edge to clear
-        'rigid_progress_checker': {
-            'plugin': 'nav2_controller::SimpleProgressChecker',
-            'required_movement_radius': 0.25,
-            'movement_time_allowance': 30.0,
-        },
-        # Stop precisely on each node
-        'rigid_goal_checker': {
-            'plugin': 'nav2_controller::SimpleGoalChecker',
-            'stateful': True,
-            'xy_goal_tolerance': 0.08,
-            'yaw_goal_tolerance': 0.15,
-        },
-        # Straight-line edge tracking
-        'RigidRPP': {
-            'plugin': 'nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController',
-            'max_linear_vel': 0.4,
-            'lookahead_dist': 0.4,
-            'min_lookahead_dist': 0.3,
-            'max_lookahead_dist': 0.6,
-            'use_velocity_scaled_lookahead_dist': False,
-            'min_approach_linear_velocity': 0.05,
-            'approach_velocity_scaling_dist': 0.6,
-            'use_regulated_linear_velocity_scaling': False,
-            'use_cost_regulated_linear_velocity_scaling': False,
-            'use_collision_detection': True,
-            'max_allowed_time_to_collision_up_to_carrot': 1.0,
-            'use_rotate_to_heading': True,
-            'rotate_to_heading_min_angle': 0.785,
-            'rotate_to_heading_angular_vel': 1.0,
-            'allow_reversing': False,
-        },
-    },
-    'route_server': {
-        'smooth_corners': False,
-        'radius_to_achieve_node': 1.0,
-        'boundary_radius_to_achieve_node': 0.5,
-        # No CollisionMonitor: the behavior tree waits for blocked edges to clear
-        'operations': ['AdjustSpeedLimit', 'ReroutingService'],
-        # Allows the demo to close an edge mid-drive
-        'edge_cost_functions': ['DistanceScorer', 'CostmapScorer', 'DynamicEdgesScorer'],
-        'DynamicEdgesScorer': {
-            'plugin': 'nav2_route::DynamicEdgesScorer',
-        },
-    },
-}
-
-
-def write_rigid_route_params(base_params_file: str, out_file: str) -> None:
-    """Write a copy of the params file with the rigid route parameters added."""
-    with open(base_params_file) as f:
-        params = yaml.safe_load(f)
-
-    controller = params['controller_server']['ros__parameters']
-    for list_name, plugins in RIGID_ROUTE_PLUGINS.items():
-        for plugin in plugins:
-            if plugin not in controller[list_name]:
-                controller[list_name].append(plugin)
-
-    for node_name, overrides in RIGID_ROUTE_OVERRIDES.items():
-        params[node_name]['ros__parameters'].update(copy.deepcopy(overrides))
-
-    with open(out_file, 'w') as f:
-        yaml.safe_dump(params, f, sort_keys=False)
 
 
 def generate_launch_description() -> LaunchDescription:
     nav2_bringup_dir = get_package_share_directory('nav2_bringup')
     sim_dir = get_package_share_directory('nav2_minimal_tb4_sim')
-    desc_dir = get_package_share_directory('nav2_minimal_tb4_description')
 
-    robot_sdf = os.path.join(desc_dir, 'urdf', 'standard', 'turtlebot4.urdf.xacro')
     world = os.path.join(sim_dir, 'worlds', 'warehouse.sdf')
     map_yaml_file = os.path.join(nav2_bringup_dir, 'maps', 'warehouse.yaml')
     graph_filepath = os.path.join(nav2_bringup_dir, 'graphs', 'warehouse_grid_graph.geojson')
@@ -134,123 +43,43 @@ def generate_launch_description() -> LaunchDescription:
     )
     declare_params_file_cmd = DeclareLaunchArgument(
         'params_file',
-        default_value=os.path.join(nav2_bringup_dir, 'params', 'nav2_params.yaml'),
-        description='Nav2 params file to apply the rigid route additions to',
+        default_value=os.path.join(
+            get_package_share_directory('nav2_simple_commander'), 'rigid_route_params.yaml'),
+        description='Full path to the ROS2 parameters file to use for all launched nodes',
     )
 
-    # start the simulation
-    world_sdf = tempfile.mktemp(prefix='nav2_', suffix='.sdf')
-    world_sdf_xacro = ExecuteProcess(
-        cmd=['xacro', '-o', world_sdf, ['headless:=', headless], world])
-    start_gazebo_server_cmd = IncludeLaunchDescription(
+    # start the simulation, the visualization and navigation
+    simulation_cmd = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(get_package_share_directory('ros_gz_sim'), 'launch',
-                         'gz_sim.launch.py')),
-        launch_arguments={'gz_args': ['-r -s ', world_sdf]}.items())
-
-    remove_temp_sdf_file = RegisterEventHandler(event_handler=OnShutdown(
-        on_shutdown=[
-            OpaqueFunction(function=lambda _: os.remove(world_sdf))
-        ]))
-
-    set_env_vars_resources = AppendEnvironmentVariable(
-            'GZ_SIM_RESOURCE_PATH',
-            os.path.join(sim_dir, 'worlds'))
-    start_gazebo_client_cmd = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(get_package_share_directory('ros_gz_sim'),
-                         'launch',
-                         'gz_sim.launch.py')
-        ),
-        condition=IfCondition(PythonExpression(
-            ['not ', headless])),
-        launch_arguments={'gz_args': ['-v4 -g ']}.items(),
-    )
-
-    spawn_robot_cmd = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(sim_dir, 'launch', 'spawn_tb4.launch.py')),
-        launch_arguments={'use_sim_time': 'True',
-                          'robot_sdf': robot_sdf,
-                          'x_pose': str(SPAWN_POSE['x']),
-                          'y_pose': str(SPAWN_POSE['y']),
-                          'z_pose': str(SPAWN_POSE['z']),
-                          'roll': str(SPAWN_POSE['R']),
-                          'pitch': str(SPAWN_POSE['P']),
-                          'yaw': str(SPAWN_POSE['Y']),
-                          }.items())
-
-    start_robot_state_publisher_cmd = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        name='robot_state_publisher',
-        output='screen',
-        parameters=[
-            {'use_sim_time': True, 'robot_description': Command(['xacro', ' ', robot_sdf])}
-        ]
-    )
-
-    # start the visualization
-    rviz_cmd = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(nav2_bringup_dir, 'launch', 'rviz_launch.py')),
-        launch_arguments={'namespace': '',
-                          'use_namespace': 'False'}.items())
-
-    # start navigation
-    rigid_params_file = tempfile.mktemp(prefix='nav2_rigid_route_', suffix='.yaml')
-
-    def launch_bringup(context: LaunchContext) -> list[IncludeLaunchDescription]:
-        write_rigid_route_params(params_file.perform(context), rigid_params_file)
-        return [IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                os.path.join(nav2_bringup_dir, 'launch', 'bringup_launch.py')),
-            launch_arguments=[
-                ('map', map_yaml_file),
-                ('graph', graph_filepath),
-                ('params_file', rigid_params_file),
-                ('use_keepout_zones', 'False'),
-                ('use_speed_zones', 'False'),
-            ])]
-
-    bringup_cmd = OpaqueFunction(function=launch_bringup)
-
-    remove_temp_params_file = RegisterEventHandler(event_handler=OnShutdown(
-        on_shutdown=[
-            OpaqueFunction(function=lambda _: os.path.exists(rigid_params_file) and
-                           os.remove(rigid_params_file))
-        ]))
+            os.path.join(nav2_bringup_dir, 'launch', 'tb4_simulation_launch.py')),
+        launch_arguments={'world': world,
+                          'map': map_yaml_file,
+                          'graph': graph_filepath,
+                          'params_file': params_file,
+                          'use_keepout_zones': 'False',
+                          'use_speed_zones': 'False',
+                          'headless': headless,
+                          'x_pose': '2.0',
+                          'y_pose': '-19.65',
+                          'z_pose': '0.01',
+                          'roll': '0.0',
+                          'pitch': '0.0',
+                          'yaw': '0.0'}.items())
 
     # start the demo autonomy task
     demo_cmd = Node(
         package='nav2_simple_commander',
         executable='example_rigid_route',
         parameters=[{
-            'start_pose': ROUTE_START,
-            'goal_pose': ROUTE_GOAL,
             'behavior_tree': bt_xml_file,
             'reroute': True,
         }],
         emulate_tty=True,
         output='screen')
 
-    set_env_vars_resources2 = AppendEnvironmentVariable(
-            'GZ_SIM_RESOURCE_PATH',
-            str(Path(os.path.join(desc_dir)).parent.resolve()))
-
     ld = LaunchDescription()
     ld.add_action(declare_headless_cmd)
     ld.add_action(declare_params_file_cmd)
-    ld.add_action(set_env_vars_resources)
-    ld.add_action(world_sdf_xacro)
-    ld.add_action(remove_temp_sdf_file)
-    ld.add_action(start_gazebo_server_cmd)
-    ld.add_action(start_gazebo_client_cmd)
-    ld.add_action(spawn_robot_cmd)
-    ld.add_action(start_robot_state_publisher_cmd)
-    ld.add_action(rviz_cmd)
-    ld.add_action(bringup_cmd)
-    ld.add_action(remove_temp_params_file)
+    ld.add_action(simulation_cmd)
     ld.add_action(demo_cmd)
-    ld.add_action(set_env_vars_resources2)
     return ld

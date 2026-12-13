@@ -44,9 +44,9 @@
                     <TruncatePathLocal input_path="{edge_path}"
                                        output_path="{edge_path_remaining}"
                                        distance_forward="-1.0" distance_backward="0.0"/>
-                    <FollowPath path="{edge_path_remaining}" controller_id="RigidRPP"
-                                goal_checker_id="rigid_goal_checker"
-                                progress_checker_id="rigid_progress_checker"
+                    <FollowPath path="{edge_path_remaining}" controller_id="FollowPath"
+                                goal_checker_id="general_goal_checker"
+                                progress_checker_id="progress_checker"
                                 error_code_id="{follow_path_error_code}"
                                 error_msg="{follow_path_error_msg}"/>
                   </Sequence>

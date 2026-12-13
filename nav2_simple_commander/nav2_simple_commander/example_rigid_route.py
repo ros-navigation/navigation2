@@ -111,13 +111,8 @@ def main() -> None:
     rclpy.init()
 
     node = rclpy.create_node('rigid_route_example')
-    for name in ('start_pose', 'goal_pose'):
-        for field in ('x', 'y', 'yaw'):
-            node.declare_parameter(f'{name}.{field}', 0.0)
     node.declare_parameter('behavior_tree', '')
     node.declare_parameter('reroute', False)
-    start = [node.get_parameter(f'start_pose.{f}').value for f in ('x', 'y', 'yaw')]
-    goal = [node.get_parameter(f'goal_pose.{f}').value for f in ('x', 'y', 'yaw')]
     behavior_tree = node.get_parameter('behavior_tree').value
     reroute = node.get_parameter('reroute').value
     node.destroy_node()
@@ -125,15 +120,17 @@ def main() -> None:
     navigator = BasicNavigator()
 
     # Set our demo's initial pose
-    navigator.setInitialPose(makePose(navigator, *start))
+    navigator.setInitialPose(makePose(navigator, 2.0, -19.65, 0.0))
     navigator.waitUntilNav2Active()
 
     if reroute:
         reroute_demo = RerouteDemo(navigator)  # noqa: F841
 
-    # Go to the goal with the rigid route behavior tree
-    navigator.info(f'Driving the route rigidly to ({goal[0]:.2f}, {goal[1]:.2f})')
-    task = navigator.goToPose(makePose(navigator, *goal), behavior_tree=behavior_tree)
+    # Go to node 9, the far corner of the warehouse grid, with the rigid route behavior tree
+    goal = makePose(navigator, 12.4, 24.0, 0.0)
+    navigator.info(f'Driving the route rigidly to ({goal.pose.position.x:.2f}, '
+                   f'{goal.pose.position.y:.2f})')
+    task = navigator.goToPose(goal, behavior_tree=behavior_tree)
     if task is None:
         navigator.error('NavigateToPose goal was rejected!')
         navigator.destroy_node()
