@@ -407,8 +407,8 @@
     </Action>
 
     <Action ID="ComputeRelativeHeading">
-      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
-      <input_port name="target_heading" type="double">Heading to turn to (rad).</input_port>
+      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose, in the same frame as target_heading.</input_port>
+      <input_port name="target_heading" type="double">Heading to turn to, in the frame of current_pose (rad).</input_port>
       <output_port name="spin_dist" type="double">Shortest signed angle from the robot's heading to the target heading (rad).</output_port>
     </Action>
 

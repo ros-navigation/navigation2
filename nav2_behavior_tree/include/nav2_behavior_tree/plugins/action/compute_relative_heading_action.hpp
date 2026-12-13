@@ -51,8 +51,10 @@ public:
   static BT::PortsList providedPorts()
   {
     return {
-      BT::InputPort<geometry_msgs::msg::PoseStamped>("current_pose", "Current robot pose"),
-      BT::InputPort<double>("target_heading", "Heading to turn to (rad)"),
+      BT::InputPort<geometry_msgs::msg::PoseStamped>(
+        "current_pose", "Current robot pose, in the same frame as target_heading"),
+      BT::InputPort<double>(
+        "target_heading", "Heading to turn to, in the frame of current_pose (rad)"),
       BT::OutputPort<double>(
         "spin_dist", "Shortest signed angle from the robot's heading to the target heading (rad)"),
     };
