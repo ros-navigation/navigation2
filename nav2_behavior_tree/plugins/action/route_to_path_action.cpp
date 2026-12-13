@@ -97,7 +97,6 @@ BT::NodeStatus RouteToPath::tick()
   // All nodes at the same position
   if (path.poses.empty()) {
     geometry_msgs::msg::Quaternion identity;
-    identity.w = 1.0;
     addPose(start->x, start->y, identity);
   }
 
