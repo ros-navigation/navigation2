@@ -45,7 +45,7 @@ public:
     std::string fixed_frame, std::string base_frame)
   : ControllerManager(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
   {
-    initialize(node, {"test_dock"});
+    EXPECT_TRUE(initialize(node, {"test_dock"}));
     selectController("test_dock");
   }
 
@@ -69,6 +69,8 @@ public:
     params.dock_collision_threshold = tolerance;
     controller->setCollisionParams(params);
   }
+
+  std::string getSelectedControllerName() const {return selected_controller_name_;}
 
 private:
   std::string fixed_frame_;
@@ -289,6 +291,64 @@ TEST(ControllerTests, DynamicParameters) {
     {rclcpp::Parameter("controller.k_phi", -1.0)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_EQ(node->get_parameter("controller.k_phi").as_double(), 1.0);
+}
+
+TEST(ControllerTests, InitializeControllersFromParameters) {
+  const std::string graceful_plugin = "opennav_docking::GracefulController";
+  const std::vector<std::pair<std::vector<rclcpp::Parameter>, std::string>> cases{
+    // No controllers list leads to default "controller" with the graceful plugin
+    {{}, "controller"},
+    // One named controller leads to default for the dock type
+    {{rclcpp::Parameter("controllers", std::vector<std::string>{"c1"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin)}, "c1"},
+    // Two named controllers case, the dock type should select one
+    {{rclcpp::Parameter("controllers", std::vector<std::string>{"c1", "c2"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin),
+      rclcpp::Parameter("c2.plugin", graceful_plugin),
+      rclcpp::Parameter("test_dock.controller", "c2")}, "c2"},
+  };
+
+  for (const auto & [parameters, expected_controller] : cases) {
+    auto overrides = parameters;
+    // Disable collision checking which is not required for this test
+    overrides.emplace_back("controller_manager.use_collision_detection", false);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(overrides);
+    auto node = std::make_shared<nav2::LifecycleNode>("test", options);
+
+    auto controller = std::make_unique<opennav_docking::ControllerFixture>(
+      node, nullptr, "test_fixed_frame", "test_base_frame");
+    EXPECT_EQ(controller->getSelectedControllerName(), expected_controller);
+  }
+}
+
+TEST(ControllerTests, InitializeControllersFromInvalidParameters) {
+  const std::string graceful_plugin = "opennav_docking::GracefulController";
+  const std::vector<std::vector<rclcpp::Parameter>> cases{
+    // Controller without a plugin type
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1"})},
+    // Two controllers defined but the dock type does not select one
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1", "c2"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin),
+      rclcpp::Parameter("c2.plugin", graceful_plugin)},
+    // Dock type selects a controller that is not loaded
+    {rclcpp::Parameter("test_dock.controller", "unknown")},
+    // Plugin type that does not exist
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1"}),
+      rclcpp::Parameter("c1.plugin", "opennav_docking::UnknownController")},
+  };
+
+  for (const auto & parameters : cases) {
+    auto overrides = parameters;
+    overrides.emplace_back("controller_manager.use_collision_detection", false);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(overrides);
+    auto node = std::make_shared<nav2::LifecycleNode>("test", options);
+
+    auto controller = std::make_unique<opennav_docking::ControllerManager>(
+      node, nullptr, "test_base_frame");
+    EXPECT_FALSE(controller->initialize(node, {"test_dock"}));
+  }
 }
 
 TEST(ControllerTests, CollisionCheckerDockForward) {
