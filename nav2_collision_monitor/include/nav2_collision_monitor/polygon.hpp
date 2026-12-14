@@ -178,23 +178,26 @@ public:
     std::vector<Point> & out_triggering_points) const;
 
   /**
-   * @brief Gets number of points inside given polygon
+   * @brief Gets number of points inside the polygon as if it was moved to the given pose
    * @param sources_collision_points_map Map containing source name as key,
    * and input array of source's points to be checked as value
-   * @param out_triggering_points Output array of triggering points.
+   * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon,
    * for sources in map that are associated with current polygon.
    * If there are no points, returns zero value.
    */
   virtual int getPointsInside(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+    const Pose & pose,
     std::vector<Point> & out_triggering_points) const;
 
 
   /**
    * @brief Obtains estimated (simulated) time before a collision.
    * Applicable for APPROACH model.
-   * @param collision_points Input 2D obstacle points
+   * @param sources_collision_points_map Map containing source name as key,
+   * and input array of source's points to be checked as value
    * @param velocity Simulated robot velocity
    * @param out_triggering_points Output vector receiving the original points
    * responsible for the collision (populated only on a triggering step)

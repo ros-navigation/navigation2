@@ -1041,6 +1041,26 @@ TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
   EXPECT_TRUE(triggering_points.empty());
 }
 
+TEST_F(Tester, testPolygonGetCollisionTimeOnlyCollisionStepPoints)
+{
+  createPolygon("approach", true);
+
+  // One point inside the static polygon (fewer than MIN_POINTS), left behind as the robot moves,
+  // and two points ahead of the robot that it reaches later
+  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
+  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  points_map.insert({OBSERVATION_SOURCE_NAME, {{-0.45, 0.0}, {0.7, -0.01}, {0.7, 0.01}}});
+  EXPECT_NEAR(
+    polygon_->getCollisionTime(points_map, vel, triggering_points), 0.4, SIMULATION_TIME_STEP);
+  // Only the points inside the polygon on the collision step are reported
+  ASSERT_EQ(triggering_points.size(), 2u);
+  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[0].y, -0.01, EPSILON);
+  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
+}
+
 TEST_F(Tester, testCircleGetCollisionTime)
 {
   createCircle("approach", true);
