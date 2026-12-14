@@ -13,7 +13,6 @@
 // limitations under the License.
 
 #include <algorithm>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -140,7 +139,7 @@ void OperationsManager::processApproachOperations(
   OperationsResult & result,
   const NodePtr node,
   const EdgePtr edge_entered,
-  const EdgePtr /*edge_exited*/,
+  const int route_edges_idx,
   const Route & route,
   const geometry_msgs::msg::PoseStamped & pose)
 {
@@ -178,7 +177,7 @@ void OperationsManager::processApproachOperations(
         // If we're too far, already triggered, or not approaching, skip
         if (route_dist > state.radii[i] || contains(state.approached_ids[i], ahead->nodeid) ||
           !plugin->isApproaching(ahead, route_dist)) {continue;}
-        // Not previously triggered, if rerouted 
+        // Not previously triggered, if rerouted
         if (!contains(previous[i], ahead->nodeid)) {
           updateResult(
             plugin->getName(),
@@ -197,13 +196,17 @@ void OperationsManager::processApproachOperations(
     approach(next_node, edge_entered, route_dist);
   }
 
-  auto it = std::find(route.edges.begin(), route.edges.end(), edge_entered);
-  it = (it == route.edges.end()) ? route.edges.begin() : std::next(it);
-  for (; it != route.edges.end(); ++it) {
-    route_dist += (*it)->getEdgeLength();
+  for (size_t i = static_cast<size_t>(route_edges_idx + 1); i < route.edges.size(); ++i) {
+    const EdgePtr edge = route.edges[i];
+    route_dist += edge->getEdgeLength();
     if (route_dist > state.max_radius) {break;}  // Beyond all operations' radii
-    approach((*it)->end, *it, route_dist);
+    approach(edge->end, edge, route_dist);
   }
+}
+
+void OperationsManager::reset()
+{
+  approach_state_.reset();
 }
 
 OperationsResult OperationsManager::process(
@@ -253,7 +256,7 @@ OperationsResult OperationsManager::process(
 
   // Process operations which trigger on approaching upcoming nodes
   processApproachOperations(
-    approach_operations_, result, node, edge_entered, edge_exited, route, pose);
+    approach_operations_, result, node, edge_entered, state.route_edges_idx, route, pose);
   return result;
 }
 

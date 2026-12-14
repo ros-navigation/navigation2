@@ -272,6 +272,19 @@ struct ApproachTrackingState
   EdgePtrVector route_edges;
   // Last node achieved, to re-arm approached nodes only when newly achieved
   NodePtr last_node{nullptr};
+
+  /**
+   * @brief Forgets the approached nodes and the last route, keeping the radii
+   */
+  void reset()
+  {
+    for (std::vector<unsigned int> & ids : approached_ids) {
+      ids.clear();
+    }
+    route_start = nullptr;
+    route_edges.clear();
+    last_node = nullptr;
+  }
 };
 
 /**

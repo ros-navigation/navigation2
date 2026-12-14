@@ -251,6 +251,10 @@ RouteServer::processRouteRequest(
   ReroutingState rerouting_info;
   auto start_time = this->now();
 
+  if (std::is_same<ActionT, ComputeAndTrackRoute>::value) {
+    route_tracker_->reset();
+  }
+
   try {
     while (rclcpp::ok()) {
       if (!isRequestValid<ActionT>(action_server)) {

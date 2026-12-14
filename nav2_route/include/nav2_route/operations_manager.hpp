@@ -100,6 +100,11 @@ public:
     const geometry_msgs::msg::PoseStamped & pose,
     const ReroutingState & rerouting_info);
 
+  /**
+   * @brief Resets the ON_APPROACH operations' state, to call on a new goal
+   */
+  void reset();
+
 protected:
   /**
    * @brief Processes a vector of ON_APPROACH operations plugins, triggering each once per
@@ -109,7 +114,7 @@ protected:
    * @param result Results to populate from operations
    * @param node Last node achieved, if any
    * @param edge_entered Current edge being traversed, if any
-   * @param edge_exited Last edge exited, unused
+   * @param route_edges_idx Index of edge_entered in the route, -1 if not on a route edge
    * @param route The raw route being tracked
    * @param pose Robot pose
    */
@@ -117,7 +122,7 @@ protected:
     const std::vector<RouteOperation::Ptr> & operations, OperationsResult & result,
     const NodePtr node,
     const EdgePtr edge_entered,
-    const EdgePtr edge_exited,
+    const int route_edges_idx,
     const Route & route,
     const geometry_msgs::msg::PoseStamped & pose);
 
