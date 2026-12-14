@@ -383,13 +383,13 @@ void CollisionDetector::process()
   }
 
   // Per-polygon triggering points; populated only for polygons that detect.
-  std::unordered_map<std::string, std::vector<Point>> all_triggering_points;
+  std::unordered_map<std::string, std::vector<SourcePoints>> all_triggering_points;
 
   for (std::shared_ptr<Polygon> polygon : polygons_) {
     if (!polygon->getEnabled()) {
       continue;
     }
-    std::vector<Point> triggering_points;
+    std::vector<SourcePoints> triggering_points;
     bool detected = true;
     if (polygon->isShapeSet()) {
       detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
@@ -420,7 +420,7 @@ void CollisionDetector::process()
 }
 
 void CollisionDetector::publishTriggeringPoints(
-  const std::unordered_map<std::string, std::vector<Point>> & all_triggering_points)
+  const std::unordered_map<std::string, std::vector<SourcePoints>> & all_triggering_points)
 {
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
 
@@ -430,9 +430,9 @@ void CollisionDetector::publishTriggeringPoints(
   marker_array->markers.push_back(clear);
 
   std::unordered_map<std::string, size_t> marker_index;
-  for (const auto & [polygon_name, points] : all_triggering_points) {
-    for (const auto & p : points) {
-      const std::string key = polygon_name + "/" + p.source;
+  for (const auto & [polygon_name, triggering_points] : all_triggering_points) {
+    for (const auto & [source, points] : triggering_points) {
+      const std::string key = polygon_name + "/" + source;
       auto [it, new_source] = marker_index.try_emplace(key, marker_array->markers.size());
 
       if (new_source) {
@@ -454,11 +454,13 @@ void CollisionDetector::publishTriggeringPoints(
         marker_array->markers.push_back(std::move(marker));
       }
 
-      geometry_msgs::msg::Point gp;
-      gp.x = p.x;
-      gp.y = p.y;
-      gp.z = p.z;
-      marker_array->markers[it->second].points.push_back(gp);
+      for (const auto & p : points) {
+        geometry_msgs::msg::Point gp;
+        gp.x = p.x;
+        gp.y = p.y;
+        gp.z = p.z;
+        marker_array->markers[it->second].points.push_back(gp);
+      }
     }
   }
 
