@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <mutex>
 #include <vector>
 #include "gtest/gtest.h"
 #include "rclcpp/executors.hpp"
@@ -115,6 +116,19 @@ public:
   {
     detected_dynamic_pose_ = pose;
   }
+<<<<<<< HEAD
+=======
+
+  void setIterationStartTime(const rclcpp::Time & stamp)
+  {
+    iteration_start_time_ = stamp;
+  }
+
+  std::mutex & getParamMutex()
+  {
+    return param_handler_->getMutex();
+  }
+>>>>>>> d6385da (Reject dynamic parameter updates during active docking/following actions (#6847))
 };
 
 TEST(FollowingServerTests, ObjectLifecycle)
@@ -180,6 +194,9 @@ TEST(FollowingServerTests, ErrorExceptions)
       }
     } else {
       EXPECT_TRUE(false);
+    }
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
     }
   }
 

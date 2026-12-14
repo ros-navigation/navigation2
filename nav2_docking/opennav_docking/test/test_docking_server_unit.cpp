@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <chrono>
+#include <mutex>
 #include "gtest/gtest.h"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/future_return_code.hpp"
@@ -56,6 +57,11 @@ public:
   Parameters * getParams()
   {
     return params_;
+  }
+
+  std::mutex & getParamMutex()
+  {
+    return param_handler_->getMutex();
   }
 };
 
@@ -152,6 +158,10 @@ TEST(DockingServerTests, testErrorExceptions)
     } else {
       EXPECT_TRUE(false);
     }
+    // Wait for the action callback to release the parameter mutex before the next set_parameter
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
+    }
   }
 
   // Now for undocking
@@ -192,6 +202,9 @@ TEST(DockingServerTests, testErrorExceptions)
       }
     } else {
       EXPECT_TRUE(false);
+    }
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
     }
   }
   node->on_deactivate(rclcpp_lifecycle::State());
@@ -437,6 +450,9 @@ TEST(DockingServerTests, ExceptionHandlingDuringDocking)
 
     auto result = future_result.get();
     EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
+    {
+      std::lock_guard<std::mutex> lock(node->getParamMutex());
+    }
   }
 
   node->on_deactivate(rclcpp_lifecycle::State());
