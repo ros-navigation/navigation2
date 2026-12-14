@@ -72,7 +72,7 @@ protected:
           <BehaviorTree ID="MainTree">
             <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
                                       edge_alignment_threshold="ALIGNMENT_THRESHOLD"
-                                      next_edges="{next_edges}" heading="{heading}"
+                                      next_route_segment="{next_route_segment}" heading="{heading}"
                                       route_complete="{route_complete}"
                                       followed_route="{followed_route}"/>
           </BehaviorTree>
@@ -119,20 +119,20 @@ protected:
     return route;
   }
 
-  nav2_msgs::msg::Route nextEdges() const
+  nav2_msgs::msg::Route nextRouteSegment() const
   {
-    return blackboard_->get<nav2_msgs::msg::Route>("next_edges");
+    return blackboard_->get<nav2_msgs::msg::Route>("next_route_segment");
   }
 
   // Checks the output goes through exactly these points
   void expectNodes(const Points & points) const
   {
-    const auto next_edges = nextEdges();
-    ASSERT_EQ(next_edges.nodes.size(), points.size());
-    ASSERT_EQ(next_edges.edges.size(), points.size() - 1);
+    const auto next_route_segment = nextRouteSegment();
+    ASSERT_EQ(next_route_segment.nodes.size(), points.size());
+    ASSERT_EQ(next_route_segment.edges.size(), points.size() - 1);
     for (size_t i = 0; i < points.size(); ++i) {
-      EXPECT_NEAR(next_edges.nodes[i].position.x, points[i].first, 1e-9);
-      EXPECT_NEAR(next_edges.nodes[i].position.y, points[i].second, 1e-9);
+      EXPECT_NEAR(next_route_segment.nodes[i].position.x, points[i].first, 1e-9);
+      EXPECT_NEAR(next_route_segment.nodes[i].position.y, points[i].second, 1e-9);
     }
   }
 
@@ -190,18 +190,18 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_pops_edges_in_order_then_comple
   // Robot is on the first node
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{0.0, 0.0}, {1.0, 0.0}});
-  const auto next_edges = nextEdges();
-  EXPECT_EQ(next_edges.header.frame_id, "map");
-  EXPECT_EQ(next_edges.nodes[0].nodeid, 0u);
-  EXPECT_EQ(next_edges.nodes[1].nodeid, 1u);
-  EXPECT_EQ(next_edges.edges[0].edgeid, 101u);
+  const auto next_route_segment = nextRouteSegment();
+  EXPECT_EQ(next_route_segment.header.frame_id, "map");
+  EXPECT_EQ(next_route_segment.nodes[0].nodeid, 0u);
+  EXPECT_EQ(next_route_segment.nodes[1].nodeid, 1u);
+  EXPECT_EQ(next_route_segment.edges[0].edgeid, 101u);
   EXPECT_NEAR(heading(), 0.0, 1e-9);
   EXPECT_FALSE(routeComplete());
 
   // Second edge, turning left
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{1.0, 0.0}, {1.0, 2.0}});
-  EXPECT_EQ(nextEdges().edges[0].edgeid, 102u);
+  EXPECT_EQ(nextRouteSegment().edges[0].edgeid, 102u);
   EXPECT_NEAR(heading(), M_PI_2, 1e-9);
 
   // Out of edges
@@ -390,9 +390,9 @@ TEST_F(PopNextAlignedRouteEdgesTestFixture, test_groups_aligned_edges)
   // The aligned edges come out together
   ASSERT_EQ(tick(), BT::NodeStatus::SUCCESS);
   expectNodes({{0.0, 0.0}, {1.0, 0.0}, {2.0, 0.05}, {3.0, 0.05}});
-  const auto next_edges = nextEdges();
-  EXPECT_EQ(next_edges.edges[0].edgeid, 101u);
-  EXPECT_EQ(next_edges.edges[2].edgeid, 103u);
+  const auto next_route_segment = nextRouteSegment();
+  EXPECT_EQ(next_route_segment.edges[0].edgeid, 101u);
+  EXPECT_EQ(next_route_segment.edges[2].edgeid, 103u);
   EXPECT_NEAR(heading(), 0.0, 1e-9);
 
   // The turn is too sharp to group

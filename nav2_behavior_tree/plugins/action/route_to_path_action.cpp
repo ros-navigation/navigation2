@@ -12,11 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <algorithm>
-#include <cmath>
 #include <string>
 
-#include "nav2_util/geometry_utils.hpp"
+#include "nav2_util/path_utils.hpp"
 
 #include "nav2_behavior_tree/plugins/action/route_to_path_action.hpp"
 
@@ -61,44 +59,24 @@ BT::NodeStatus RouteToPath::tick()
   path.header.frame_id = route.header.frame_id;
   path.header.stamp = clock_->now();
 
-  auto addPose = [&](double x, double y, const geometry_msgs::msg::Quaternion & orientation) {
-      geometry_msgs::msg::PoseStamped pose;
-      pose.header = path.header;
-      pose.pose.position.x = x;
-      pose.pose.position.y = y;
-      pose.pose.orientation = orientation;
-      path.poses.push_back(pose);
-    };
-
-  geometry_msgs::msg::Point start = route.nodes.front().position;
-  for (size_t i = 1; i < route.nodes.size(); ++i) {
-    const auto & end = route.nodes[i].position;
-    const double dx = end.x - start.x;
-    const double dy = end.y - start.y;
-    const double length = std::hypot(dx, dy);
-    // Lines shorter than 1 mm have no heading and are skipped
-    if (length <= 1e-3) {
-      continue;
-    }
-    const auto orientation =
-      nav2_util::geometry_utils::orientationAroundZAxis(std::atan2(dy, dx));
-
-    // Evenly spaced poses, including start and end
-    const size_t num_steps = std::max<size_t>(
-      1, static_cast<size_t>(std::ceil(length / density)));
-
-    // Each line after the first starts on the previous line's last pose
-    for (size_t step = (path.poses.empty() ? 0 : 1); step <= num_steps; ++step) {
-      const double ratio = static_cast<double>(step) / static_cast<double>(num_steps);
-      addPose(start.x + ratio * dx, start.y + ratio * dy, orientation);
-    }
-    start = end;
+  geometry_msgs::msg::Pose start, end;
+  for (size_t i = 0; i + 1 < route.nodes.size(); ++i) {
+    start.position = route.nodes[i].position;
+    end.position = route.nodes[i + 1].position;
+    nav2_util::interpolateLine(start, end, density, path);
   }
 
-  // All nodes at the same position
-  if (path.poses.empty()) {
-    geometry_msgs::msg::Quaternion identity;
-    addPose(start.x, start.y, identity);
+  // Each line leaves out its end, so add the last node. It faces the same way as the pose
+  // before it, or keeps the default orientation if all nodes are at the same position
+  geometry_msgs::msg::PoseStamped last;
+  last.pose.position = route.nodes.back().position;
+  if (!path.poses.empty()) {
+    last.pose.orientation = path.poses.back().pose.orientation;
+  }
+  path.poses.push_back(last);
+
+  for (auto & pose : path.poses) {
+    pose.header = path.header;
   }
 
   setOutput("path", path);

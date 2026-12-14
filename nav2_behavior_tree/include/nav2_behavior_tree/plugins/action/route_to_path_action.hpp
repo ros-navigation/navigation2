@@ -32,7 +32,7 @@ namespace nav2_behavior_tree
  *
  * Usage in XML:
  * @code
- * <RouteToPath route="{next_edges}" path_density="0.05" path="{edge_path}"/>
+ * <RouteToPath route="{next_route_segment}" path_density="0.05" path="{edge_path}"/>
  * @endcode
  */
 class RouteToPath : public BT::ActionNodeBase

@@ -38,7 +38,8 @@ namespace nav2_behavior_tree
  * Usage in XML:
  * @code
  * <PopNextAlignedRouteEdges route="{route}" current_pose="{current_pose}"
- *                           edge_alignment_threshold="0.1" next_edges="{next_edges}"
+ *                           edge_alignment_threshold="0.1"
+ *                           next_route_segment="{next_route_segment}"
  *                           heading="{edge_heading}" route_complete="{route_complete}"
  *                           followed_route="{followed_route}"/>
  * @endcode
@@ -72,12 +73,12 @@ public:
         "Output following edges together while the heading change between "
         "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
       BT::OutputPort<nav2_msgs::msg::Route>(
-        "next_edges", "Route made of the next edge, or the next aligned edges"),
-      BT::OutputPort<double>("heading", "Heading of the first of next_edges (rad)"),
+        "next_route_segment", "Route made of the next edge, or the next aligned edges"),
+      BT::OutputPort<double>("heading", "Heading of the first edge of next_route_segment (rad)"),
       BT::OutputPort<bool>(
         "route_complete", "Whether all edges of the route have been output"),
       BT::OutputPort<nav2_msgs::msg::Route>(
-        "followed_route", "Route next_edges comes from"),
+        "followed_route", "Route next_route_segment comes from"),
     };
   }
 
@@ -106,19 +107,21 @@ protected:
   void updateRoute(const nav2_msgs::msg::Route & route);
 
   /**
-   * @brief Appends edges while the angular delta between segments is below the 
+   * @brief Appends edges while the angular delta between segments is below the
    * edge_alignment_threshold
-   * @param next_edges Route to extend, with at least one edge
+   * @param next_route_segment Route to extend, with at least one edge
    * @param edge_alignment_threshold Largest heading change between consecutive edges (rad)
    */
-  void appendAlignedEdges(nav2_msgs::msg::Route & next_edges, double edge_alignment_threshold);
+  void appendAlignedEdges(
+    nav2_msgs::msg::Route & next_route_segment,
+    double edge_alignment_threshold);
 
   /**
-   * @brief Appends an edge and its end node to next_edges
-   * @param next_edges Route to extend
+   * @brief Appends an edge and its end node to next_route_segment
+   * @param next_route_segment Route to extend
    * @param edge_idx Index of the edge in the stored route
    */
-  void appendEdge(nav2_msgs::msg::Route & next_edges, size_t edge_idx) const;
+  void appendEdge(nav2_msgs::msg::Route & next_route_segment, size_t edge_idx) const;
 
   nav2_msgs::msg::Route route_;
   bool has_route_{false};

@@ -69,16 +69,16 @@ void PopNextAlignedRouteEdges::updateRoute(const nav2_msgs::msg::Route & route)
 }
 
 void PopNextAlignedRouteEdges::appendEdge(
-  nav2_msgs::msg::Route & next_edges,
+  nav2_msgs::msg::Route & next_route_segment,
   size_t edge_idx) const
 {
   // Routes have one more node than edges, so edge i ends on node i + 1
-  next_edges.edges.push_back(route_.edges[edge_idx]);
-  next_edges.nodes.push_back(route_.nodes[edge_idx + 1]);
+  next_route_segment.edges.push_back(route_.edges[edge_idx]);
+  next_route_segment.nodes.push_back(route_.nodes[edge_idx + 1]);
 }
 
 void PopNextAlignedRouteEdges::appendAlignedEdges(
-  nav2_msgs::msg::Route & next_edges,
+  nav2_msgs::msg::Route & next_route_segment,
   double edge_alignment_threshold)
 {
   if (edge_alignment_threshold <= 0.0) {
@@ -87,14 +87,14 @@ void PopNextAlignedRouteEdges::appendAlignedEdges(
 
   while (next_edge_idx_ < route_.edges.size()) {
     const auto & edge = route_.edges[next_edge_idx_];
-    const auto & last = next_edges.edges.back();
+    const auto & last = next_route_segment.edges.back();
     const double turn = angles::shortest_angular_distance(
       segmentHeading(last.start, last.end), segmentHeading(edge.start, edge.end));
     if (std::fabs(turn) > edge_alignment_threshold) {
       return;
     }
 
-    appendEdge(next_edges, next_edge_idx_);
+    appendEdge(next_route_segment, next_edge_idx_);
     ++next_edge_idx_;
   }
 }
@@ -129,11 +129,11 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   double edge_alignment_threshold = 0.26;
   getInput("edge_alignment_threshold", edge_alignment_threshold);
 
-  nav2_msgs::msg::Route next_edges;
-  next_edges.header = route_.header;
+  nav2_msgs::msg::Route next_route_segment;
+  next_route_segment.header = route_.header;
 
   // If the robot is not on its first node, append a route segment from the robot's start position
-  // to the route start node. 
+  // to the route start node.
   if (!approach_checked_) {
     geometry_msgs::msg::PoseStamped current_pose;
     if (!getInput("current_pose", current_pose)) {
@@ -158,26 +158,26 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
       approach.end = first_node.position;
       nav2_msgs::msg::RouteNode robot_node;
       robot_node.position = robot;
-      next_edges.nodes = {robot_node, first_node};
-      next_edges.edges = {approach};
+      next_route_segment.nodes = {robot_node, first_node};
+      next_route_segment.edges = {approach};
     }
   }
 
-  if (next_edges.edges.empty()) {
+  if (next_route_segment.edges.empty()) {
     if (next_edge_idx_ >= route_.edges.size()) {
       setOutput("route_complete", true);
       return BT::NodeStatus::FAILURE;
     }
 
-    next_edges.nodes.push_back(route_.nodes[next_edge_idx_]);
-    appendEdge(next_edges, next_edge_idx_);
+    next_route_segment.nodes.push_back(route_.nodes[next_edge_idx_]);
+    appendEdge(next_route_segment, next_edge_idx_);
     ++next_edge_idx_;
   }
 
-  appendAlignedEdges(next_edges, edge_alignment_threshold);
+  appendAlignedEdges(next_route_segment, edge_alignment_threshold);
 
-  const auto & first_edge = next_edges.edges.front();
-  setOutput("next_edges", next_edges);
+  const auto & first_edge = next_route_segment.edges.front();
+  setOutput("next_route_segment", next_route_segment);
   setOutput("heading", segmentHeading(first_edge.start, first_edge.end));
   setOutput("followed_route", route_);
   return BT::NodeStatus::SUCCESS;

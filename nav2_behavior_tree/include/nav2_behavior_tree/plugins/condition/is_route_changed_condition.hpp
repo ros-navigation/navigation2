@@ -24,8 +24,9 @@ namespace nav2_behavior_tree
 {
 
 /**
- * @brief A BT::ConditionNode that returns SUCCESS when the new route is not a suffix of the old route,  
- * and FAILURE otherwise. An empty route is output output when route tracking has ended. Returns FAILURE.
+ * @brief A BT::ConditionNode that returns SUCCESS when the new route is not a suffix of the old
+ * route, and FAILURE otherwise. An empty route is output when route tracking has ended. Returns
+ * FAILURE.
  *
  * Usage in XML:
  * @code
