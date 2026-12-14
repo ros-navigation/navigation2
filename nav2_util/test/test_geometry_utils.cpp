@@ -14,10 +14,12 @@
 // limitations under the License.
 
 #include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "gtest/gtest.h"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using nav2_util::geometry_utils::euclidean_distance;
 using nav2_util::geometry_utils::calculate_path_length;
@@ -194,4 +196,29 @@ TEST(GeometryUtils, cross_product_2d_basic)
   // Cross product: (2*0) - (0*1) = 0
   result = nav2_util::geometry_utils::cross_product_2d(point, start, end);
   EXPECT_NEAR(result, 0.0, 1e-6);
+}
+
+TEST(GeometryUtils, orientationAroundZAxis)
+{
+  for (const double yaw : {0.0, 0.5, -2.0, 3.0}) {
+    const auto q = nav2_util::geometry_utils::orientationAroundZAxis(yaw);
+    EXPECT_NEAR(q.x, 0.0, 1e-9);
+    EXPECT_NEAR(q.y, 0.0, 1e-9);
+    EXPECT_NEAR(q.z, std::sin(yaw / 2.0), 1e-9);
+    EXPECT_NEAR(q.w, std::cos(yaw / 2.0), 1e-9);
+    EXPECT_NEAR(tf2::getYaw(q), yaw, 1e-9);
+  }
+}
+
+TEST(GeometryUtils, orientationFromRPY)
+{
+  const auto yaw_only = nav2_util::geometry_utils::orientationFromRPY(0.0, 0.0, 0.8);
+  EXPECT_NEAR(tf2::getYaw(yaw_only), 0.8, 1e-9);
+
+  // A quarter turn of roll is a rotation of pi / 2 about the x axis
+  const auto roll_only = nav2_util::geometry_utils::orientationFromRPY(M_PI_2, 0.0, 0.0);
+  EXPECT_NEAR(roll_only.x, std::sin(M_PI_4), 1e-9);
+  EXPECT_NEAR(roll_only.y, 0.0, 1e-9);
+  EXPECT_NEAR(roll_only.z, 0.0, 1e-9);
+  EXPECT_NEAR(roll_only.w, std::cos(M_PI_4), 1e-9);
 }

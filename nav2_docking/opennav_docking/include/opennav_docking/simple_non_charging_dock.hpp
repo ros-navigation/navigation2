@@ -19,12 +19,11 @@
 #include <memory>
 #include <vector>
 
+#include "geometry_msgs/msg/quaternion.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "tf2/utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
@@ -124,7 +123,7 @@ protected:
   // An external reference (such as image_proc::TrackMarkerNode) can be used to detect dock
   bool use_external_detection_pose_;
   double external_detection_timeout_;
-  tf2::Quaternion external_detection_rotation_;
+  geometry_msgs::msg::Quaternion external_detection_rotation_;
   double external_detection_translation_x_;
   double external_detection_translation_y_;
 
