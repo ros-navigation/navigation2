@@ -132,8 +132,8 @@ BT::NodeStatus PopNextAlignedRouteEdges::tick()
   nav2_msgs::msg::Route next_edges;
   next_edges.header = route_.header;
 
-  // If the robot is not on its first node, start the output with a segment from the robot
-  // to that node
+  // If the robot is not on its first node, append a route segment from the robot's start position
+  // to the route start node. 
   if (!approach_checked_) {
     geometry_msgs::msg::PoseStamped current_pose;
     if (!getInput("current_pose", current_pose)) {
