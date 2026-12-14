@@ -407,18 +407,18 @@ bool getInputPortOrBlackboard(
 }
 
 /**
- * @brief Finds how many edges were removed from the start of a route to give another route,
- * comparing node and edge IDs
+ * @brief If the new route is a suffix of the route, returns the number of edges removed from
+ * the start of the route. 
  * @param route Route to compare against
  * @param new_route Route to compare
  * @return Number of edges removed from the start of route, or std::nullopt if new_route
- * is not the end of route
+ * is not a suffix of route
  */
 inline std::optional<size_t> countEdgesRemovedFromRouteStart(
   const nav2_msgs::msg::Route & route,
   const nav2_msgs::msg::Route & new_route)
 {
-  // An empty route has no nodes to match, so it is not the end of any route
+  // An empty route has no nodes to match, so it is not a suffix of any route
   if (new_route.nodes.empty() || new_route.nodes.size() > route.nodes.size()) {
     return std::nullopt;
   }
@@ -426,12 +426,10 @@ inline std::optional<size_t> countEdgesRemovedFromRouteStart(
   // Routes have one more node than edges, so both lose the same number from the start
   const size_t removed = route.nodes.size() - new_route.nodes.size();
   for (size_t i = 0; i < new_route.nodes.size(); ++i) {
-    if (new_route.nodes[i].nodeid != route.nodes[removed + i].nodeid) {
-      return std::nullopt;
-    }
-  }
-  for (size_t i = 0; i < new_route.edges.size(); ++i) {
-    if (new_route.edges[i].edgeid != route.edges[removed + i].edgeid) {
+    if (new_route.nodes[i].nodeid != route.nodes[removed + i].nodeid ||
+      (i < new_route.edges.size() &&
+      new_route.edges[i].edgeid != route.edges[removed + i].edgeid))
+    {
       return std::nullopt;
     }
   }

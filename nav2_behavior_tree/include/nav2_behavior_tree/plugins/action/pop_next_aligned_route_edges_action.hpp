@@ -100,9 +100,9 @@ protected:
   BT::NodeStatus tick() override;
 
   /**
-   * @brief Stores a new route. If it is the stored route with only already output edges
-   * removed from its start, output continues from the same edge. Otherwise it restarts
-   * from the new route's first edge.
+   * @brief Stores a new route. If the new route is a suffix of the stored route, and only
+   * already output edges were removed from its start, output continues from the same edge.
+   * Otherwise it restarts from the new route's first edge.
    */
   void updateRoute(const nav2_msgs::msg::Route & route);
 
