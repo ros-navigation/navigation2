@@ -266,28 +266,28 @@ void DockingServer::dockRobot()
     while (rclcpp::ok()) {
       try {
         // Perform a 180º to face away from the dock if needed
-        if (dock->plugin->shouldRotateToDock()) {
-          rotateToDock(dock_pose);
-        }
-        // Approach the dock using control law
-        if (approachDock(dock, dock_pose, dock_backward)) {
-          // We are docked, wait for charging to begin
-          RCLCPP_INFO(
-            get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
-          publishZeroVelocity();
-          if (waitForCharge(dock)) {
-            if (dock->plugin->isCharger()) {
-              RCLCPP_INFO(get_logger(), "Robot is charging!");
-            } else {
-              RCLCPP_INFO(get_logger(), "Docking was successful!");
-            }
-            result->success = true;
-            result->num_retries = num_retries_;
+        if (!dock->plugin->shouldRotateToDock() ||
+          rotateToDock(dock_pose, docking_action_server_, "dock_robot"))
+        {
+          if (approachDock(dock, dock_pose, dock_backward)) {
+            // We are docked, wait for charging to begin
+            RCLCPP_INFO(
+              get_logger(), "Made contact with dock, waiting for charge to start (if applicable).");
             publishZeroVelocity();
-            dock->plugin->stopDetectionProcess();
-            stashDockData(goal->use_dock_id, dock, true);
-            docking_action_server_->succeeded_current(result);
-            return;
+            if (waitForCharge(dock)) {
+              if (dock->plugin->isCharger()) {
+                RCLCPP_INFO(get_logger(), "Robot is charging!");
+              } else {
+                RCLCPP_INFO(get_logger(), "Docking was successful!");
+              }
+              result->success = true;
+              result->num_retries = num_retries_;
+              publishZeroVelocity();
+              dock->plugin->stopDetectionProcess();
+              stashDockData(goal->use_dock_id, dock, true);
+              docking_action_server_->succeeded_current(result);
+              return;
+            }
           }
         }
 
@@ -427,7 +427,11 @@ void DockingServer::doInitialPerception(Dock * dock, geometry_msgs::msg::PoseSta
   }
 }
 
-void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose)
+template<typename ActionT>
+bool DockingServer::rotateToDock(
+  const geometry_msgs::msg::PoseStamped & dock_pose,
+  std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server,
+  const std::string & action_name)
 {
   const double dt = 1.0 / params_->controller_frequency;
   auto target_pose = dock_pose;
@@ -439,6 +443,12 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
   auto timeout = rclcpp::Duration::from_seconds(params_->rotate_to_dock_timeout);
 
   while (rclcpp::ok()) {
+    if (checkAndWarnIfCancelled<ActionT>(action_server, action_name) ||
+      checkAndWarnIfPreempted<ActionT>(action_server, action_name))
+    {
+      return false;
+    }
+
     auto robot_pose = getRobotPoseInFrame(dock_pose.header.frame_id);
     auto angular_distance_to_heading = angles::shortest_angular_distance(
       tf2::getYaw(robot_pose.pose.orientation), tf2::getYaw(target_pose.pose.orientation));
@@ -462,6 +472,7 @@ void DockingServer::rotateToDock(const geometry_msgs::msg::PoseStamped & dock_po
 
     loop_rate.sleep();
   }
+  return true;
 }
 
 bool DockingServer::approachDock(
@@ -759,8 +770,14 @@ void DockingServer::undockRobot()
           !dock_backward))
       {
         // Perform a 180º to the original staging pose
-        if (dock->shouldRotateToDock()) {
-          rotateToDock(staging_pose);
+        if (dock->shouldRotateToDock() &&
+          !rotateToDock(staging_pose, undocking_action_server_, "undock_robot"))
+        {
+          result->error_code = UndockRobot::Result::FAILED_TO_CONTROL;
+          result->error_msg = "Undocking rotation cancelled or preempted";
+          publishZeroVelocity();
+          undocking_action_server_->terminate_all(result);
+          return;
         }
 
         // Have reached staging_pose
