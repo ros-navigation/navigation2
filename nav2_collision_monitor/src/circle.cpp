@@ -51,16 +51,15 @@ void Circle::getPolygon(std::vector<Point> & poly) const
 
 int Circle::getPointsInside(
   const std::vector<Point> & points,
-  const std::string & source_name,
   const Pose & pose,
-  std::vector<TriggeringPoint> & out_triggering_points) const
+  std::vector<Point> & out_triggering_points) const
 {
   int num = 0;
   for (const Point & point : points) {
     const double dx = point.x - pose.x;
     const double dy = point.y - pose.y;
     if (dx * dx + dy * dy < radius_squared_) {
-      out_triggering_points.push_back({point, source_name});
+      out_triggering_points.push_back(point);
       num++;
     }
   }

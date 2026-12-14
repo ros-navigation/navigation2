@@ -64,7 +64,6 @@ public:
   /**
    * @brief Gets number of points inside the circle as if it was moved to the given pose
    * @param points Input array of points to be checked, in the initial frame
-   * @param source_name Name of the data source of the points
    * @param pose Pose of the circle in the initial frame: {0, 0, 0} for the circle as it is
    * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside circle. If there are no points,
@@ -72,9 +71,8 @@ public:
    */
   int getPointsInside(
     const std::vector<Point> & points,
-    const std::string & source_name,
     const Pose & pose,
-    std::vector<TriggeringPoint> & out_triggering_points) const override;
+    std::vector<Point> & out_triggering_points) const override;
 
   /**
    * @brief Returns true if circle radius is set.
