@@ -167,7 +167,7 @@ public:
     }
 
     last_vel_ = cmd_vel->twist.linear.x;
-    this->vel_pub_->publish(std::move(cmd_vel));
+    this->publishVelocity(std::move(cmd_vel));
 
     return ResultStatus{Status::RUNNING, ActionT::Result::NONE, ""};
   }

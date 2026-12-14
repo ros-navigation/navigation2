@@ -163,19 +163,16 @@ public:
     RCLCPP_INFO(logger_, "Activating %s", behavior_name_.c_str());
 
     vel_pub_->on_activate();
-    action_server_->activate();
     enabled_ = true;
+    action_server_->activate();
   }
 
   // Deactivate server on lifecycle transition
   void deactivate() override
   {
-    enabled_ = false;
-    // Send a zero velocity while the publisher is still active so a behavior
-    // in progress does not leave its last command in effect.
-    stopRobot();
-    vel_pub_->on_deactivate();
     action_server_->deactivate();
+    vel_pub_->on_deactivate();
+    enabled_ = false;
   }
 
 protected:
@@ -208,6 +205,7 @@ protected:
 
   double cycle_frequency_;
   double enabled_;
+  bool motion_commanded_{false};
   std::string local_frame_;
   std::string global_frame_;
   std::string robot_base_frame_;
@@ -236,6 +234,7 @@ protected:
     // Initialize the ActionT result
     auto result = std::make_shared<typename ActionT::Result>();
 
+    motion_commanded_ = false;
     ResultStatus on_run_result = onRun(action_server_->get_current_goal());
     if (on_run_result.status != Status::SUCCEEDED) {
       result->error_code = on_run_result.error_code;
@@ -264,10 +263,16 @@ protected:
 
     while (rclcpp::ok()) {
       elapsed_time_ = clock_->now() - start_time;
-      if (!enabled_) {
-        RCLCPP_INFO(logger_, "%s deactivated, stopping", behavior_name_.c_str());
+      if (!action_server_->is_server_active()) {
+        if (motion_commanded_) {
+          stopRobot();
+        }
+        result->total_elapsed_time = elapsed_time_;
+        onActionCompletion(result);
+        action_server_->terminate_all(result);
         return;
       }
+
       // TODO(orduno) #868 Enable preempting a Behavior on-the-fly without stopping
       if (action_server_->is_preempt_requested()) {
         RCLCPP_ERROR(
@@ -320,6 +325,13 @@ protected:
     }
   }
 
+  // Only stop on deactivation if this goal's last command requested motion.
+  void publishVelocity(std::unique_ptr<geometry_msgs::msg::TwistStamped> cmd_vel)
+  {
+    motion_commanded_ = cmd_vel->twist != geometry_msgs::msg::Twist();
+    vel_pub_->publish(std::move(cmd_vel));
+  }
+
   // Stop the robot with a commanded velocity
   void stopRobot()
   {
@@ -330,7 +342,7 @@ protected:
     cmd_vel->twist.linear.y = 0.0;
     cmd_vel->twist.angular.z = 0.0;
 
-    vel_pub_->publish(std::move(cmd_vel));
+    publishVelocity(std::move(cmd_vel));
   }
 };
 

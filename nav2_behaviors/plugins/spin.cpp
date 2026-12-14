@@ -136,7 +136,7 @@ ResultStatus Spin::onCycleUpdate()
     return ResultStatus{Status::FAILED, SpinActionResult::COLLISION_AHEAD, error_msg};
   }
 
-  vel_pub_->publish(std::move(cmd_vel));
+  publishVelocity(std::move(cmd_vel));
 
   return ResultStatus{Status::RUNNING, SpinActionResult::NONE, ""};
 }

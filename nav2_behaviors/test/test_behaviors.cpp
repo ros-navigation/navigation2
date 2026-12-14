@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License. Reserved.
 
+#include <algorithm>
+#include <atomic>
+#include <functional>
 #include <string>
 #include <memory>
 #include <chrono>
@@ -63,7 +66,7 @@ public:
     // onRun method can have various possible outcomes (success, failure, cancelled)
     // The output is defined by the tester class on the command string.
     if (command_ == "Testing success" || command_ == "Testing failure on run" ||
-      command_ == "Testing command then failure")
+      command_ == "Testing command then failure" || command_ == "Testing motion")
     {
       initialized_ = true;
       return ResultStatus{Status::SUCCEEDED, 0, ""};
@@ -78,14 +81,15 @@ public:
     // and check for robot states on subsequent calls to check if the movement
     // was completed.
 
-    if (command_ == "Testing command then failure") {
+    cycle_started_ = true;
+    if (command_ == "Testing command then failure" || command_ == "Testing motion") {
       auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
       cmd_vel->twist.linear.x = 0.4;
-      vel_pub_->publish(std::move(cmd_vel));
-      return ResultStatus{Status::FAILED, 0, "failed"};
-    }
-
-    if (command_ != "Testing success" || !initialized_) {
+      publishVelocity(std::move(cmd_vel));
+      if (command_ == "Testing command then failure") {
+        return ResultStatus{Status::FAILED, 0, "failed"};
+      }
+    } else if (command_ != "Testing success" || !initialized_) {
       return ResultStatus{Status::FAILED, 0, "failed"};
     }
 
@@ -107,6 +111,8 @@ public:
    * @return costmap resources needed
    */
   CostmapInfoType getResourceInfo() override {return CostmapInfoType::LOCAL;}
+
+  std::atomic<bool> cycle_started_{false};
 
 private:
   bool initialized_;
@@ -200,7 +206,7 @@ protected:
     goal.command.data = command;
     auto future_goal = client_->async_send_goal(goal);
 
-    if (rclcpp::spin_until_future_complete(node_lifecycle_, future_goal) !=
+    if (rclcpp::spin_until_future_complete(node_lifecycle_, future_goal, 4s) !=
       rclcpp::FutureReturnCode::SUCCESS)
     {
       std::cout << "failed sending goal" << std::endl;
@@ -217,6 +223,27 @@ protected:
     }
 
     return true;
+  }
+
+  bool waitFor(const std::function<bool()> & ready, std::chrono::milliseconds timeout = 2s)
+  {
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node_lifecycle_->get_node_base_interface());
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_once(10ms);
+    }
+    return ready();
+  }
+
+  void deactivateRunningBehavior()
+  {
+    auto result = client_->async_get_result(goal_handle_);
+    behavior_->deactivate();
+    ASSERT_EQ(
+      rclcpp::spin_until_future_complete(node_lifecycle_, result, 2s),
+      rclcpp::FutureReturnCode::SUCCESS);
+    EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::ABORTED);
   }
 
   Status getOutcome()
@@ -313,6 +340,36 @@ TEST_F(BehaviorTest, testingTotalElapsedTimeIsZeroIfFailureOnRun)
   SUCCEED();
 }
 
+TEST_F(BehaviorTest, testingDeactivateStopsMotion)
+{
+  ASSERT_TRUE(sendCommand("Testing motion"));
+  const bool moving = waitFor([this] {return !velocities_.empty();});
+  deactivateRunningBehavior();
+
+  ASSERT_TRUE(moving);
+  EXPECT_NE(velocities_.front(), 0.0);
+  ASSERT_TRUE(waitFor([this] {return velocities_.back() == 0.0;}));
+  const auto count = velocities_.size();
+  EXPECT_FALSE(waitFor([this, count] {return velocities_.size() > count;}, 100ms));
+  EXPECT_EQ(std::count(velocities_.begin(), velocities_.end(), 0.0), 1);
+}
+
+TEST_F(BehaviorTest, testingDeactivateWhileIdle)
+{
+  ASSERT_TRUE(waitFor([this] {return cmd_vel_sub_->get_publisher_count() > 0;}));
+  behavior_->deactivate();
+  EXPECT_FALSE(waitFor([this] {return !velocities_.empty();}, 100ms));
+}
+
+TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
+{
+  ASSERT_TRUE(waitFor([this] {return cmd_vel_sub_->get_publisher_count() > 0;}));
+  ASSERT_TRUE(sendCommand("Testing success"));
+  EXPECT_TRUE(waitFor([this] {return behavior_->cycle_started_.load();}));
+  deactivateRunningBehavior();
+  EXPECT_FALSE(waitFor([this] {return !velocities_.empty();}, 100ms));
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
@@ -326,19 +383,4 @@ int main(int argc, char ** argv)
   rclcpp::shutdown();
 
   return all_successful;
-}
-
-TEST_F(BehaviorTest, testingDeactivateStopsRobot)
-{
-  rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(node_lifecycle_->get_node_base_interface());
-
-  behavior_->deactivate();
-  for (int i = 0; i < 20; ++i) {
-    executor.spin_some();
-    std::this_thread::sleep_for(10ms);
-  }
-
-  ASSERT_FALSE(velocities_.empty());
-  EXPECT_EQ(velocities_.back(), 0.0);
 }
