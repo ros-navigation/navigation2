@@ -96,6 +96,12 @@ public:
    */
   virtual geometry_msgs::msg::PoseStamped getTransformedGoal(
     const builtin_interfaces::msg::Time & stamp) = 0;
+
+  /**
+   * @brief Get the length of the path that is left to follow
+   * @return Path length from the robot's position on the path to the end of the path
+   */
+  virtual double getRemainingPathLength() = 0;
 };
 
 }  // namespace nav2_core
