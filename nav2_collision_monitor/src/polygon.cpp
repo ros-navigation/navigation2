@@ -303,8 +303,7 @@ int Polygon::getPointsInside(
   const Pose & pose,
   std::vector<Point> & out_triggering_points) const
 {
-  // Move the polygon vertices to the pose instead of transforming every point
-  // to the frame of the pose: v = R * v' + pose
+  // Transform the polygon into the frame of the data, more efficient than transforming each point
   const double cos_theta = std::cos(pose.theta);
   const double sin_theta = std::sin(pose.theta);
   std::vector<Point> poly_at_pose;
