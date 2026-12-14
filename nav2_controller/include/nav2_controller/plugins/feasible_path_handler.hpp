@@ -24,6 +24,7 @@
 #include "nav2_core/path_handler.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_controller
 {
@@ -48,7 +49,17 @@ struct PrunablePath
    * @brief Set a new, unpruned path and compute the remaining length from each pose
    * @param new_path Path to set
    */
-  void set(const nav_msgs::msg::Path & new_path);
+  void set(const nav_msgs::msg::Path & new_path)
+  {
+    path = new_path;
+    start_index = 0u;
+    remaining_lengths.assign(path.poses.size(), 0.0);
+    for (size_t i = path.poses.size(); i > 1; --i) {
+      remaining_lengths[i - 2] = remaining_lengths[i - 1] +
+        nav2_util::geometry_utils::euclidean_distance(
+        path.poses[i - 2].pose, path.poses[i - 1].pose);
+    }
+  }
 
   /**
    * @brief Get the first pose that has not been pruned

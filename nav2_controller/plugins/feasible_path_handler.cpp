@@ -31,17 +31,6 @@ namespace nav2_controller
 {
 using nav2_util::geometry_utils::euclidean_distance;
 
-void PrunablePath::set(const nav_msgs::msg::Path & new_path)
-{
-  path = new_path;
-  start_index = 0u;
-  remaining_lengths.assign(path.poses.size(), 0.0);
-  for (size_t i = path.poses.size(); i > 1; --i) {
-    remaining_lengths[i - 2] = remaining_lengths[i - 1] +
-      euclidean_distance(path.poses[i - 2].pose, path.poses[i - 1].pose);
-  }
-}
-
 FeasiblePathHandler::~FeasiblePathHandler()
 {
   auto node = node_.lock();
