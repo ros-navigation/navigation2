@@ -348,8 +348,7 @@ int Polygon::getPointsInside(
   int num = 0;
   std::vector<std::string> polygon_sources_names = getSourcesNames();
 
-  // Sum the number of points from all sources associated with current polygon,
-  // which stays at its initial pose
+  // Sum the number of points from all sources associated with current polygon
   for (const auto & source_name : polygon_sources_names) {
     const auto & iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
