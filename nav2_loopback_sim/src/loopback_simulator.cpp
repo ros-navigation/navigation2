@@ -23,10 +23,9 @@
 #include <tuple>
 #include <chrono>
 
-
 #include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
-
+#include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
@@ -360,13 +359,7 @@ void LoopbackSimulator::timerCallback()
   double dy = curr_cmd_vel_->linear.y * update_dur_;
   double dth = curr_cmd_vel_->angular.z * update_dur_;
 
-  tf2::Quaternion q(
-    t_odom_to_base_link_.transform.rotation.x,
-    t_odom_to_base_link_.transform.rotation.y,
-    t_odom_to_base_link_.transform.rotation.z,
-    t_odom_to_base_link_.transform.rotation.w);
-  double roll, pitch, yaw;
-  tf2::Matrix3x3(q).getRPY(roll, pitch, yaw);
+  const double yaw = tf2::getYaw(t_odom_to_base_link_.transform.rotation);
 
   t_odom_to_base_link_.transform.translation.x += dx * std::cos(yaw) - dy * std::sin(yaw);
   t_odom_to_base_link_.transform.translation.y += dx * std::sin(yaw) + dy * std::cos(yaw);
