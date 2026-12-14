@@ -106,8 +106,8 @@ protected:
   void updateRoute(const nav2_msgs::msg::Route & route);
 
   /**
-   * @brief Appends the following edges one at a time while each turns by at most
-   * edge_alignment_threshold from the edge before it
+   * @brief Appends edges while the angular delta between segments is below the 
+   * edge_alignment_threshold
    * @param next_edges Route to extend, with at least one edge
    * @param edge_alignment_threshold Largest heading change between consecutive edges (rad)
    */
