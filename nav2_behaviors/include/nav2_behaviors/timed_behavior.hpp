@@ -265,7 +265,7 @@ protected:
         stopRobot();
         result->total_elapsed_time = elapsed_time_;
         onActionCompletion(result);
-        action_server_->terminate_all(result);
+        action_server_->terminate_current(result);
         return;
       }
 

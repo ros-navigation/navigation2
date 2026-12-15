@@ -66,7 +66,8 @@ public:
     // onRun method can have various possible outcomes (success, failure, cancelled)
     // The output is defined by the tester class on the command string.
     if (command_ == "Testing success" || command_ == "Testing failure on run" ||
-      command_ == "Testing command then failure" || command_ == "Testing motion")
+      command_ == "Testing command then failure" || command_ == "Testing motion" ||
+      command_ == "Testing pending goal")
     {
       initialized_ = true;
       return ResultStatus{Status::SUCCEEDED, 0, ""};
@@ -82,6 +83,15 @@ public:
     // was completed.
 
     cycle_started_ = true;
+    if (command_ == "Testing pending goal") {
+      // Keep the second goal pending until deactivation starts.
+      const auto deadline = std::chrono::steady_clock::now() + 5s;
+      while (action_server_->is_server_active() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+      }
+      return ResultStatus{Status::RUNNING, 0, ""};
+    }
+
     if (command_ == "Testing command then failure" || command_ == "Testing motion") {
       auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
       cmd_vel->twist.linear.x = 0.4;
@@ -352,6 +362,29 @@ TEST_F(BehaviorTest, testingDeactivateStopsMotion)
   const auto count = velocities_.size();
   EXPECT_FALSE(waitFor([this, count] {return velocities_.size() > count;}, 100ms));
   EXPECT_EQ(std::count(velocities_.begin(), velocities_.end(), 0.0), 1);
+}
+
+TEST_F(BehaviorTest, testingDeactivateWithPendingGoal)
+{
+  ASSERT_TRUE(sendCommand("Testing pending goal"));
+  auto current = client_->async_get_result(goal_handle_);
+  const bool started = waitFor([this] {return behavior_->cycle_started_.load();});
+  const bool accepted = started && sendCommand("Testing success");
+  behavior_->deactivate();
+
+  ASSERT_TRUE(started);
+  ASSERT_TRUE(accepted);
+  auto pending = client_->async_get_result(goal_handle_);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_lifecycle_, current, 2s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_lifecycle_, pending, 2s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_EQ(current.get().code, rclcpp_action::ResultCode::ABORTED);
+  ASSERT_EQ(pending.get().code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_GT(rclcpp::Duration(current.get().result->total_elapsed_time).nanoseconds(), 0);
+  EXPECT_EQ(rclcpp::Duration(pending.get().result->total_elapsed_time).nanoseconds(), 0);
 }
 
 TEST_F(BehaviorTest, testingDeactivateWhileIdle)
