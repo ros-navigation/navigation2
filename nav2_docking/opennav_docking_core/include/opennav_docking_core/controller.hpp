@@ -21,7 +21,9 @@
 
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking_core
 {
@@ -57,9 +59,14 @@ public:
   /**
    * @param  parent pointer to user's node
    * @param  name The name of this controller
+   * @param  transform_manager Transform manager of the docking server
+   * @param  collision_checker Collision checker of the controller manager,
+   * which is nullptr if collision detection is disabled
    */
   virtual void configure(
-    const nav2::LifecycleNode::WeakPtr & parent, const std::string & name) = 0;
+    const nav2::LifecycleNode::WeakPtr & parent, const std::string & name,
+    nav2::TransformManager::SharedPtr transform_manager,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker) = 0;
 
   /**
    * @brief Method to cleanup resources used.

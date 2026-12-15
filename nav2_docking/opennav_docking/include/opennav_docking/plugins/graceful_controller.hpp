@@ -23,8 +23,10 @@
 
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
+#include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 #include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "opennav_docking_core/controller.hpp"
 
 namespace opennav_docking
@@ -47,13 +49,12 @@ public:
   ~GracefulController() override;
 
   /**
-   * @brief Configure ROS 2 parameters.
-   *
-   * @param parent Lifecycle node
-   * @param name Name of this controller, the namespace of its parameters
+   * @copydoc opennav_docking_core::Controller::configure
    */
   void configure(
-    const nav2::LifecycleNode::WeakPtr & parent, const std::string & name) override;
+    const nav2::LifecycleNode::WeakPtr & parent, const std::string & name,
+    nav2::TransformManager::SharedPtr transform_manager,
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker) override;
 
   /**
    * @brief Method to cleanup resources used on shutdown.
@@ -119,6 +120,8 @@ protected:
   rclcpp::Logger logger_{rclcpp::get_logger("Controller")};
   std::string name_;
   nav2::LifecycleNode::WeakPtr node_;
+  nav2::TransformManager::SharedPtr transform_manager_;
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;
   // Smooth control law
   std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
   double k_phi_, k_delta_, beta_, lambda_;

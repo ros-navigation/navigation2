@@ -131,7 +131,7 @@ bool ControllerManager::initialize(
       RCLCPP_INFO(
         logger_, "Created docking controller plugin %s of type %s",
         name.c_str(), plugin_type.c_str());
-      controller->configure(node, name);
+      controller->configure(node, name, transform_manager_, collision_checker_);
       opennav_docking_core::CollisionParams params;
       params.projection_time = node->declare_or_get_parameter(
         name + ".projection_time", params.projection_time);

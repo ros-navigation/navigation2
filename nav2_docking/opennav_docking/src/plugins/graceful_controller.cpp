@@ -27,7 +27,9 @@ namespace opennav_docking
 {
 
 void GracefulController::configure(
-  const nav2::LifecycleNode::WeakPtr & parent, const std::string & name)
+  const nav2::LifecycleNode::WeakPtr & parent, const std::string & name,
+  nav2::TransformManager::SharedPtr transform_manager,
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker)
 {
   node_ = parent;
   auto node = node_.lock();
@@ -36,6 +38,8 @@ void GracefulController::configure(
   }
   name_ = name;
   logger_ = node->get_logger();
+  transform_manager_ = transform_manager;
+  collision_checker_ = collision_checker;
 
   k_phi_ = node->declare_or_get_parameter(name_ + ".k_phi", 3.0);
   k_delta_ = node->declare_or_get_parameter(name_ + ".k_delta", 2.0);
@@ -72,6 +76,8 @@ void GracefulController::cleanup()
   post_set_params_handler_.reset();
   on_set_params_handler_.reset();
   control_law_.reset();
+  collision_checker_.reset();
+  transform_manager_.reset();
 }
 
 geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
