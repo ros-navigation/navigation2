@@ -37,6 +37,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <random>
 #include <vector>
 
 #include "nav2_costmap_2d/costmap_2d.hpp"
@@ -889,6 +890,135 @@ TEST_F(TestNode, testCustomInscribedRadius)
   }
 
   ilayer->deactivate();
+}
+
+// Compare the inflation of random maps (sparse, dense, thin walls, unknown cells, partial update
+// windows, maps smaller than the inflation radius) against a brute-force reference that checks
+// every obstacle within the inflation radius of every cell.
+TEST_F(TestNode, testInflationMatchesBruteForceReference)
+{
+  const double resolution = 0.1;
+  const double inflation_radius = 0.7;  // 7 cells
+  const unsigned int inflation_cells = 7;
+
+  struct Mode
+  {
+    bool inflate_unknown;
+    bool inflate_around_unknown;
+  };
+  const std::vector<Mode> modes = {{false, false}, {true, false}, {false, true}, {true, true}};
+
+  std::mt19937 gen(12345);
+  for (const Mode & mode : modes) {
+    std::vector<rclcpp::Parameter> parameters;
+    parameters.push_back(rclcpp::Parameter("inflation.cost_scaling_factor", 3.0));
+    parameters.push_back(rclcpp::Parameter("inflation.inflation_radius", inflation_radius));
+    parameters.push_back(rclcpp::Parameter("inflation.inflate_unknown", mode.inflate_unknown));
+    parameters.push_back(
+      rclcpp::Parameter("inflation.inflate_around_unknown", mode.inflate_around_unknown));
+    initNode(parameters);
+
+    for (int trial = 0; trial < 40; ++trial) {
+      std::uniform_int_distribution<int> size_dist(1, 70);
+      const unsigned int size_x = size_dist(gen);
+      const unsigned int size_y = size_dist(gen);
+      static const double densities[] = {0.0, 0.004, 0.03, 0.15, 0.6};
+      const double density = densities[trial % 5];
+      const bool walls = (trial % 3 == 0);
+
+      nav2::TransformManager transform_manager(node_, false);
+      nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+      layers.resizeMap(size_x, size_y, resolution, 0, 0);
+      setRadii(layers, 0.2, 0.2);
+      std::shared_ptr<nav2_costmap_2d::InflationLayer> ilayer = nullptr;
+      addInflationLayer(layers, transform_manager, node_, ilayer);
+
+      nav2_costmap_2d::Costmap2D * costmap = layers.getCostmap();
+      std::uniform_real_distribution<double> uniform(0.0, 1.0);
+      for (unsigned int y = 0; y < size_y; ++y) {
+        for (unsigned int x = 0; x < size_x; ++x) {
+          unsigned char cost = nav2_costmap_2d::FREE_SPACE;
+          if (uniform(gen) < density) {
+            cost = nav2_costmap_2d::LETHAL_OBSTACLE;
+          } else if (uniform(gen) < 0.05) {
+            cost = nav2_costmap_2d::NO_INFORMATION;
+          } else if (uniform(gen) < 0.02) {
+            cost = 50;
+          }
+          if (walls && (x == size_x / 3 || y == size_y / 2) && uniform(gen) < 0.9) {
+            cost = nav2_costmap_2d::LETHAL_OBSTACLE;
+          }
+          costmap->setCost(x, y, cost);
+        }
+      }
+      const std::vector<unsigned char> before(
+        costmap->getCharMap(), costmap->getCharMap() + size_x * size_y);
+
+      std::uniform_int_distribution<int> win_x(0, size_x), win_y(0, size_y);
+      int min_i = 0, min_j = 0, max_i = size_x, max_j = size_y;
+      if (trial % 2 == 1) {
+        min_i = win_x(gen); max_i = win_x(gen); min_j = win_y(gen); max_j = win_y(gen);
+        if (min_i > max_i) {std::swap(min_i, max_i);}
+        if (min_j > max_j) {std::swap(min_j, max_j);}
+      }
+      ilayer->updateCosts(*costmap, min_i, min_j, max_i, max_j);
+
+      auto is_obstacle = [&](unsigned char c) {
+          return c == nav2_costmap_2d::LETHAL_OBSTACLE ||
+                 (mode.inflate_around_unknown && c == nav2_costmap_2d::NO_INFORMATION);
+        };
+      const float radius_f = static_cast<float>(inflation_cells);
+      const int lut_max = static_cast<int>(inflation_cells * 100 + 1);
+      for (unsigned int y = 0; y < size_y; ++y) {
+        for (unsigned int x = 0; x < size_x; ++x) {
+          const unsigned char old_cost = before[y * size_x + x];
+          unsigned char expected = old_cost;
+          const bool in_window = static_cast<int>(x) >= min_i && static_cast<int>(x) < max_i &&
+            static_cast<int>(y) >= min_j && static_cast<int>(y) < max_j;
+          if (in_window) {
+            int best_sq = -1;
+            for (int oy = std::max(0, static_cast<int>(y) - 7);
+              oy <= std::min(static_cast<int>(size_y) - 1, static_cast<int>(y) + 7); ++oy)
+            {
+              for (int ox = std::max(0, static_cast<int>(x) - 7);
+                ox <= std::min(static_cast<int>(size_x) - 1, static_cast<int>(x) + 7); ++ox)
+              {
+                if (!is_obstacle(before[oy * size_x + ox])) {
+                  continue;
+                }
+                const int dx = ox - static_cast<int>(x);
+                const int dy = oy - static_cast<int>(y);
+                const int sq = dx * dx + dy * dy;
+                if (best_sq < 0 || sq < best_sq) {
+                  best_sq = sq;
+                }
+              }
+            }
+            if (best_sq >= 0) {
+              const float distance = std::sqrt(static_cast<float>(best_sq));
+              if (distance <= radius_f) {
+                const int d_scaled = std::min(lut_max, static_cast<int>(distance * 100 + 0.5f));
+                const unsigned char cost = ilayer->computeCost(d_scaled / 100.0);
+                if (old_cost == nav2_costmap_2d::NO_INFORMATION &&
+                  (mode.inflate_unknown ? (cost > nav2_costmap_2d::FREE_SPACE) :
+                  (cost >= nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE)))
+                {
+                  expected = cost;
+                } else {
+                  expected = std::max(old_cost, cost);
+                }
+              }
+            }
+          }
+          ASSERT_EQ(static_cast<int>(costmap->getCost(x, y)), static_cast<int>(expected))
+            << "mode (" << mode.inflate_unknown << "," << mode.inflate_around_unknown
+            << ") trial " << trial << " map " << size_x << "x" << size_y << " window ["
+            << min_i << "," << max_i << ")x[" << min_j << "," << max_j << ") cell (" << x << ","
+            << y << ") old cost " << static_cast<int>(old_cost);
+        }
+      }
+    }
+  }
 }
 
 int main(int argc, char ** argv)

@@ -560,6 +560,16 @@ BENCHMARK_REGISTER_F(InflationLayerFixture, UpdateCosts)
 ->Unit(benchmark::kMillisecond);
 
 // ========================================
+// Mostly free space (rolling-window local costmaps, large sparse global maps)
+// ========================================
+BENCHMARK_REGISTER_F(InflationLayerFixture, UpdateCosts)
+->Args({240, 240, 1, 55, 5, 30})          // 12x12m rolling window, 1% occupied
+->Args({240, 240, 5, 55, 5, 30})          // 12x12m rolling window, 5% occupied
+->Args({240, 240, 20, 55, 5, 30})         // 12x12m rolling window, 20% occupied
+->Args({1000, 1000, 1, 100, 5, 30})       // 50x50m, 1% occupied
+->Unit(benchmark::kMillisecond);
+
+// ========================================
 // Small Maps (Quick Tests)
 // ========================================
 BENCHMARK_REGISTER_F(InflationLayerFixture, UpdateCosts)

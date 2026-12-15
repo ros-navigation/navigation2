@@ -14,8 +14,10 @@
 
 #include "nav2_costmap_2d/inflation_layer.hpp"
 
+#include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <vector>
 #include <algorithm>
 #include <utility>
@@ -298,51 +300,145 @@ InflationLayer::updateCosts(
   min_j = std::max(0, min_j);
   max_i = std::min(static_cast<int>(size_x), max_i);
   max_j = std::min(static_cast<int>(size_y), max_j);
+  if (min_i >= max_i || min_j >= max_j) {
+    setCurrent(true);
+    return;
+  }
 
-  // Compute padded ROI bounds for distance transform
-  const int padding = static_cast<int>(cell_inflation_radius_);
-  int roi_min_i = std::max(0, min_i - padding);
-  int roi_min_j = std::max(0, min_j - padding);
-  int roi_max_i = std::min(static_cast<int>(size_x), max_i + padding);
-  int roi_max_j = std::min(static_cast<int>(size_y), max_j + padding);
-
+  // Obstacles farther than the inflation radius cannot change any cost inside the update window,
+  // so the transform only needs the window padded by that radius.
+  const int radius = static_cast<int>(cell_inflation_radius_);
+  const int roi_min_i = std::max(0, min_i - radius);
+  const int roi_min_j = std::max(0, min_j - radius);
+  const int roi_max_i = std::min(static_cast<int>(size_x), max_i + radius);
+  const int roi_max_j = std::min(static_cast<int>(size_y), max_j + radius);
   const int roi_width = roi_max_i - roi_min_i;
   const int roi_height = roi_max_j - roi_min_j;
 
-  // Create distance map: obstacles = 0, free space = INF
-  MatrixXfRM distance_map(roi_height, roi_width);
-
-  // Initialize mask (parallelized)
-#ifdef _OPENMP
-  const int num_threads = getOptimalThreadCount();
-  #pragma omp parallel for num_threads(num_threads) schedule(dynamic, 16)
-#endif
-  for (int y = 0; y < roi_height; y++) {
-    const int src_y = y + roi_min_j;
-    for (int x = 0; x < roi_width; x++) {
-      const int src_x = x + roi_min_i;
-      const unsigned char cell = master_array[src_y * size_x + src_x];
-
-      if (inflate_around_unknown_) {
-        // Treat both LETHAL_OBSTACLE and NO_INFORMATION as obstacles
-        distance_map(y,
-            x) = (cell != LETHAL_OBSTACLE &&
-          cell != NO_INFORMATION) ? DistanceTransform::DT_INF : 0.0f;
-      } else {
-        // Only LETHAL_OBSTACLE is treated as obstacle
-        distance_map(y, x) = (cell != LETHAL_OBSTACLE) ? DistanceTransform::DT_INF : 0.0f;
-      }
+  // Pass 1: distance in cells from every cell of the ROI to the nearest obstacle of its own
+  // column, saturated just above the inflation radius. Obstacles are 0 and everything else starts
+  // at the saturation value, so this is two cache-friendly row-by-row sweeps (down, then up).
+  const uint16_t saturation = static_cast<uint16_t>(
+    std::min<int>(radius + 1, std::numeric_limits<uint16_t>::max()));
+  std::unique_ptr<uint16_t[]> column_dist(new uint16_t[static_cast<size_t>(roi_width) *
+    roi_height]);
+  bool has_obstacle = false;
+  for (int y = 0; y < roi_height; ++y) {
+    const unsigned char * src = master_array + static_cast<size_t>(y + roi_min_j) * size_x +
+      roi_min_i;
+    uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
+    const uint16_t * above = (y > 0) ? row - roi_width : nullptr;
+    for (int x = 0; x < roi_width; ++x) {
+      const bool is_obstacle = inflate_around_unknown_ ?
+        (src[x] == LETHAL_OBSTACLE || src[x] == NO_INFORMATION) : (src[x] == LETHAL_OBSTACLE);
+      const uint16_t from_above = above ?
+        static_cast<uint16_t>(std::min<int>(above[x] + 1, saturation)) : saturation;
+      row[x] = is_obstacle ? 0 : from_above;
+      has_obstacle |= is_obstacle;
+    }
+  }
+  if (!has_obstacle) {
+    // Every distance is beyond the inflation radius: nothing to inflate.
+    setCurrent(true);
+    return;
+  }
+  for (int y = roi_height - 2; y >= 0; --y) {
+    uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
+    const uint16_t * below = row + roi_width;
+    for (int x = 0; x < roi_width; ++x) {
+      row[x] = std::min<uint16_t>(row[x], static_cast<uint16_t>(
+            std::min<int>(below[x] + 1, saturation)));
     }
   }
 
-  // Perform Felzenszwalb-Huttenlocher distance transform
-  DistanceTransform::distanceTransform2D(distance_map, roi_height, roi_width);
+  // Pass 2: Euclidean distance along each row of the update window (Felzenszwalb-Huttenlocher on
+  // the squared column distances), followed by the cost lookup. Only the spans of a row that are
+  // within the inflation radius of a cell with a close obstacle in its column are transformed;
+  // everything else is farther than the radius from every obstacle and keeps its cost.
+  const float cell_inflation_radius_f = static_cast<float>(cell_inflation_radius_);
+  const float radius_squared = cell_inflation_radius_f * cell_inflation_radius_f;
+  const int lut_max = static_cast<int>(cost_lut_.size() - 1);
+  const unsigned char * lut_data = cost_lut_.data();
+  const int lut_precision = COST_LUT_PRECISION;
+  const bool inflate_unk = inflate_unknown_;
 
-  // Apply inflation costs
-  applyInflation(
-    master_array, distance_map,
-    min_i, min_j, max_i, max_j,
-    roi_min_i, roi_min_j, size_x);
+#ifdef _OPENMP
+  const int num_threads = getOptimalThreadCount();
+  #pragma omp parallel num_threads(num_threads)
+#endif
+  {
+    std::vector<float> sq_dist_in(roi_width);
+    std::vector<float> sq_dist_out(roi_width);
+    std::vector<float> envelope_bounds(roi_width + 1);
+    std::vector<int> envelope_sites(roi_width);
+
+#ifdef _OPENMP
+    #pragma omp for schedule(dynamic, 16)
+#endif
+    for (int j = min_j; j < max_j; ++j) {
+      const uint16_t * row_dist = column_dist.get() + static_cast<size_t>(j - roi_min_j) *
+        roi_width;
+      unsigned char * master_row = master_array + static_cast<size_t>(j) * size_x;
+
+      auto inflate_span = [&](int span_begin, int span_end) {
+          const int n = span_end - span_begin;
+          for (int x = 0; x < n; ++x) {
+            const int dy = row_dist[span_begin + x];
+            sq_dist_in[x] = dy > radius ? DistanceTransform::DT_INF : static_cast<float>(dy * dy);
+          }
+          DistanceTransform::distanceTransform1D(
+            sq_dist_in.data(), sq_dist_out.data(), n, envelope_sites.data(),
+            envelope_bounds.data());
+
+          const int begin_i = std::max(min_i, span_begin + roi_min_i);
+          const int end_i = std::min(max_i, span_end + roi_min_i);
+          for (int i = begin_i; i < end_i; ++i) {
+            const float sq_distance = sq_dist_out[i - roi_min_i - span_begin];
+            if (sq_distance > radius_squared) {
+              continue;
+            }
+            const float distance_cells = std::sqrt(sq_distance);
+            const unsigned char old_cost = master_row[i];
+            const unsigned int d_scaled = std::min(
+              static_cast<unsigned int>(lut_max),
+              static_cast<unsigned int>(distance_cells * lut_precision + 0.5f));
+            const unsigned char cost = lut_data[d_scaled];
+
+            if (old_cost == NO_INFORMATION &&
+              (inflate_unk ? (cost > FREE_SPACE) : (cost >= INSCRIBED_INFLATED_OBSTACLE)))
+            {
+              master_row[i] = cost;
+            } else {
+              master_row[i] = std::max(old_cost, cost);
+            }
+          }
+        };
+
+      // Merge the +-radius neighbourhoods of the columns that have an obstacle in range into
+      // spans and transform each span on its own.
+      int span_begin = -1;
+      int span_end = -1;
+      for (int x = 0; x < roi_width; ++x) {
+        if (row_dist[x] > radius) {
+          continue;
+        }
+        const int lo = std::max(0, x - radius);
+        const int hi = std::min(roi_width, x + radius + 1);
+        if (span_begin >= 0 && lo <= span_end) {
+          span_end = hi;
+        } else {
+          if (span_begin >= 0) {
+            inflate_span(span_begin, span_end);
+          }
+          span_begin = lo;
+          span_end = hi;
+        }
+      }
+      if (span_begin >= 0) {
+        inflate_span(span_begin, span_end);
+      }
+    }
+  }
 
   setCurrent(true);
 }
