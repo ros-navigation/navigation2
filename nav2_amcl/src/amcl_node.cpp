@@ -451,12 +451,11 @@ AmclNode::handleInitialPose(geometry_msgs::msg::PoseWithCovarianceStamped & msg)
   // intervening odometric change.
   geometry_msgs::msg::TransformStamped tx_odom;
 
-  rclcpp::Time rclcpp_time = now();
-
   // Check if the transform is available
   std::string tx_odom_result_error;
   const auto tx_odom_result = transform_manager_->getStampedTransform(
-    base_frame_id_, rclcpp::Time(msg.header.stamp), base_frame_id_, rclcpp_time,
+    base_frame_id_, rclcpp::Time(msg.header.stamp), base_frame_id_,
+    rclcpp::Time(0, 0, get_clock()->get_clock_type()),
     odom_frame_id_, 0.0, &tx_odom_result_error);
   if (!tx_odom_result) {
     // If we've never sent a transform, then this is normal, because the
