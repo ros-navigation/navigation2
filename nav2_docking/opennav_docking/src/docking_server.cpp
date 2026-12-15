@@ -533,12 +533,8 @@ bool DockingServer::approachDock(
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
-    if (!controller_manager_->computeVelocityCommand(
-        target_pose.pose, collision_pose.pose, command->twist, base_to_fixed_transform, true,
-        backward))
-    {
-      throw nav2_core::FailedToControl("Failed to get control");
-    }
+    command->twist = controller_manager_->computeVelocityCommand(
+      target_pose.pose, collision_pose.pose, base_to_fixed_transform, true, backward);
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
@@ -654,11 +650,8 @@ bool DockingServer::getCommandToPose(
       transform_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
-  if (!controller_manager_->computeVelocityCommand(
-      target_pose.pose, target_pose.pose, cmd, base_to_fixed_transform, is_docking, backward))
-  {
-    throw nav2_core::FailedToControl("Failed to get control");
-  }
+  cmd = controller_manager_->computeVelocityCommand(
+    target_pose.pose, target_pose.pose, base_to_fixed_transform, is_docking, backward);
 
   // Command is valid, but target is not reached
   return false;

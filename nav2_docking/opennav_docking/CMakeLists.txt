@@ -69,6 +69,7 @@ target_link_libraries(graceful_controller PUBLIC
   rcl_interfaces::rcl_interfaces
 )
 target_link_libraries(graceful_controller PRIVATE
+  nav2_core::nav2_core
   pluginlib::pluginlib
 )
 

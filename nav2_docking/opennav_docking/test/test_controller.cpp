@@ -25,6 +25,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "opennav_docking/controller_manager.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -58,8 +59,13 @@ public:
     base_to_fixed_transform.header.frame_id = fixed_frame_;
     base_to_fixed_transform.child_frame_id = base_frame_;
     base_to_fixed_transform.transform.rotation.w = 1.0;
-    return opennav_docking::ControllerManager::isTrajectoryCollisionFree(
-      target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
+    try {
+      controllers_.at(selected_controller_name_)->computeVelocityCommand(
+        target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
+    } catch (const nav2_core::FailedToControl &) {
+      return false;
+    }
+    return true;
   }
 
   void setCollisionTolerance(double tolerance)
@@ -232,8 +238,8 @@ TEST(ControllerTests, ObjectLifecycle)
   base_to_fixed_transform.header.stamp = node->now();
   base_to_fixed_transform.child_frame_id = "test_base_frame";
   base_to_fixed_transform.transform.rotation.w = 1.0;
-  EXPECT_TRUE(
-    controller->computeVelocityCommand(pose, pose, cmd_out, base_to_fixed_transform, true));
+  EXPECT_NO_THROW(
+    cmd_out = controller->computeVelocityCommand(pose, pose, base_to_fixed_transform, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }

@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,6 +21,9 @@
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter.hpp"
 #include "opennav_docking/plugins/graceful_controller.hpp"
+#include "nav2_core/docking_exceptions.hpp"
+#include "nav2_util/geometry_utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using rcl_interfaces::msg::ParameterType;
 
@@ -40,6 +44,7 @@ void GracefulController::configure(
   logger_ = node->get_logger();
   transform_manager_ = transform_manager;
   collision_checker_ = collision_checker;
+  trajectory_pub_ = node->create_publisher<nav_msgs::msg::Path>("docking_trajectory");
 
   k_phi_ = node->declare_or_get_parameter(name_ + ".k_phi", 3.0);
   k_delta_ = node->declare_or_get_parameter(name_ + ".k_delta", 2.0);
@@ -76,23 +81,86 @@ void GracefulController::cleanup()
   post_set_params_handler_.reset();
   on_set_params_handler_.reset();
   control_law_.reset();
+  trajectory_pub_.reset();
   collision_checker_.reset();
   transform_manager_.reset();
 }
 
 geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
-  const geometry_msgs::msg::Pose & pose, bool backward)
+  const geometry_msgs::msg::Pose & pose, const geometry_msgs::msg::Pose & collision_pose,
+  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
+  bool is_docking, bool backward)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  return control_law_->calculateRegularVelocity(pose, backward);
+  const auto cmd = control_law_->calculateRegularVelocity(pose, backward);
+  if (!isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
+    backward))
+  {
+    throw nav2_core::FailedToControl("Failed to get control");
+  }
+  return cmd;
 }
 
-geometry_msgs::msg::Pose GracefulController::predictNextPose(
-  const double dt, const geometry_msgs::msg::Pose & target,
-  const geometry_msgs::msg::Pose & current, bool backward)
+bool GracefulController::isTrajectoryCollisionFree(
+  const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
+  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
+  bool is_docking, bool backward)
 {
-  std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  return control_law_->calculateNextPose(dt, target, current, backward);
+  // Visualization of the trajectory
+  auto trajectory = std::make_unique<nav_msgs::msg::Path>();
+  trajectory->header.frame_id = base_to_fixed_transform.child_frame_id;
+  trajectory->header.stamp = base_to_fixed_transform.header.stamp;
+
+  // First pose
+  geometry_msgs::msg::PoseStamped next_pose;
+  next_pose.header.frame_id = base_to_fixed_transform.child_frame_id;
+  trajectory->poses.push_back(next_pose);
+
+  const auto & params = getCollisionParams();
+
+  // Generate path
+  double distance = std::numeric_limits<double>::max();
+  unsigned int max_iter =
+    static_cast<unsigned int>(ceil(params.projection_time / params.simulation_time_step));
+
+  do{
+    // Apply velocities to calculate next pose
+    next_pose.pose = control_law_->calculateNextPose(
+      params.simulation_time_step, target_pose, next_pose.pose, backward);
+
+    // Add the pose to the trajectory for visualization
+    trajectory->poses.push_back(next_pose);
+
+    // Transform pose from base_frame into fixed_frame
+    geometry_msgs::msg::PoseStamped local_pose = next_pose;
+    local_pose.header.stamp = trajectory->header.stamp;
+    tf2::doTransform(local_pose, local_pose, base_to_fixed_transform);
+
+    // Determine the distance at which to check for collisions
+    // Skip the final segment of the trajectory for docking
+    // and the initial segment for undocking
+    // This avoids false positives when the robot is at the dock
+    distance = nav2_util::geometry_utils::euclidean_distance(collision_pose, next_pose.pose);
+    double dock_collision_distance = is_docking ? distance :
+      std::hypot(next_pose.pose.position.x, next_pose.pose.position.y);
+
+    // If this distance is greater than the dock_collision_threshold, check for collisions
+    if (collision_checker_ &&
+      dock_collision_distance > params.dock_collision_threshold &&
+      !collision_checker_->isCollisionFree(local_pose.pose))
+    {
+      RCLCPP_WARN(
+        logger_, "Collision detected at pose: (%.2f, %.2f, %.2f) in frame %s",
+        local_pose.pose.position.x, local_pose.pose.position.y, local_pose.pose.position.z,
+        local_pose.header.frame_id.c_str());
+      trajectory_pub_->publish(std::move(trajectory));
+      return false;
+    }
+  }while(distance > 1e-2 && trajectory->poses.size() < max_iter);
+
+  trajectory_pub_->publish(std::move(trajectory));
+
+  return true;
 }
 
 rcl_interfaces::msg::SetParametersResult GracefulController::validateParameterUpdatesCallback(

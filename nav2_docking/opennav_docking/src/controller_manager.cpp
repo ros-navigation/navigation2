@@ -72,9 +72,6 @@ ControllerManager::ControllerManager(
   if (use_collision_detection_) {
     configureCollisionChecker(node, costmap_topic, footprint_topic, transform_tolerance_);
   }
-
-  trajectory_pub_ =
-    node->create_publisher<nav_msgs::msg::Path>("docking_trajectory");
 }
 
 void ControllerManager::activate()
@@ -99,7 +96,6 @@ ControllerManager::~ControllerManager()
     controller.second->cleanup();
   }
   controllers_.clear();
-  trajectory_pub_.reset();
   collision_checker_.reset();
   costmap_sub_.reset();
   footprint_sub_.reset();
@@ -182,16 +178,15 @@ void ControllerManager::selectController(const std::string & dock_type)
   controllers_.at(selected_controller_name_)->reset();
 }
 
-bool ControllerManager::computeVelocityCommand(
+geometry_msgs::msg::Twist ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::Pose & pose,
-  const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
+  const geometry_msgs::msg::Pose & collision_pose,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  cmd = controllers_.at(selected_controller_name_)->computeVelocityCommand(pose, backward);
-  return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
-    backward);
+  return controllers_.at(selected_controller_name_)->computeVelocityCommand(
+    pose, collision_pose, base_to_fixed_transform, is_docking, backward);
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
@@ -217,69 +212,6 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   }
 
   return cmd_vel;
-}
-
-bool ControllerManager::isTrajectoryCollisionFree(
-  const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
-  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-  bool is_docking, bool backward)
-{
-  // Visualization of the trajectory
-  auto trajectory = std::make_unique<nav_msgs::msg::Path>();
-  trajectory->header.frame_id = base_frame_;
-  trajectory->header.stamp = base_to_fixed_transform.header.stamp;
-
-  // First pose
-  geometry_msgs::msg::PoseStamped next_pose;
-  next_pose.header.frame_id = base_frame_;
-  trajectory->poses.push_back(next_pose);
-
-  const auto & controller = controllers_.at(selected_controller_name_);
-  const auto & params = controller->getCollisionParams();
-
-  // Generate path
-  double distance = std::numeric_limits<double>::max();
-  unsigned int max_iter =
-    static_cast<unsigned int>(ceil(params.projection_time / params.simulation_time_step));
-
-  do{
-    // Apply velocities to calculate next pose
-    next_pose.pose = controller->predictNextPose(
-      params.simulation_time_step, target_pose, next_pose.pose, backward);
-
-    // Add the pose to the trajectory for visualization
-    trajectory->poses.push_back(next_pose);
-
-    // Transform pose from base_frame into fixed_frame
-    geometry_msgs::msg::PoseStamped local_pose = next_pose;
-    local_pose.header.stamp = trajectory->header.stamp;
-    tf2::doTransform(local_pose, local_pose, base_to_fixed_transform);
-
-    // Determine the distance at which to check for collisions
-    // Skip the final segment of the trajectory for docking
-    // and the initial segment for undocking
-    // This avoids false positives when the robot is at the dock
-    distance = nav2_util::geometry_utils::euclidean_distance(collision_pose, next_pose.pose);
-    double dock_collision_distance = is_docking ? distance :
-      std::hypot(next_pose.pose.position.x, next_pose.pose.position.y);
-
-    // If this distance is greater than the dock_collision_threshold, check for collisions
-    if (use_collision_detection_ &&
-      dock_collision_distance > params.dock_collision_threshold &&
-      !collision_checker_->isCollisionFree(local_pose.pose))
-    {
-      RCLCPP_WARN(
-        logger_, "Collision detected at pose: (%.2f, %.2f, %.2f) in frame %s",
-        local_pose.pose.position.x, local_pose.pose.position.y, local_pose.pose.position.z,
-        local_pose.header.frame_id.c_str());
-      trajectory_pub_->publish(std::move(trajectory));
-      return false;
-    }
-  }while(distance > 1e-2 && trajectory->poses.size() < max_iter);
-
-  trajectory_pub_->publish(std::move(trajectory));
-
-  return true;
 }
 
 void ControllerManager::configureCollisionChecker(

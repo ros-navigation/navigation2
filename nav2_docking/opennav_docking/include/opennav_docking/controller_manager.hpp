@@ -27,7 +27,6 @@
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
-#include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 #include "opennav_docking_core/controller.hpp"
@@ -73,15 +72,15 @@ public:
    * @brief Compute a velocity command using control law.
    * @param pose Target pose, in robot centric coordinates.
    * @param collision_pose The pose to use for collision checking, if different than target pose.
-   * @param cmd Command velocity.
    * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
-   * @returns True if command is valid, false otherwise.
+   * @returns Command velocity.
+   * @throws nav2_core::FailedToControl if the trajectory is not collision free.
    */
-  bool computeVelocityCommand(
+  geometry_msgs::msg::Twist computeVelocityCommand(
     const geometry_msgs::msg::Pose & pose,
-    const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
+    const geometry_msgs::msg::Pose & collision_pose,
     const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
     bool is_docking, bool backward = false);
 
@@ -113,21 +112,6 @@ public:
   void selectController(const std::string & dock_type);
 
 protected:
-  /**
-   * @brief Check if a trajectory is collision free.
-   *
-   * @param target_pose Target pose, in robot centric coordinates.
-   * @param collision_pose The pose to use for collision checking, if different than target pose.
-   * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
-   * @param is_docking If true, robot is docking. If false, robot is undocking.
-   * @param backward If true, robot will drive backwards to goal.
-   * @return True if trajectory is collision free.
-   */
-  bool isTrajectoryCollisionFree(
-    const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-    bool is_docking, bool backward = false);
-
   /**
    * @brief Validate incoming parameter updates before applying them.
    * This callback is triggered when one or more parameters are about to be updated.
@@ -173,9 +157,6 @@ protected:
   std::string selected_controller_name_;
   // Controller name of each dock type
   std::unordered_map<std::string, std::string> dock_type_controllers_;
-
-  // The trajectory of the robot while dock / undock for visualization / debug purposes
-  nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;
 
   // Used for collision checking
   bool use_collision_detection_;
