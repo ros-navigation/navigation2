@@ -44,7 +44,7 @@ public:
     const nav2::LifecycleNode::SharedPtr & node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::string fixed_frame, std::string base_frame)
-  : ControllerManager(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
+  : ControllerManager(node, transform_manager, base_frame), node_(node), fixed_frame_(fixed_frame)
   {
     EXPECT_TRUE(initialize(node, {"test_dock"}));
     selectController("test_dock");
@@ -61,7 +61,7 @@ public:
     base_to_fixed_transform.transform.rotation.w = 1.0;
     try {
       controllers_.at(selected_controller_name_)->computeVelocityCommand(
-        target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
+        target_pose, base_to_fixed_transform, is_docking, backward);
     } catch (const nav2_core::FailedToControl &) {
       return false;
     }
@@ -70,15 +70,14 @@ public:
 
   void setCollisionTolerance(double tolerance)
   {
-    auto & controller = controllers_.at(selected_controller_name_);
-    auto params = controller->getCollisionParams();
-    params.dock_collision_threshold = tolerance;
-    controller->setCollisionParams(params);
+    node_->set_parameter(
+      rclcpp::Parameter(selected_controller_name_ + ".dock_collision_threshold", tolerance));
   }
 
   std::string getSelectedControllerName() const {return selected_controller_name_;}
 
 private:
+  nav2::LifecycleNode::SharedPtr node_;
   std::string fixed_frame_;
 };
 
@@ -239,7 +238,7 @@ TEST(ControllerTests, ObjectLifecycle)
   base_to_fixed_transform.child_frame_id = "test_base_frame";
   base_to_fixed_transform.transform.rotation.w = 1.0;
   EXPECT_NO_THROW(
-    cmd_out = controller->computeVelocityCommand(pose, pose, base_to_fixed_transform, true));
+    cmd_out = controller->computeVelocityCommand(pose, base_to_fixed_transform, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }

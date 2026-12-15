@@ -71,7 +71,6 @@ public:
   /**
    * @brief Compute a velocity command using control law.
    * @param pose Target pose, in robot centric coordinates.
-   * @param collision_pose The pose to use for collision checking, if different than target pose.
    * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
@@ -80,7 +79,6 @@ public:
    */
   geometry_msgs::msg::Twist computeVelocityCommand(
     const geometry_msgs::msg::Pose & pose,
-    const geometry_msgs::msg::Pose & collision_pose,
     const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
     bool is_docking, bool backward = false);
 

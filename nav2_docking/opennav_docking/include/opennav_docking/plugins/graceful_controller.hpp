@@ -77,7 +77,7 @@ public:
    * @copydoc opennav_docking_core::Controller::computeVelocityCommand
    */
   geometry_msgs::msg::Twist computeVelocityCommand(
-    const geometry_msgs::msg::Pose & pose, const geometry_msgs::msg::Pose & collision_pose,
+    const geometry_msgs::msg::Pose & pose,
     const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
     bool is_docking, bool backward) override;
 
@@ -132,6 +132,12 @@ protected:
   std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
   double k_phi_, k_delta_, beta_, lambda_;
   double slowdown_radius_, deceleration_max_, v_linear_min_, v_linear_max_, v_angular_max_;
+  // Time window to look ahead for collisions [s]
+  double projection_time_;
+  // Time step for projection time window [s]
+  double simulation_time_step_;
+  // Distance from the dock pose to ignore collisions [m]
+  double dock_collision_threshold_;
 };
 
 }  // namespace opennav_docking

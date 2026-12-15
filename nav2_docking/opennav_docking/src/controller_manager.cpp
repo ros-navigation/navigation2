@@ -19,10 +19,8 @@
 #include "rclcpp/logging.hpp"
 #include "rclcpp/parameter.hpp"
 #include "opennav_docking/controller_manager.hpp"
-#include "nav2_util/geometry_utils.hpp"
 #include "nav2_util/string_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "tf2/utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 
 using rcl_interfaces::msg::ParameterType;
@@ -128,14 +126,6 @@ bool ControllerManager::initialize(
         logger_, "Created docking controller plugin %s of type %s",
         name.c_str(), plugin_type.c_str());
       controller->configure(node, name, transform_manager_, collision_checker_);
-      opennav_docking_core::CollisionParams params;
-      params.projection_time = node->declare_or_get_parameter(
-        name + ".projection_time", params.projection_time);
-      params.simulation_time_step = node->declare_or_get_parameter(
-        name + ".simulation_time_step", params.simulation_time_step);
-      params.dock_collision_threshold = node->declare_or_get_parameter(
-        name + ".dock_collision_threshold", params.dock_collision_threshold);
-      controller->setCollisionParams(params);
       controller->reset();
       controllers_.insert({name, controller});
     } catch (const std::exception & ex) {
@@ -180,13 +170,12 @@ void ControllerManager::selectController(const std::string & dock_type)
 
 geometry_msgs::msg::Twist ControllerManager::computeVelocityCommand(
   const geometry_msgs::msg::Pose & pose,
-  const geometry_msgs::msg::Pose & collision_pose,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   return controllers_.at(selected_controller_name_)->computeVelocityCommand(
-    pose, collision_pose, base_to_fixed_transform, is_docking, backward);
+    pose, base_to_fixed_transform, is_docking, backward);
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
@@ -229,8 +218,7 @@ rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpd
   const std::vector<rclcpp::Parameter> & parameters)
 {
   static const std::vector<std::string> params_to_validate{
-    ".rotate_to_heading_angular_vel", ".rotate_to_heading_max_angular_accel",
-    ".projection_time", ".simulation_time_step", ".dock_collision_threshold"};
+    ".rotate_to_heading_angular_vel", ".rotate_to_heading_max_angular_accel"};
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
   for (const auto & parameter : parameters) {
@@ -278,18 +266,6 @@ ControllerManager::updateParametersCallback(const std::vector<rclcpp::Parameter>
       } else if (name == "rotate_to_heading_max_angular_accel") {
         rotate_to_heading_max_angular_accel_ = value;
       }
-    }
-    const auto it = controllers_.find(ns);
-    if (it != controllers_.end()) {
-      auto params = it->second->getCollisionParams();
-      if (name == "projection_time") {
-        params.projection_time = value;
-      } else if (name == "simulation_time_step") {
-        params.simulation_time_step = value;
-      } else if (name == "dock_collision_threshold") {
-        params.dock_collision_threshold = value;
-      }
-      it->second->setCollisionParams(params);
     }
   }
 }

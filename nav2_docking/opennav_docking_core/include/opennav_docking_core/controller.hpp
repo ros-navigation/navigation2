@@ -30,20 +30,6 @@ namespace opennav_docking_core
 {
 
 /**
- * @struct CollisionParams
- * @brief Controller specific collision parameters
- */
-struct CollisionParams
-{
-  // Time window to look ahead for collisions [s]
-  double projection_time{5.0};
-  // Time step for projection time window [s]
-  double simulation_time_step{0.1};
-  // Distance from the dock pose to ignore collisions [m]
-  double dock_collision_threshold{0.3};
-};
-
-/**
  * @class Controller
  * @brief Abstract interface for a docking controller for the docking server
  */
@@ -92,7 +78,6 @@ public:
   /**
    * @brief Compute a velocity command using control law.
    * @param pose Target pose, in robot centric coordinates.
-   * @param collision_pose The pose to use for collision checking, if different than target pose.
    * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
@@ -100,24 +85,9 @@ public:
    * @throws nav2_core::FailedToControl if the trajectory is not collision free.
    */
   virtual geometry_msgs::msg::Twist computeVelocityCommand(
-    const geometry_msgs::msg::Pose & pose, const geometry_msgs::msg::Pose & collision_pose,
+    const geometry_msgs::msg::Pose & pose,
     const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
     bool is_docking, bool backward) = 0;
-
-  /**
-   * @brief Get the collision parameters.
-   * @returns Collision parameters.
-   */
-  const CollisionParams & getCollisionParams() const {return collision_params_;}
-
-  /**
-   * @brief Set the collision parameters.
-   * @param params Collision parameters.
-   */
-  void setCollisionParams(const CollisionParams & params) {collision_params_ = params;}
-
-private:
-  CollisionParams collision_params_;
 };
 
 }  // namespace opennav_docking_core

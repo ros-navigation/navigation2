@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -23,6 +24,7 @@
 #include "opennav_docking/plugins/graceful_controller.hpp"
 #include "nav2_core/docking_exceptions.hpp"
 #include "nav2_util/geometry_utils.hpp"
+#include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using rcl_interfaces::msg::ParameterType;
@@ -55,6 +57,10 @@ void GracefulController::configure(
   v_angular_max_ = node->declare_or_get_parameter(name_ + ".v_angular_max", 0.75);
   slowdown_radius_ = node->declare_or_get_parameter(name_ + ".slowdown_radius", 0.25);
   deceleration_max_ = node->declare_or_get_parameter(name_ + ".deceleration_max", 2.5);
+  projection_time_ = node->declare_or_get_parameter(name_ + ".projection_time", 5.0);
+  simulation_time_step_ = node->declare_or_get_parameter(name_ + ".simulation_time_step", 0.1);
+  dock_collision_threshold_ =
+    node->declare_or_get_parameter(name_ + ".dock_collision_threshold", 0.3);
 
   control_law_ = std::make_unique<nav2_graceful_controller::SmoothControlLaw>(
     k_phi_, k_delta_, beta_, lambda_, slowdown_radius_, deceleration_max_,
@@ -87,13 +93,26 @@ void GracefulController::cleanup()
 }
 
 geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
-  const geometry_msgs::msg::Pose & pose, const geometry_msgs::msg::Pose & collision_pose,
+  const geometry_msgs::msg::Pose & pose,
   const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
+  geometry_msgs::msg::Pose target_pose = pose;
+  if (is_docking) {
+    // The control law can get jittery when close to the end when atan2's can explode.
+    // Thus, we backward project the controller's target pose a little bit after the
+    // dock so that the robot never gets to the end of the spiral before its in contact
+    // with the dock to stop the docking procedure.
+    const double backward_projection = 0.25;
+    // The target pose points at the robot when moving backwards, so project along the dock pose
+    const double yaw = tf2::getYaw(target_pose.orientation) + (backward ? M_PI : 0.0);
+    target_pose.position.x += cos(yaw) * backward_projection;
+    target_pose.position.y += sin(yaw) * backward_projection;
+  }
+
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
-  const auto cmd = control_law_->calculateRegularVelocity(pose, backward);
-  if (!isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
+  const auto cmd = control_law_->calculateRegularVelocity(target_pose, backward);
+  if (!isTrajectoryCollisionFree(target_pose, pose, base_to_fixed_transform, is_docking,
     backward))
   {
     throw nav2_core::FailedToControl("Failed to get control");
@@ -116,17 +135,15 @@ bool GracefulController::isTrajectoryCollisionFree(
   next_pose.header.frame_id = base_to_fixed_transform.child_frame_id;
   trajectory->poses.push_back(next_pose);
 
-  const auto & params = getCollisionParams();
-
   // Generate path
   double distance = std::numeric_limits<double>::max();
   unsigned int max_iter =
-    static_cast<unsigned int>(ceil(params.projection_time / params.simulation_time_step));
+    static_cast<unsigned int>(ceil(projection_time_ / simulation_time_step_));
 
   do{
     // Apply velocities to calculate next pose
     next_pose.pose = control_law_->calculateNextPose(
-      params.simulation_time_step, target_pose, next_pose.pose, backward);
+      simulation_time_step_, target_pose, next_pose.pose, backward);
 
     // Add the pose to the trajectory for visualization
     trajectory->poses.push_back(next_pose);
@@ -146,7 +163,7 @@ bool GracefulController::isTrajectoryCollisionFree(
 
     // If this distance is greater than the dock_collision_threshold, check for collisions
     if (collision_checker_ &&
-      dock_collision_distance > params.dock_collision_threshold &&
+      dock_collision_distance > dock_collision_threshold_ &&
       !collision_checker_->isCollisionFree(local_pose.pose))
     {
       RCLCPP_WARN(
@@ -217,6 +234,12 @@ GracefulController::updateParametersCallback(const std::vector<rclcpp::Parameter
         slowdown_radius_ = parameter.as_double();
       } else if (param_name == name_ + ".deceleration_max") {
         deceleration_max_ = parameter.as_double();
+      } else if (param_name == name_ + ".projection_time") {
+        projection_time_ = parameter.as_double();
+      } else if (param_name == name_ + ".simulation_time_step") {
+        simulation_time_step_ = parameter.as_double();
+      } else if (param_name == name_ + ".dock_collision_threshold") {
+        dock_collision_threshold_ = parameter.as_double();
       }
 
       // Update the smooth control law with the new params
