@@ -104,6 +104,7 @@ void addRangeLayer(
   rlayer = std::make_shared<nav2_costmap_2d::RangeSensorLayer>();
   rlayer->initialize(&layers, "range", &transform_manager, node, callback_group);
   layers.addPlugin(std::shared_ptr<nav2_costmap_2d::Layer>(rlayer));
+  rlayer->activate();
 }
 
 void addObservation(

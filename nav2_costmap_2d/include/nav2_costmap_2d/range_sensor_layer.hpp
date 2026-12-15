@@ -58,6 +58,8 @@ namespace nav2_costmap_2d
  */
 class RangeSensorLayer : public CostmapLayer
 {
+  friend class RangeSensorLayerBufferTestAccess;
+
 public:
   enum class InputSensorType
   {
@@ -199,6 +201,7 @@ protected:
 
   std::function<void(sensor_msgs::msg::Range & range_message)> processRangeMessageFunc_;
   std::mutex range_message_mutex_;
+  bool layer_active_{false};
   std::list<sensor_msgs::msg::Range> range_msgs_buffer_;
 
   double max_angle_, phi_v_;
