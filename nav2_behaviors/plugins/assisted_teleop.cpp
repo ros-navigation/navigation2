@@ -158,7 +158,7 @@ ResultStatus AssistedTeleop::onCycleUpdate()
     }
     fetch_data = false;
   }
-  publishVelocity(std::move(scaled_twist));
+  vel_pub_->publish(std::move(scaled_twist));
 
   return ResultStatus{Status::RUNNING, AssistedTeleopActionResult::NONE, ""};
 }

@@ -205,7 +205,6 @@ protected:
 
   double cycle_frequency_;
   double enabled_;
-  bool motion_commanded_{false};
   std::string local_frame_;
   std::string global_frame_;
   std::string robot_base_frame_;
@@ -234,7 +233,6 @@ protected:
     // Initialize the ActionT result
     auto result = std::make_shared<typename ActionT::Result>();
 
-    motion_commanded_ = false;
     ResultStatus on_run_result = onRun(action_server_->get_current_goal());
     if (on_run_result.status != Status::SUCCEEDED) {
       result->error_code = on_run_result.error_code;
@@ -264,9 +262,7 @@ protected:
     while (rclcpp::ok()) {
       elapsed_time_ = clock_->now() - start_time;
       if (!action_server_->is_server_active()) {
-        if (motion_commanded_) {
-          stopRobot();
-        }
+        stopRobot();
         result->total_elapsed_time = elapsed_time_;
         onActionCompletion(result);
         action_server_->terminate_all(result);
@@ -325,13 +321,6 @@ protected:
     }
   }
 
-  // Only stop on deactivation if this goal's last command requested motion.
-  void publishVelocity(std::unique_ptr<geometry_msgs::msg::TwistStamped> cmd_vel)
-  {
-    motion_commanded_ = cmd_vel->twist != geometry_msgs::msg::Twist();
-    vel_pub_->publish(std::move(cmd_vel));
-  }
-
   // Stop the robot with a commanded velocity
   void stopRobot()
   {
@@ -342,7 +331,7 @@ protected:
     cmd_vel->twist.linear.y = 0.0;
     cmd_vel->twist.angular.z = 0.0;
 
-    publishVelocity(std::move(cmd_vel));
+    vel_pub_->publish(std::move(cmd_vel));
   }
 };
 

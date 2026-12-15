@@ -85,7 +85,7 @@ public:
     if (command_ == "Testing command then failure" || command_ == "Testing motion") {
       auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
       cmd_vel->twist.linear.x = 0.4;
-      publishVelocity(std::move(cmd_vel));
+      vel_pub_->publish(std::move(cmd_vel));
       if (command_ == "Testing command then failure") {
         return ResultStatus{Status::FAILED, 0, "failed"};
       }
@@ -367,7 +367,8 @@ TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
   ASSERT_TRUE(sendCommand("Testing success"));
   EXPECT_TRUE(waitFor([this] {return behavior_->cycle_started_.load();}));
   deactivateRunningBehavior();
-  EXPECT_FALSE(waitFor([this] {return !velocities_.empty();}, 100ms));
+  ASSERT_TRUE(waitFor([this] {return !velocities_.empty();}, 100ms));
+  EXPECT_EQ(velocities_.back(), 0.0);
 }
 
 int main(int argc, char ** argv)
