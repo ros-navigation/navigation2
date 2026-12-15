@@ -78,6 +78,7 @@ class BasicNavigator(Node):
 
         self.goal_handle = None
         self.result_future = None
+        self._result_reported = False
         self.feedback = None
         self.status = None
         self._status_is_route = False
@@ -88,6 +89,7 @@ class BasicNavigator(Node):
         # route tracking feedback is uniquely important to be complete and ordered
         self.route_goal_handle = None
         self.route_result_future = None
+        self._route_result_reported = False
         self.route_feedback = []
 
         # Error code and messages from servers
@@ -522,9 +524,6 @@ class BasicNavigator(Node):
         return RunningTask.FOLLOW_OBJECT
 
     def _sendTaskGoal(self, client: ActionClient, goal: Any, *, route: bool = False) -> bool:
-        previous = self.route_result_future if route else self.result_future
-        # The previous task can finish while we wait for the goal response.
-        finished = previous is not None and previous.done()
         previous_feedback = self.feedback
         callback = self._routeFeedbackCallback if route else self._feedbackCallback
         response = client.send_goal_async(goal, callback)
@@ -532,15 +531,19 @@ class BasicNavigator(Node):
         handle = response.result()
 
         if not handle or not handle.accepted:
-            if not finished:
+            # Spinning for another task can complete a future before the caller polls it.
+            reported = self._route_result_reported if route else self._result_reported
+            if not reported:
                 return False
             if route:
                 self.route_goal_handle = None
                 self.route_result_future = None
+                self._route_result_reported = False
                 self.route_feedback.clear()
             else:
                 self.goal_handle = None
                 self.result_future = None
+                self._result_reported = False
                 self.feedback = None
             if self._status_is_route == route:
                 self.status = GoalStatus.STATUS_UNKNOWN
@@ -550,9 +553,11 @@ class BasicNavigator(Node):
         if route:
             self.route_goal_handle = handle
             self.route_result_future = result
+            self._route_result_reported = False
         else:
             self.goal_handle = handle
             self.result_future = result
+            self._result_reported = False
             if self.feedback is previous_feedback:
                 self.feedback = None
         self.setTaskError(0, '')
@@ -580,6 +585,14 @@ class BasicNavigator(Node):
         self.clearPreviousState()
         return
 
+    def _recordTaskStatus(self, status: int, *, route: bool = False) -> None:
+        self.status = status
+        self._status_is_route = route
+        if route:
+            self._route_result_reported = True
+        else:
+            self._result_reported = True
+
     def isTaskComplete(self, task: RunningTask = RunningTask.NONE):
         """Check if the task request of any type is complete yet."""
         # Find the result future to spin
@@ -601,8 +614,8 @@ class BasicNavigator(Node):
         result_response = result_future.result()
 
         if result_response:
-            self._status_is_route = task == RunningTask.COMPUTE_AND_TRACK_ROUTE
-            self.status = result_response.status
+            self._recordTaskStatus(
+                result_response.status, route=task == RunningTask.COMPUTE_AND_TRACK_ROUTE)
             if self.status != GoalStatus.STATUS_SUCCEEDED:
                 result = result_response.result
                 if result is not None:
@@ -700,8 +713,7 @@ class BasicNavigator(Node):
 
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
-        self.status = self.result_future.result().status  # type: ignore[union-attr]
-        self._status_is_route = False
+        self._recordTaskStatus(self.result_future.result().status)  # type: ignore[union-attr]
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -763,8 +775,7 @@ class BasicNavigator(Node):
 
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
-        self.status = self.result_future.result().status  # type: ignore[union-attr]
-        self._status_is_route = False
+        self._recordTaskStatus(self.result_future.result().status)  # type: ignore[union-attr]
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -831,8 +842,7 @@ class BasicNavigator(Node):
 
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
-        self.status = self.result_future.result().status  # type: ignore[union-attr]
-        self._status_is_route = False
+        self._recordTaskStatus(self.result_future.result().status)  # type: ignore[union-attr]
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
@@ -924,8 +934,7 @@ class BasicNavigator(Node):
 
         self.result_future = self.goal_handle.get_result_async()
         rclpy.spin_until_future_complete(self, self.result_future)
-        self.status = self.result_future.result().status  # type: ignore[union-attr]
-        self._status_is_route = False
+        self._recordTaskStatus(self.result_future.result().status)  # type: ignore[union-attr]
 
         return self.result_future.result().result  # type: ignore[union-attr]
 
