@@ -408,7 +408,7 @@ bool getInputPortOrBlackboard(
 
 /**
  * @brief If the new route is a suffix of the route, returns the number of edges removed from
- * the start of the route. 
+ * the start of the route.
  * @param route Route to compare against
  * @param new_route Route to compare
  * @return Number of edges removed from the start of route, or std::nullopt if new_route

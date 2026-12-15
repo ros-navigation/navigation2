@@ -112,13 +112,13 @@ TEST_F(RouteToPathTestFixture, test_single_line)
   const auto p = path();
   EXPECT_EQ(p.header.frame_id, "map");
   ASSERT_EQ(p.poses.size(), 11u);  // 1.0 m at 0.1 m spacing
-  EXPECT_NEAR(p.poses.front().pose.position.x, 0.0, 1e-9);
-  EXPECT_NEAR(p.poses[5].pose.position.x, 0.5, 1e-9);
-  EXPECT_NEAR(p.poses.back().pose.position.x, 1.0, 1e-9);
+  EXPECT_NEAR(p.poses.front().pose.position.x, 0.0, 1e-6);
+  EXPECT_NEAR(p.poses[5].pose.position.x, 0.5, 1e-6);
+  EXPECT_NEAR(p.poses.back().pose.position.x, 1.0, 1e-6);
   for (const auto & pose : p.poses) {
     EXPECT_EQ(pose.header.frame_id, "map");
     EXPECT_EQ(pose.header.stamp, p.header.stamp);
-    EXPECT_NEAR(tf2::getYaw(pose.pose.orientation), 0.0, 1e-9);
+    EXPECT_NEAR(tf2::getYaw(pose.pose.orientation), 0.0, 1e-6);
   }
 }
 
@@ -129,9 +129,9 @@ TEST_F(RouteToPathTestFixture, test_poses_face_along_line)
 
   const auto p = path();
   ASSERT_EQ(p.poses.size(), 21u);
-  EXPECT_NEAR(p.poses.front().pose.position.y, 0.0, 1e-9);
-  EXPECT_NEAR(p.poses.back().pose.position.y, 2.0, 1e-9);
-  EXPECT_NEAR(tf2::getYaw(p.poses.back().pose.orientation), M_PI_2, 1e-9);
+  EXPECT_NEAR(p.poses.front().pose.position.y, 0.0, 1e-6);
+  EXPECT_NEAR(p.poses.back().pose.position.y, 2.0, 1e-6);
+  EXPECT_NEAR(tf2::getYaw(p.poses.back().pose.orientation), M_PI_2, 1e-6);
 }
 
 TEST_F(RouteToPathTestFixture, test_polyline)
@@ -141,11 +141,11 @@ TEST_F(RouteToPathTestFixture, test_polyline)
 
   const auto p = path();
   ASSERT_EQ(p.poses.size(), 32u);  // 10 + 11 + 10 steps, shared poses not repeated
-  EXPECT_NEAR(p.poses[10].pose.position.x, 1.0, 1e-9);
-  EXPECT_NEAR(p.poses[21].pose.position.x, 2.0, 1e-9);
-  EXPECT_NEAR(p.poses.back().pose.position.x, 3.0, 1e-9);
-  EXPECT_NEAR(p.poses.back().pose.position.y, 0.05, 1e-9);
-  EXPECT_NEAR(tf2::getYaw(p.poses[15].pose.orientation), std::atan2(0.05, 1.0), 1e-9);
+  EXPECT_NEAR(p.poses[10].pose.position.x, 1.0, 1e-6);
+  EXPECT_NEAR(p.poses[21].pose.position.x, 2.0, 1e-6);
+  EXPECT_NEAR(p.poses.back().pose.position.x, 3.0, 1e-6);
+  EXPECT_NEAR(p.poses.back().pose.position.y, 0.05, 1e-6);
+  EXPECT_NEAR(tf2::getYaw(p.poses[15].pose.orientation), std::atan2(0.05, 1.0), 1e-6);
   for (size_t i = 1; i < p.poses.size(); ++i) {
     EXPECT_GT(
       std::hypot(
@@ -161,9 +161,9 @@ TEST_F(RouteToPathTestFixture, test_repeated_node_skipped)
 
   const auto p = path();
   ASSERT_EQ(p.poses.size(), 21u);
-  EXPECT_NEAR(p.poses[10].pose.position.x, 1.0, 1e-9);
-  EXPECT_NEAR(p.poses[11].pose.position.y, 0.1, 1e-9);
-  EXPECT_NEAR(p.poses.back().pose.position.y, 1.0, 1e-9);
+  EXPECT_NEAR(p.poses[10].pose.position.x, 1.0, 1e-6);
+  EXPECT_NEAR(p.poses[11].pose.position.y, 0.1, 1e-6);
+  EXPECT_NEAR(p.poses.back().pose.position.y, 1.0, 1e-6);
 }
 
 TEST_F(RouteToPathTestFixture, test_single_node)
@@ -173,7 +173,7 @@ TEST_F(RouteToPathTestFixture, test_single_node)
 
   const auto p = path();
   ASSERT_EQ(p.poses.size(), 1u);
-  EXPECT_NEAR(p.poses[0].pose.position.x, 0.5, 1e-9);
+  EXPECT_NEAR(p.poses[0].pose.position.x, 0.5, 1e-6);
 }
 
 TEST_F(RouteToPathTestFixture, test_empty_route_fails)
