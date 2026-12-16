@@ -163,15 +163,15 @@ public:
     RCLCPP_INFO(logger_, "Activating %s", behavior_name_.c_str());
 
     vel_pub_->on_activate();
-    action_server_->activate();
     enabled_ = true;
+    action_server_->activate();
   }
 
   // Deactivate server on lifecycle transition
   void deactivate() override
   {
-    vel_pub_->on_deactivate();
     action_server_->deactivate();
+    vel_pub_->on_deactivate();
     enabled_ = false;
   }
 
@@ -261,6 +261,14 @@ protected:
 
     while (rclcpp::ok()) {
       elapsed_time_ = clock_->now() - start_time;
+      if (!action_server_->is_server_active()) {
+        stopRobot();
+        result->total_elapsed_time = elapsed_time_;
+        onActionCompletion(result);
+        action_server_->terminate_current(result);
+        return;
+      }
+
       // TODO(orduno) #868 Enable preempting a Behavior on-the-fly without stopping
       if (action_server_->is_preempt_requested()) {
         RCLCPP_ERROR(
