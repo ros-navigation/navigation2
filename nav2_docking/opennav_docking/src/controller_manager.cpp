@@ -169,13 +169,10 @@ void ControllerManager::selectController(const std::string & dock_type)
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeVelocityCommand(
-  const geometry_msgs::msg::Pose & pose,
-  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-  bool is_docking, bool backward)
+  const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward)
 {
-  std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   return controllers_.at(selected_controller_name_)->computeVelocityCommand(
-    pose, base_to_fixed_transform, is_docking, backward);
+    pose, is_docking, backward);
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(

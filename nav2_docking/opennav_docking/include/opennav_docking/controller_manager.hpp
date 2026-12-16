@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
-#include "geometry_msgs/msg/transform_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
@@ -71,16 +70,13 @@ public:
   /**
    * @brief Compute a velocity command using control law.
    * @param pose Target pose, in robot centric coordinates.
-   * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
    * @returns Command velocity.
    * @throws nav2_core::FailedToControl if the trajectory is not collision free.
    */
   geometry_msgs::msg::Twist computeVelocityCommand(
-    const geometry_msgs::msg::Pose & pose,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-    bool is_docking, bool backward = false);
+    const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward = false);
 
   /**
    * @brief Perform a command for in-place rotation.

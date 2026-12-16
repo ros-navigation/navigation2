@@ -45,6 +45,10 @@ void GracefulController::configure(
   name_ = name;
   logger_ = node->get_logger();
   transform_manager_ = transform_manager;
+  base_frame_ = node->declare_or_get_parameter("base_frame", std::string("base_link"));
+  fixed_frame_ = node->declare_or_get_parameter("fixed_frame", std::string("odom"));
+  transform_staleness_threshold_ =
+    node->declare_or_get_parameter("transform_staleness_threshold", 0.0);
   collision_checker_ = collision_checker;
   trajectory_pub_ = node->create_publisher<nav_msgs::msg::Path>("docking_trajectory");
 
@@ -93,9 +97,7 @@ void GracefulController::cleanup()
 }
 
 geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
-  const geometry_msgs::msg::Pose & pose,
-  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-  bool is_docking, bool backward)
+  const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward)
 {
   geometry_msgs::msg::Pose target_pose = pose;
   if (is_docking) {
@@ -104,7 +106,6 @@ geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
     // dock so that the robot never gets to the end of the spiral before its in contact
     // with the dock to stop the docking procedure.
     const double backward_projection = 0.25;
-    // The target pose points at the robot when moving backwards, so project along the dock pose
     const double yaw = tf2::getYaw(target_pose.orientation) + (backward ? M_PI : 0.0);
     target_pose.position.x += cos(yaw) * backward_projection;
     target_pose.position.y += sin(yaw) * backward_projection;
@@ -112,9 +113,7 @@ geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
 
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   const auto cmd = control_law_->calculateRegularVelocity(target_pose, backward);
-  if (!isTrajectoryCollisionFree(target_pose, pose, base_to_fixed_transform, is_docking,
-    backward))
-  {
+  if (!isTrajectoryCollisionFree(target_pose, pose, is_docking, backward)) {
     throw nav2_core::FailedToControl("Failed to get control");
   }
   return cmd;
@@ -122,9 +121,19 @@ geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
 
 bool GracefulController::isTrajectoryCollisionFree(
   const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
-  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
   bool is_docking, bool backward)
 {
+  // Transform from the robot base to the fixed frame
+  std::string transform_error;
+  const auto transform = transform_manager_->getLatestTransform(
+    fixed_frame_, base_frame_, transform_staleness_threshold_, &transform_error);
+  if (!transform) {
+    throw nav2_core::DockingTFError(
+            "Transform error: failed to get a fresh transform from " + base_frame_ + " to " +
+            fixed_frame_ + ": " + transform_error);
+  }
+  const auto & base_to_fixed_transform = *transform;
+
   // Visualization of the trajectory
   auto trajectory = std::make_unique<nav_msgs::msg::Path>();
   trajectory->header.frame_id = base_to_fixed_transform.child_frame_id;
@@ -212,6 +221,21 @@ GracefulController::updateParametersCallback(const std::vector<rclcpp::Parameter
   for (auto parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
+    // Docking server's base parameters which are also used by this plugin
+    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_STRING) {
+      if (param_name == "base_frame") {
+        base_frame_ = parameter.as_string();
+      } else if (param_name == "fixed_frame") {
+        fixed_frame_ = parameter.as_string();
+      }
+      continue;
+    }
+    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE &&
+      param_name == "transform_staleness_threshold")
+    {
+      transform_staleness_threshold_ = parameter.as_double();
+      continue;
+    }
     if (param_name.find(name_ + ".") != 0) {
       continue;
     }

@@ -522,7 +522,7 @@ bool DockingServer::approachDock(
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
     command->twist = controller_manager_->computeVelocityCommand(
-      target_pose.pose, base_to_fixed_transform, true, backward);
+      target_pose.pose, true, backward);
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
@@ -639,7 +639,7 @@ bool DockingServer::getCommandToPose(
 
   // Compute velocity command
   cmd = controller_manager_->computeVelocityCommand(
-    target_pose.pose, base_to_fixed_transform, is_docking, backward);
+    target_pose.pose, is_docking, backward);
 
   // Command is valid, but target is not reached
   return false;

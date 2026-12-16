@@ -44,8 +44,12 @@ public:
     const nav2::LifecycleNode::SharedPtr & node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::string fixed_frame, std::string base_frame)
-  : ControllerManager(node, transform_manager, base_frame), node_(node), fixed_frame_(fixed_frame)
+  : ControllerManager(node, transform_manager, base_frame), node_(node)
   {
+    nav2::declare_parameter_if_not_declared(
+      node, "fixed_frame", rclcpp::ParameterValue(fixed_frame));
+    nav2::declare_parameter_if_not_declared(
+      node, "base_frame", rclcpp::ParameterValue(base_frame));
     EXPECT_TRUE(initialize(node, {"test_dock"}));
     selectController("test_dock");
   }
@@ -55,13 +59,9 @@ public:
   bool isTrajectoryCollisionFree(
     const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward = false)
   {
-    geometry_msgs::msg::TransformStamped base_to_fixed_transform;
-    base_to_fixed_transform.header.frame_id = fixed_frame_;
-    base_to_fixed_transform.child_frame_id = base_frame_;
-    base_to_fixed_transform.transform.rotation.w = 1.0;
     try {
       controllers_.at(selected_controller_name_)->computeVelocityCommand(
-        target_pose, base_to_fixed_transform, is_docking, backward);
+        target_pose, is_docking, backward);
     } catch (const nav2_core::FailedToControl &) {
       return false;
     }
@@ -78,7 +78,6 @@ public:
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
-  std::string fixed_frame_;
 };
 
 class TestCollisionChecker : public nav2::LifecycleNode
@@ -225,20 +224,12 @@ TEST(ControllerTests, ObjectLifecycle)
   nav2::declare_parameter_if_not_declared(
     node, "controller.use_collision_detection", rclcpp::ParameterValue(false));
 
-  auto controller = std::make_unique<opennav_docking::ControllerManager>(
-    node, transform_manager, "test_base_frame");
-  EXPECT_TRUE(controller->initialize(node, {"test_dock"}));
-  controller->selectController("test_dock");
+  auto controller = std::make_unique<opennav_docking::ControllerFixture>(
+    node, transform_manager, "test_base_frame", "test_base_frame");
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
-  geometry_msgs::msg::TransformStamped base_to_fixed_transform;
-  base_to_fixed_transform.header.frame_id = "test_base_frame";
-  base_to_fixed_transform.header.stamp = node->now();
-  base_to_fixed_transform.child_frame_id = "test_base_frame";
-  base_to_fixed_transform.transform.rotation.w = 1.0;
-  EXPECT_NO_THROW(
-    cmd_out = controller->computeVelocityCommand(pose, base_to_fixed_transform, true));
+  EXPECT_NO_THROW(cmd_out = controller->computeVelocityCommand(pose, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }

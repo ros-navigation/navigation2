@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
-#include "geometry_msgs/msg/transform_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
@@ -77,9 +76,7 @@ public:
    * @copydoc opennav_docking_core::Controller::computeVelocityCommand
    */
   geometry_msgs::msg::Twist computeVelocityCommand(
-    const geometry_msgs::msg::Pose & pose,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-    bool is_docking, bool backward) override;
+    const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward) override;
 
 protected:
   /**
@@ -87,14 +84,12 @@ protected:
    *
    * @param target_pose Target pose, in robot centric coordinates.
    * @param collision_pose The pose to use for collision checking, if different than target pose.
-   * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
    * @return True if trajectory is collision free.
    */
   bool isTrajectoryCollisionFree(
     const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
     bool is_docking, bool backward);
 
   /**
@@ -125,6 +120,8 @@ protected:
   std::string name_;
   nav2::LifecycleNode::WeakPtr node_;
   nav2::TransformManager::SharedPtr transform_manager_;
+  std::string base_frame_, fixed_frame_;
+  double transform_staleness_threshold_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;
   // The trajectory of the robot while dock / undock for visualization / debug purposes
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;
