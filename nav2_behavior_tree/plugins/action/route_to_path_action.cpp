@@ -60,7 +60,7 @@ BT::NodeStatus RouteToPath::tick()
   path.header.stamp = clock_->now();
 
   geometry_msgs::msg::Pose start, end;
-  for (size_t i = 0; i + 1 < route.nodes.size(); ++i) {
+  for (const auto & edge : route.edges) {
     start.position = route.nodes[i].position;
     end.position = route.nodes[i + 1].position;
     nav2_util::interpolateLine(start, end, density, path);
