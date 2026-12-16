@@ -60,7 +60,7 @@ public:
     const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward = false)
   {
     try {
-      controllers_.at(selected_controller_name_)->computeVelocityCommand(
+      controllers_.at(selected_controller_name_)->computeCommandToPose(
         target_pose, is_docking, backward);
     } catch (const nav2_core::FailedToControl &) {
       return false;
@@ -229,7 +229,7 @@ TEST(ControllerTests, ObjectLifecycle)
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
-  EXPECT_NO_THROW(cmd_out = controller->computeVelocityCommand(pose, true));
+  EXPECT_NO_THROW(cmd_out = controller->computeCommandToPose(pose, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }

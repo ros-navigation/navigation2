@@ -168,10 +168,10 @@ void ControllerManager::selectController(const std::string & dock_type)
   controllers_.at(selected_controller_name_)->reset();
 }
 
-geometry_msgs::msg::Twist ControllerManager::computeVelocityCommand(
+geometry_msgs::msg::Twist ControllerManager::computeCommandToPose(
   const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward)
 {
-  return controllers_.at(selected_controller_name_)->computeVelocityCommand(
+  return controllers_.at(selected_controller_name_)->computeCommandToPose(
     pose, is_docking, backward);
 }
 

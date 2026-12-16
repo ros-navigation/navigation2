@@ -96,7 +96,7 @@ void GracefulController::cleanup()
   transform_manager_.reset();
 }
 
-geometry_msgs::msg::Twist GracefulController::computeVelocityCommand(
+geometry_msgs::msg::Twist GracefulController::computeCommandToPose(
   const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward)
 {
   geometry_msgs::msg::Pose target_pose = pose;

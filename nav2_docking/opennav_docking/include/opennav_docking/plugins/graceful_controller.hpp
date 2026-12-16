@@ -73,9 +73,9 @@ public:
   void deactivate() override {}
 
   /**
-   * @copydoc opennav_docking_core::Controller::computeVelocityCommand
+   * @copydoc opennav_docking_core::Controller::computeCommandToPose
    */
-  geometry_msgs::msg::Twist computeVelocityCommand(
+  geometry_msgs::msg::Twist computeCommandToPose(
     const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward) override;
 
 protected:

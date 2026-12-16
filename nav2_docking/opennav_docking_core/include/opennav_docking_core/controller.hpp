@@ -82,7 +82,7 @@ public:
    * @returns Command velocity.
    * @throws nav2_core::FailedToControl if the trajectory is not collision free.
    */
-  virtual geometry_msgs::msg::Twist computeVelocityCommand(
+  virtual geometry_msgs::msg::Twist computeCommandToPose(
     const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward) = 0;
 };
 
