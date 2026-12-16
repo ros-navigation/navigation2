@@ -573,6 +573,32 @@ TEST_F(ActionTest, test_handle_cancel)
   SUCCEED();
 }
 
+TEST(RealtimePriorityTest, goal_executes_when_realtime_priority_is_requested)
+{
+  auto node = std::make_shared<rclcpp::Node>("realtime_priority_test_node");
+  nav2::SimpleActionServer<Fibonacci>::SharedPtr server;
+  server = std::make_shared<nav2::SimpleActionServer<Fibonacci>>(
+    node, "fibonacci_realtime",
+    [&server]() {server->succeeded_current(std::make_shared<Fibonacci::Result>());},
+    nullptr, std::chrono::milliseconds(500), true, true);
+  server->activate();
+
+  auto client = rclcpp_action::create_client<Fibonacci>(node, "fibonacci_realtime");
+  ASSERT_TRUE(client->wait_for_action_server(5s));
+  for (int i = 0; i < 2; ++i) {
+    auto future_goal_handle = client->async_send_goal(Fibonacci::Goal());
+    ASSERT_EQ(
+      rclcpp::spin_until_future_complete(node, future_goal_handle, 5s),
+      rclcpp::FutureReturnCode::SUCCESS);
+    auto future_result = client->async_get_result(future_goal_handle.get());
+    ASSERT_EQ(
+      rclcpp::spin_until_future_complete(node, future_result, 5s),
+      rclcpp::FutureReturnCode::SUCCESS);
+    EXPECT_EQ(future_result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
+  }
+  server->deactivate();
+}
+
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
