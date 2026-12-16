@@ -403,7 +403,7 @@
     <Action ID="RouteToPath">
       <input_port name="route" type="nav2_msgs::msg::Route">The route that path is computed from.</input_port>
       <input_port name="path_density" type="double" default="0.05">Distance between poses of the output path (m).</input_port>
-      <output_port name="path" type="nav_msgs::msg::Path">Path along straight lines between the route's nodes.</output_port>
+      <output_port name="path" type="nav_msgs::msg::Path">The dense path computed from the route.</output_port>
     </Action>
 
     <Action ID="ComputeRelativeHeading">
