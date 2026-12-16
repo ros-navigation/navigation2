@@ -397,7 +397,7 @@
       <output_port name="next_route_segment" type="nav2_msgs::msg::Route">One edge or consecutive edges that are aligned.</output_port>
       <output_port name="heading" type="double">Heading of the first edge of next_route_segment (rad).</output_port>
       <output_port name="route_complete" type="bool">True when all the edges of the route have been completed.</output_port>
-      <output_port name="followed_route" type="nav2_msgs::msg::Route">Route next_route_segment comes from.</output_port>
+      <output_port name="followed_route" type="nav2_msgs::msg::Route">The route that next_route_segment is computed from.</output_port>
     </Action>
 
     <Action ID="RouteToPath">
