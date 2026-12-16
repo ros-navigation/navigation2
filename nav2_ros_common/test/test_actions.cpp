@@ -573,8 +573,20 @@ TEST_F(ActionTest, test_handle_cancel)
   SUCCEED();
 }
 
-TEST(RealtimePriorityTest, goal_executes_when_realtime_priority_is_requested)
+TEST(RealtimePriorityTest, goal_returns_result_when_realtime_priority_is_requested)
 {
+  bool realtime_allowed = true;
+  std::thread(
+    [&realtime_allowed]() {
+      try {
+        nav2::setSoftRealTimePriority();
+      } catch (const std::runtime_error &) {
+        realtime_allowed = false;
+      }
+    }).join();
+  const auto expected_code = realtime_allowed ?
+    rclcpp_action::ResultCode::SUCCEEDED : rclcpp_action::ResultCode::ABORTED;
+
   auto node = std::make_shared<rclcpp::Node>("realtime_priority_test_node");
   nav2::SimpleActionServer<Fibonacci>::SharedPtr server;
   server = std::make_shared<nav2::SimpleActionServer<Fibonacci>>(
@@ -594,7 +606,7 @@ TEST(RealtimePriorityTest, goal_executes_when_realtime_priority_is_requested)
     ASSERT_EQ(
       rclcpp::spin_until_future_complete(node, future_result, 5s),
       rclcpp::FutureReturnCode::SUCCESS);
-    EXPECT_EQ(future_result.get().code, rclcpp_action::ResultCode::SUCCEEDED);
+    EXPECT_EQ(future_result.get().code, expected_code);
   }
   server->deactivate();
 }
