@@ -394,7 +394,7 @@
       <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
       <input_port name="node_tolerance" type="double" default="0.25">Maximum distance from the route's first node at which the robot counts as being on the route (m)..</input_port>
       <input_port name="edge_alignment_threshold" type="double" default="0.26">Output following edges together while the heading change between consecutive edges is at most this (rad). 0 outputs one edge at a time.</input_port>
-      <output_port name="next_route_segment" type="nav2_msgs::msg::Route">Route made of the next edge, or the next aligned edges.</output_port>
+      <output_port name="next_route_segment" type="nav2_msgs::msg::Route">One edge or consecutive edges that are aligned.</output_port>
       <output_port name="heading" type="double">Heading of the first edge of next_route_segment (rad).</output_port>
       <output_port name="route_complete" type="bool">Whether all edges of the route have been output.</output_port>
       <output_port name="followed_route" type="nav2_msgs::msg::Route">Route next_route_segment comes from.</output_port>
