@@ -116,19 +116,11 @@ public:
   {
     detected_dynamic_pose_ = pose;
   }
-<<<<<<< HEAD
-=======
-
-  void setIterationStartTime(const rclcpp::Time & stamp)
-  {
-    iteration_start_time_ = stamp;
-  }
 
   std::mutex & getParamMutex()
   {
     return param_handler_->getMutex();
   }
->>>>>>> d6385da (Reject dynamic parameter updates during active docking/following actions (#6847))
 };
 
 TEST(FollowingServerTests, ObjectLifecycle)
