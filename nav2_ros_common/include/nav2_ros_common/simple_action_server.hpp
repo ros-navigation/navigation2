@@ -205,8 +205,14 @@ public:
   void setSoftRealTimePriority()
   {
     if (use_realtime_prioritization_) {
-      nav2::setSoftRealTimePriority();
-      debug_msg("Soft realtime prioritization successfully set!");
+      try {
+        nav2::setSoftRealTimePriority();
+        debug_msg("Soft realtime prioritization successfully set!");
+      } catch (const std::runtime_error & e) {
+        RCLCPP_WARN_THROTTLE(
+          node_logging_interface_->get_logger(), *node_clock_interface_->get_clock(), 30000,
+          "%s Continuing without realtime prioritization.", e.what());
+      }
     }
   }
 
