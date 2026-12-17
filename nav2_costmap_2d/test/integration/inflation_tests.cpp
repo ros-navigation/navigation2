@@ -33,6 +33,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -961,7 +962,9 @@ TEST_F(TestNode, testInflationMatchesBruteForceReference)
         if (min_i > max_i) {std::swap(min_i, max_i);}
         if (min_j > max_j) {std::swap(min_j, max_j);}
       }
+      ilayer->setCurrent(false);
       ilayer->updateCosts(*costmap, min_i, min_j, max_i, max_j);
+      EXPECT_TRUE(ilayer->isCurrent());
 
       auto is_obstacle = [&](unsigned char c) {
           return c == nav2_costmap_2d::LETHAL_OBSTACLE ||
@@ -1017,6 +1020,54 @@ TEST_F(TestNode, testInflationMatchesBruteForceReference)
             << y << ") old cost " << static_cast<int>(old_cost);
         }
       }
+    }
+  }
+}
+
+// Cells exactly one inflation radius from an obstacle are inflated, also when the obstacle is
+// outside the update window, and radii that exceed the map or 16 bits still work.
+TEST_F(TestNode, testInflationRadiusLimits)
+{
+  for (const int radius : {7, 255, 300, 70000}) {
+    std::vector<rclcpp::Parameter> parameters;
+    parameters.push_back(rclcpp::Parameter("inflation.cost_scaling_factor", 0.00001));
+    parameters.push_back(
+      rclcpp::Parameter("inflation.inflation_radius", static_cast<double>(radius)));
+    initNode(parameters);
+
+    const int size = std::min(radius, 300) + 5;
+    const int distance = std::min(radius, size - 1);
+    nav2::TransformManager transform_manager(node_, false);
+    nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+    layers.resizeMap(size, size, 1.0, 0, 0);
+    setRadii(layers, 1.0, 1.0);
+    std::shared_ptr<nav2_costmap_2d::InflationLayer> ilayer = nullptr;
+    addInflationLayer(layers, transform_manager, node_, ilayer);
+    nav2_costmap_2d::Costmap2D * costmap = layers.getCostmap();
+    const unsigned char expected = ilayer->computeCost(distance);
+    ASSERT_GT(expected, nav2_costmap_2d::FREE_SPACE);
+    ASSERT_LT(expected, nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE);
+
+    // Obstacle below, above, left and right of a one-cell update window
+    const int last = size - 1;
+    const std::vector<std::array<int, 4>> cases = {
+      {0, distance, 0, 0}, {0, last - distance, 0, last},
+      {distance, 0, 0, 0}, {last - distance, 0, last, 0}};
+    for (const auto & [obstacle_x, obstacle_y, x, y] : cases) {
+      costmap->resetMap(0, 0, size, size);
+      costmap->setCost(obstacle_x, obstacle_y, nav2_costmap_2d::LETHAL_OBSTACLE);
+      ilayer->updateCosts(*costmap, x, y, x + 1, y + 1);
+      EXPECT_EQ(costmap->getCost(x, y), expected) << "radius " << radius;
+    }
+
+    // One cell further away is free
+    if (distance == radius) {
+      costmap->resetMap(0, 0, size, size);
+      costmap->setCost(0, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+      ilayer->updateCosts(*costmap, 0, 0, size, size);
+      EXPECT_EQ(costmap->getCost(radius, 0), expected);
+      EXPECT_EQ(costmap->getCost(radius + 1, 0), nav2_costmap_2d::FREE_SPACE);
+      EXPECT_EQ(costmap->getCost(0, radius + 1), nav2_costmap_2d::FREE_SPACE);
     }
   }
 }

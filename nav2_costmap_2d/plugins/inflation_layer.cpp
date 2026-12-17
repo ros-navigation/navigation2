@@ -323,32 +323,47 @@ InflationLayer::updateCosts(
   std::unique_ptr<uint16_t[]> column_dist(new uint16_t[static_cast<size_t>(roi_width) *
     roi_height]);
   bool has_obstacle = false;
-  for (int y = 0; y < roi_height; ++y) {
-    const unsigned char * src = master_array + static_cast<size_t>(y + roi_min_j) * size_x +
-      roi_min_i;
-    uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
-    const uint16_t * above = (y > 0) ? row - roi_width : nullptr;
-    for (int x = 0; x < roi_width; ++x) {
-      const bool is_obstacle = inflate_around_unknown_ ?
-        (src[x] == LETHAL_OBSTACLE || src[x] == NO_INFORMATION) : (src[x] == LETHAL_OBSTACLE);
-      const uint16_t from_above = above ?
-        static_cast<uint16_t>(std::min<int>(above[x] + 1, saturation)) : saturation;
-      row[x] = is_obstacle ? 0 : from_above;
-      has_obstacle |= is_obstacle;
+  const int num_threads = getOptimalThreadCount();
+  // Columns are independent, so each thread sweeps its own block of them.
+  const int num_blocks = std::min(num_threads, roi_width);
+#ifdef _OPENMP
+  #pragma omp parallel for num_threads(num_threads) schedule(static) reduction(||:has_obstacle)
+#endif
+  for (int block = 0; block < num_blocks; ++block) {
+    const int begin_x = static_cast<int>(static_cast<int64_t>(roi_width) * block / num_blocks);
+    const int end_x = static_cast<int>(static_cast<int64_t>(roi_width) * (block + 1) / num_blocks);
+    bool block_has_obstacle = false;
+    for (int y = 0; y < roi_height; ++y) {
+      const unsigned char * src = master_array + static_cast<size_t>(y + roi_min_j) * size_x +
+        roi_min_i;
+      uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
+      const uint16_t * above = (y > 0) ? row - roi_width : nullptr;
+      for (int x = begin_x; x < end_x; ++x) {
+        const bool is_obstacle = inflate_around_unknown_ ?
+          (src[x] == LETHAL_OBSTACLE || src[x] == NO_INFORMATION) : (src[x] == LETHAL_OBSTACLE);
+        const uint16_t from_above = above ?
+          static_cast<uint16_t>(std::min<int>(above[x] + 1, saturation)) : saturation;
+        row[x] = is_obstacle ? 0 : from_above;
+        block_has_obstacle |= is_obstacle;
+      }
+    }
+    if (!block_has_obstacle) {
+      continue;
+    }
+    has_obstacle = true;
+    for (int y = roi_height - 2; y >= 0; --y) {
+      uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
+      const uint16_t * below = row + roi_width;
+      for (int x = begin_x; x < end_x; ++x) {
+        row[x] = std::min<uint16_t>(row[x], static_cast<uint16_t>(
+              std::min<int>(below[x] + 1, saturation)));
+      }
     }
   }
   if (!has_obstacle) {
     // Every distance is beyond the inflation radius: nothing to inflate.
     setCurrent(true);
     return;
-  }
-  for (int y = roi_height - 2; y >= 0; --y) {
-    uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
-    const uint16_t * below = row + roi_width;
-    for (int x = 0; x < roi_width; ++x) {
-      row[x] = std::min<uint16_t>(row[x], static_cast<uint16_t>(
-            std::min<int>(below[x] + 1, saturation)));
-    }
   }
 
   // Pass 2: Euclidean distance along each row of the update window (Felzenszwalb-Huttenlocher on
@@ -363,7 +378,6 @@ InflationLayer::updateCosts(
   const bool inflate_unk = inflate_unknown_;
 
 #ifdef _OPENMP
-  const int num_threads = getOptimalThreadCount();
   #pragma omp parallel num_threads(num_threads)
 #endif
   {
@@ -383,8 +397,9 @@ InflationLayer::updateCosts(
       auto inflate_span = [&](int span_begin, int span_end) {
           const int n = span_end - span_begin;
           for (int x = 0; x < n; ++x) {
-            const int dy = row_dist[span_begin + x];
-            sq_dist_in[x] = dy > radius ? DistanceTransform::DT_INF : static_cast<float>(dy * dy);
+            const uint16_t dy = row_dist[span_begin + x];
+            sq_dist_in[x] = dy >= saturation ? DistanceTransform::DT_INF :
+              static_cast<float>(dy) * static_cast<float>(dy);
           }
           DistanceTransform::distanceTransform1D(
             sq_dist_in.data(), sq_dist_out.data(), n, envelope_sites.data(),
@@ -419,7 +434,7 @@ InflationLayer::updateCosts(
       int span_begin = -1;
       int span_end = -1;
       for (int x = 0; x < roi_width; ++x) {
-        if (row_dist[x] > radius) {
+        if (row_dist[x] >= saturation) {
           continue;
         }
         const int lo = std::max(0, x - radius);
