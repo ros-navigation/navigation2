@@ -39,14 +39,9 @@ void RouteCorridorLayer::onInitialize()
     throw std::runtime_error("RouteCorridorLayer: failed to lock node");
   }
 
-  // The topics that we'll subscribe to from the parameter server
-  std::string path_topic;
-
   // Declare parameters
   enabled_ = node->declare_or_get_parameter(name_ + "." + "enabled", true);
   max_deviation_ = node->declare_or_get_parameter(name_ + ".max_deviation", 1.0);
-  path_topic = node->declare_or_get_parameter(
-    name_ + "." + "path_topic", std::string("plan"));
   const auto recovery_cost = node->declare_or_get_parameter(
     name_ + "." + "recovery_cost", 200);
 
@@ -66,7 +61,7 @@ void RouteCorridorLayer::onInitialize()
 
   // Path subscriber and pathCallback
   path_sub_ = node->create_subscription<nav_msgs::msg::Path>(
-    joinWithParentNamespace(path_topic),
+    joinWithParentNamespace("plan"),
     std::bind(&RouteCorridorLayer::pathCallback, this, std::placeholders::_1),
     rclcpp::QoS(1).reliable(), callback_group_);
 

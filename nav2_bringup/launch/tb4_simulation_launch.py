@@ -66,6 +66,7 @@ def generate_launch_description() -> LaunchDescription:
     use_respawn = LaunchConfigAsBool('use_respawn')
     use_keepout_zones = LaunchConfigAsBool('use_keepout_zones')
     use_speed_zones = LaunchConfigAsBool('use_speed_zones')
+    use_route_corridor = LaunchConfigAsBool('use_route_corridor')
 
     # Launch configuration variables specific to simulation
     rviz_config_file = LaunchConfiguration('rviz_config_file')
@@ -165,6 +166,11 @@ def generate_launch_description() -> LaunchDescription:
         description='Whether to enable speed zones or not'
     )
 
+    declare_use_route_corridor_cmd = DeclareLaunchArgument(
+        'use_route_corridor', default_value='False',
+        description='Use route tracking for NavigateToPose and enable the corridor costmap layers'
+    )
+
     declare_rviz_config_file_cmd = DeclareLaunchArgument(
         'rviz_config_file',
         default_value=os.path.join(bringup_dir, 'rviz', 'nav2_default_view.rviz'),
@@ -249,6 +255,7 @@ def generate_launch_description() -> LaunchDescription:
             'use_respawn': use_respawn,
             'use_keepout_zones': use_keepout_zones,
             'use_speed_zones': use_speed_zones,
+            'use_route_corridor': use_route_corridor,
             'container_name': 'nav2_container',
         }.items(),
     )
@@ -328,6 +335,7 @@ def generate_launch_description() -> LaunchDescription:
     ld.add_action(declare_use_respawn_cmd)
     ld.add_action(declare_use_keepout_zones_cmd)
     ld.add_action(declare_use_speed_zones_cmd)
+    ld.add_action(declare_use_route_corridor_cmd)
 
     ld.add_action(set_env_vars_resources)
     ld.add_action(world_sdf_xacro)
