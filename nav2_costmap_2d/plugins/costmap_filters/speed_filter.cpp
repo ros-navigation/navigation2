@@ -422,6 +422,21 @@ bool SpeedFilter::getSpeedLimitFromLookahead(
   return true;
 }
 
+void SpeedFilter::updateBounds(
+  double robot_x, double robot_y, double robot_yaw,
+  double * min_x, double * min_y, double * max_x, double * max_y)
+{
+  CostmapFilter::updateBounds(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
+
+  // The robot can cross a speed zone even when no layer changes the map.
+  if (enabled_ && *min_x > *max_x && *min_y > *max_y &&
+    isActive() && !layered_costmap_->isOutofBounds(robot_x, robot_y))
+  {
+    *min_x = *max_x = robot_x;
+    *min_y = *max_y = robot_y;
+  }
+}
+
 void SpeedFilter::process(
   nav2_costmap_2d::Costmap2D & /*master_grid*/,
   int /*min_i*/, int /*min_j*/, int /*max_i*/, int /*max_j*/,
