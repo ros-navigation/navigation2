@@ -74,7 +74,8 @@ bool CollisionChecker::isCollisionImminent(
   }
 
   double projection_time = 0.0;
-  if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
+  const bool rotating_in_place = fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01;
+  if (rotating_in_place) {
     // rotating to heading at goal or toward path
     // Equation finds the angular distance required for the largest
     // part of the robot radius to move to another costmap cell:
@@ -96,7 +97,7 @@ bool CollisionChecker::isCollisionImminent(
   // only forward simulate within time requested
   double max_allowed_time_to_collision_check = params_->max_allowed_time_to_collision_up_to_carrot;
   double simulation_distance_limit = carrot_dist;
-  if (params_->min_distance_to_obstacle > 0.0) {
+  if (params_->min_distance_to_obstacle > 0.0 && !rotating_in_place) {
     max_allowed_time_to_collision_check = std::max(
       params_->max_allowed_time_to_collision_up_to_carrot,
       params_->min_distance_to_obstacle / std::max(
