@@ -703,6 +703,38 @@ TEST_F(TestNode, testEmptyObservationVoxelLayer) {
   ASSERT_EQ(countValues(*(layers.getCostmap()), nav2_costmap_2d::LETHAL_OBSTACLE), 0);
 }
 
+class VoxelLayerWrapper : public nav2_costmap_2d::VoxelLayer
+{
+public:
+  int getUnknownThreshold() const {return unknown_threshold_;}
+};
+
+TEST_F(TestNode, testDynParamsVoxelUnknownThreshold) {
+  nav2::TransformManager transform_manager(node_, false);
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(10, 10, 1, 0, 0);
+
+  auto vlayer = std::make_shared<VoxelLayerWrapper>();
+  vlayer->initialize(&layers, "voxel", &transform_manager, node_, nullptr);
+  layers.addPlugin(vlayer);
+  vlayer->activate();
+
+  // Defaults: unknown_threshold 15, z_voxels 10
+  EXPECT_EQ(vlayer->getUnknownThreshold(), 15 + (16 - 10));
+
+  // Changing z_voxels alone must update the unused-bits offset
+  node_->set_parameter(rclcpp::Parameter("voxel.z_voxels", 14));
+  EXPECT_EQ(vlayer->getUnknownThreshold(), 15 + (16 - 14));
+
+  // Changing both at once must not depend on their order
+  node_->set_parameters_atomically(
+    {rclcpp::Parameter("voxel.unknown_threshold", 10),
+      rclcpp::Parameter("voxel.z_voxels", 12)});
+  EXPECT_EQ(vlayer->getUnknownThreshold(), 10 + (16 - 12));
+
+  vlayer->deactivate();
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
