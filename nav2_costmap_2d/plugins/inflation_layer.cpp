@@ -327,7 +327,7 @@ InflationLayer::updateCosts(
   // Columns are independent, so each thread sweeps its own block of them.
   const int num_blocks = std::min(num_threads, roi_width);
 #ifdef _OPENMP
-  #pragma omp parallel for num_threads(num_threads) schedule(static) reduction(||:has_obstacle)
+  #pragma omp parallel for num_threads(num_threads) schedule(static) reduction(|| : has_obstacle)
 #endif
   for (int block = 0; block < num_blocks; ++block) {
     const int begin_x = static_cast<int>(static_cast<int64_t>(roi_width) * block / num_blocks);
