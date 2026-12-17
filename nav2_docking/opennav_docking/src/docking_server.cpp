@@ -66,8 +66,6 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
     params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
-  // controller_manager_->initialize requires dock plugins instantiated first and should be
-  // called after DockDatabase is initialized.
   if (!dock_db_->initialize(node, transform_manager_) ||
     !controller_manager_->initialize(node, get_parameter("dock_plugins").as_string_array()))
   {

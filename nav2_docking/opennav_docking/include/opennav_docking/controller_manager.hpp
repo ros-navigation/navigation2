@@ -58,6 +58,15 @@ public:
   ~ControllerManager();
 
   /**
+   * @brief Load the controller plugins and assign a controller to each dock type
+   * @param node Lifecycle node
+   * @param dock_types Dock types to assign a controller to
+   * @return True if the controllers are loaded and every dock type has a loaded controller
+   */
+  bool initialize(
+    const nav2::LifecycleNode::SharedPtr & node, const std::vector<std::string> & dock_types);
+
+  /**
    * @brief An activation method
    */
   void activate();
@@ -89,15 +98,6 @@ public:
     const double & angular_distance_to_heading,
     const geometry_msgs::msg::Twist & current_velocity,
     const double & dt);
-
-  /**
-   * @brief Load the controller plugins and assign a controller to each dock type
-   * @param node Lifecycle node
-   * @param dock_types Dock types to assign a controller to
-   * @return True if the controllers are loaded and every dock type has a loaded controller
-   */
-  bool initialize(
-    const nav2::LifecycleNode::SharedPtr & node, const std::vector<std::string> & dock_types);
 
   /**
    * @brief Select the controller of a dock type for the following control calls

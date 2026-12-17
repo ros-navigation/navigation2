@@ -36,7 +36,7 @@ ControllerManager::ControllerManager(
   logger_ = node->get_logger();
 
   // Declare controller_manager.<name>, using the deprecated controller.<name> if it is set
-  auto declare = [&](const std::string & name, auto default_value) {
+  auto declare_or_get_param = [&](const std::string & name, auto default_value) {
       try {
         default_value =
           node->declare_or_get_parameter<decltype(default_value)>("controller." + name);
@@ -49,13 +49,14 @@ ControllerManager::ControllerManager(
     };
 
   std::string costmap_topic, footprint_topic;
-  use_collision_detection_ = declare("use_collision_detection", true);
-  costmap_topic = declare("costmap_topic", std::string("local_costmap/costmap_raw"));
-  footprint_topic = declare("footprint_topic",
+  use_collision_detection_ = declare_or_get_param("use_collision_detection", true);
+  costmap_topic = declare_or_get_param("costmap_topic", std::string("local_costmap/costmap_raw"));
+  footprint_topic = declare_or_get_param("footprint_topic",
     std::string("local_costmap/published_footprint"));
-  transform_tolerance_ = declare("transform_tolerance", 0.1);
-  rotate_to_heading_angular_vel_ = declare("rotate_to_heading_angular_vel", 1.0);
-  rotate_to_heading_max_angular_accel_ = declare("rotate_to_heading_max_angular_accel", 3.2);
+  transform_tolerance_ = declare_or_get_param("transform_tolerance", 0.1);
+  rotate_to_heading_angular_vel_ = declare_or_get_param("rotate_to_heading_angular_vel", 1.0);
+  rotate_to_heading_max_angular_accel_ =
+    declare_or_get_param("rotate_to_heading_max_angular_accel", 3.2);
 
   // Add callback for dynamic parameters
   post_set_params_handler_ = node->add_post_set_parameters_callback(
