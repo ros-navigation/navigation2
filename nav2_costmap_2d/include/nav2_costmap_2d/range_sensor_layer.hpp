@@ -58,7 +58,6 @@ namespace nav2_costmap_2d
  */
 class RangeSensorLayer : public CostmapLayer
 {
-  friend class RangeSensorLayerBufferTestAccess;
 
 public:
   enum class InputSensorType
