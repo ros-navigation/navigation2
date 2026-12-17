@@ -125,18 +125,6 @@ protected:
    */
   void updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters);
 
-  /**
-   * @brief Configure the collision checker.
-   *
-   * @param node Lifecycle node
-   * @param costmap_topic Costmap topic
-   * @param footprint_topic Footprint topic
-   * @param transform_tolerance Transform tolerance
-   */
-  void configureCollisionChecker(
-    const nav2::LifecycleNode::SharedPtr & node,
-    std::string costmap_topic, std::string footprint_topic, double transform_tolerance);
-
   // Dynamic parameters handler
   rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr post_set_params_handler_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr on_set_params_handler_;

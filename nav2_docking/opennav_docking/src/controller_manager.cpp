@@ -69,7 +69,11 @@ ControllerManager::ControllerManager(
       this, std::placeholders::_1));
 
   if (use_collision_detection_) {
-    configureCollisionChecker(node, costmap_topic, footprint_topic, transform_tolerance_);
+    costmap_sub_ = std::make_unique<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
+    footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
+      node, footprint_topic, *transform_manager_, base_frame_, transform_tolerance_);
+    collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
+      *costmap_sub_, *footprint_sub_, node->get_name());
   }
 }
 
@@ -199,17 +203,6 @@ geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(
   }
 
   return cmd_vel;
-}
-
-void ControllerManager::configureCollisionChecker(
-  const nav2::LifecycleNode::SharedPtr & node,
-  std::string costmap_topic, std::string footprint_topic, double transform_tolerance)
-{
-  costmap_sub_ = std::make_unique<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
-  footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
-    node, footprint_topic, *transform_manager_, base_frame_, transform_tolerance);
-  collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
-    *costmap_sub_, *footprint_sub_, node->get_name());
 }
 
 rcl_interfaces::msg::SetParametersResult ControllerManager::validateParameterUpdatesCallback(
