@@ -234,18 +234,6 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 | controllers  | Controller plugins to load | vector<string> | ["controller"]     |
 | <controller_name>.plugin  | Plugin type of a controller | string | "opennav_docking::GracefulController" for `controller`, else N/A     |
 | <dock_plugin>.controller  | Controller used to dock and undock with this dock plugin, required if more than one controller is loaded | string | ""     |
-| <controller_name>.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
-| <controller_name>.simulation_time_step | Time step for projections (s). | double | 0.1     |
-| <controller_name>.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
-| controller.k_phi  | Ratio of the rate of change in phi to the rate of change in r. Controls the convergence of the slow subsystem  | double | 3.0  |
-| controller.k_delta  | Constant factor applied to the heading error feedback. Controls the convergence of the fast subsystem | double | 2.0     |
-| controller.beta  | Constant factor applied to the path curvature. This value must be positive. Determines how fast the velocity drops when the curvature increases | double | 0.4  |
-| controller.lambda  | Constant factor applied to the path curvature. This value must be greater or equal to 1. Determines the sharpness of the curve: higher lambda implies sharper curves | double | 2.0     |
-| controller.v_linear_min | Minimum linear velocity (m/s) | double | 0.1     |
-| controller.v_linear_max | Maximum linear velocity (m/s) | double | 0.25    |
-| controller.v_angular_max | Maximum angular velocity (rad/s) produced by the control law | double | 0.75    |
-| controller.slowdown_radius | Radius (m) around the goal pose in which the robot will start to slow down | double | 0.25     |
-| controller.deceleration_max | Maximum deceleration (m/s²) used to compute a velocity limit based on distance to the goal: `v = sqrt(2 * dist * deceleration_max)` | double | 2.5     |
 | controller_manager.rotate_to_heading_angular_vel | Angular velocity (rad/s) to rotate to the goal heading when rotate_to_dock is enabled | double | 1.0    |
 | controller_manager.rotate_to_heading_max_angular_accel | Maximum angular acceleration (rad/s^2) to rotate to the goal heading when rotate_to_dock is enabled | double | 3.2    |
 | controller_manager.use_collision_detection | Whether to use collision detection to avoid obstacles | bool | true     |
@@ -256,6 +244,24 @@ For debugging purposes, there are several publishers which can be used with RVIZ
 Note: `dock_plugins` and either `docks` or `dock_database` are required.
 
 Note: Some parameters listed above were under `controller.*` namespace and now are renamed to `controller_manager.*`. The old names are deprecated but still read.
+
+
+| GracefulController Parameter | Description                                             | Type   | Default   |
+|------------------------------|---------------------------------------------------------|--------|-----------|
+| <controller_name>.projection_time | Time to look ahead for collisions (s). | double | 5.0     |
+| <controller_name>.simulation_time_step | Time step for projections (s). | double | 0.1     |
+| <controller_name>.dock_collision_threshold | Distance (m) from the dock pose to ignore collisions. | double | 0.3     |
+| <controller_name>.k_phi  | Ratio of the rate of change in phi to the rate of change in r. Controls the convergence of the slow subsystem  | double | 3.0  |
+| <controller_name>.k_delta  | Constant factor applied to the heading error feedback. Controls the convergence of the fast subsystem | double | 2.0     |
+| <controller_name>.beta  | Constant factor applied to the path curvature. This value must be positive. Determines how fast the velocity drops when the curvature increases | double | 0.4  |
+| <controller_name>.lambda  | Constant factor applied to the path curvature. This value must be greater or equal to 1. Determines the sharpness of the curve: higher lambda implies sharper curves | double | 2.0     |
+| <controller_name>.v_linear_min | Minimum linear velocity (m/s) | double | 0.1     |
+| <controller_name>.v_linear_max | Maximum linear velocity (m/s) | double | 0.25    |
+| <controller_name>.v_angular_max | Maximum angular velocity (rad/s) produced by the control law | double | 0.75    |
+| <controller_name>.slowdown_radius | Radius (m) around the goal pose in which the robot will start to slow down | double | 0.25     |
+| <controller_name>.deceleration_max | Maximum deceleration (m/s²) used to compute a velocity limit based on distance to the goal: `v = sqrt(2 * dist * deceleration_max)` | double | 2.5     |
+
+Note: Since the default controllers list is `controllers: ["controller"]`, the GracefulController parameters can be set by `controller.*` prefix as before.
 
 
 | SimpleChargingDock Parameter | Description                                             | Type   | Default   |
