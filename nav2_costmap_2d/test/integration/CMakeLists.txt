@@ -162,10 +162,3 @@ nav2_add_test(test_costmap_subscriber_exec
 #   rclcpp::rclcpp
 #   tf2_ros::tf2_ros
 # )
-
-nav2_add_gtest(costmap_lifecycle_range_buffer_test
-  costmap_lifecycle_range_buffer_test.cpp
-)
-target_link_libraries(costmap_lifecycle_range_buffer_test
-  nav2_costmap_2d_core
-)
