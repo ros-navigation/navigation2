@@ -272,8 +272,6 @@ public:
   create_action_server(
     const std::string & action_name,
     typename nav2::SimpleActionServer<ActionT>::ExecuteCallback execute_callback,
-    typename nav2::SimpleActionServer<ActionT>::GoalReceivedCallback goal_received_callback =
-    nullptr,
     typename nav2::SimpleActionServer<ActionT>::CompletionCallback compl_cb = nullptr,
     std::chrono::milliseconds server_timeout = std::chrono::milliseconds(500),
     bool spin_thread = false,
@@ -281,7 +279,7 @@ public:
   {
     return nav2::interfaces::create_action_server<ActionT>(
       shared_from_this(), action_name, execute_callback,
-      goal_received_callback, compl_cb, server_timeout, spin_thread, realtime);
+      compl_cb, server_timeout, spin_thread, realtime);
   }
 
   /**

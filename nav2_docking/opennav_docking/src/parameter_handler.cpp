@@ -70,6 +70,17 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a docking action is running.");
+    result.successful = false;
+    result.reason =
+      "Unable to dynamically change parameters while a docking action is running.";
+    return result;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -101,7 +112,14 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a docking action is running.");
+    return;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -116,6 +134,12 @@ ParameterHandler::updateParametersCallback(
         params_.initial_perception_timeout = parameter.as_double();
       } else if (param_name == "wait_charge_timeout") {
         params_.wait_charge_timeout = parameter.as_double();
+      } else if (param_name == "dock_approach_timeout") {
+        params_.dock_approach_timeout = parameter.as_double();
+      } else if (param_name == "rotate_to_dock_timeout") {
+        params_.rotate_to_dock_timeout = parameter.as_double();
+      } else if (param_name == "dock_prestaging_tolerance") {
+        params_.dock_prestaging_tolerance = parameter.as_double();
       } else if (param_name == "undock_linear_tolerance") {
         params_.undock_linear_tolerance = parameter.as_double();
       } else if (param_name == "undock_angular_tolerance") {

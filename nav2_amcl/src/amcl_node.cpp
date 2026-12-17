@@ -13,8 +13,7 @@
  *  Lesser General Public License for more details.
  *
  *  You should have received a copy of the GNU Lesser General Public
- *  License along with this library; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *  License along with this library; if not, see <https://www.gnu.org/licenses/>.
  *
  */
 
@@ -519,6 +518,12 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
   // Since the sensor data is continually being published by the simulator or robot,
   // we don't want our callbacks to fire until we're in the active state
   if (!active_) {return;}
+
+  if (!nav2::validateMsg(*laser_scan)) {
+    RCLCPP_ERROR(get_logger(), "Received laser scan message is malformed. Rejecting.");
+    return;
+  }
+
   if (!first_map_received_) {
     if (checkElapsedTime(2s, last_time_printed_msg_)) {
       RCLCPP_WARN(get_logger(), "Waiting for map....");
@@ -608,8 +613,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
       if (tf_broadcast_ == true) {
         // We want to send a transform that is good up until a
         // tolerance time so that odom can be used
-        auto stamp = tf2_ros::fromMsg(laser_scan->header.stamp);
-        tf2::TimePoint transform_expiration = stamp + tf2::durationFromSec(transform_tolerance_);
+        const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+          rclcpp::Duration::from_seconds(transform_tolerance_);
         sendMapToOdomTransform(transform_expiration);
         sent_first_transform_ = true;
       }
@@ -620,8 +625,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
     if (tf_broadcast_ == true) {
       // Nothing changed, so we'll just republish the last transform, to keep
       // everybody happy.
-      tf2::TimePoint transform_expiration = tf2_ros::fromMsg(laser_scan->header.stamp) +
-        tf2::durationFromSec(transform_tolerance_);
+      const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+        rclcpp::Duration::from_seconds(transform_tolerance_);
       sendMapToOdomTransform(transform_expiration);
     }
   }
@@ -914,13 +919,13 @@ AmclNode::calculateMaptoOdomTransform(
 }
 
 void
-AmclNode::sendMapToOdomTransform(const tf2::TimePoint & transform_expiration)
+AmclNode::sendMapToOdomTransform(const rclcpp::Time & transform_expiration)
 {
   // AMCL will update transform only when it has knowledge about robot's initial position
   if (!initial_pose_is_known_) {return;}
   geometry_msgs::msg::TransformStamped tmp_tf_stamped;
   tmp_tf_stamped.header.frame_id = global_frame_id_;
-  tmp_tf_stamped.header.stamp = tf2_ros::toMsg(transform_expiration);
+  tmp_tf_stamped.header.stamp = transform_expiration;
   tmp_tf_stamped.child_frame_id = odom_frame_id_;
   tf2::impl::Converter<false, true>::convert(latest_tf_.inverse(), tmp_tf_stamped.transform);
   transform_manager_->sendTransform(tmp_tf_stamped);
@@ -1576,6 +1581,13 @@ AmclNode::savePoseToFile()
     file << "z: " << pose.pose.pose.position.z << "\n";
     file << "yaw: " << tf2::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
+    if (file.fail()) {
+      RCLCPP_WARN(
+        get_logger(), "Failed to write pose file: %s",
+        tmp_path.c_str());
+      std::remove(tmp_path.c_str());
+      return;
+    }
 
     // Atomic rename
     if (std::rename(tmp_path.c_str(), saved_pose_filepath_.c_str()) != 0) {

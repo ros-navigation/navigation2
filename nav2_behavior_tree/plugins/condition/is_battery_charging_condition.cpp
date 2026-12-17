@@ -15,6 +15,7 @@
 #include <string>
 
 #include "nav2_behavior_tree/plugins/condition/is_battery_charging_condition.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -74,6 +75,13 @@ BT::NodeStatus IsBatteryChargingCondition::tick()
 void IsBatteryChargingCondition::batteryCallback(
   const sensor_msgs::msg::BatteryState::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      rclcpp::get_logger("IsBatteryChargingCondition"),
+      "Received battery state message is malformed. Rejecting.");
+    return;
+  }
+
   is_battery_charging_ =
     (msg->power_supply_status == sensor_msgs::msg::BatteryState::POWER_SUPPLY_STATUS_CHARGING);
 }

@@ -52,6 +52,11 @@ public:
   {
     return params_->dock_backwards;
   }
+
+  Parameters * getParams()
+  {
+    return params_;
+  }
 };
 
 // Test shim to expose the TF2 buffer for injection
@@ -399,7 +404,7 @@ TEST(DockingServerTests, generateGoalDockNoPlugin)
 
 TEST(DockingServerTests, testDynamicParams)
 {
-  auto node = std::make_shared<opennav_docking::DockingServer>();
+  auto node = std::make_shared<DockingServerShim>();
 
   // Setup 1 instance of the test failure dock & its plugin instance
   node->declare_parameter(
@@ -438,7 +443,10 @@ TEST(DockingServerTests, testDynamicParams)
       rclcpp::Parameter("fixed_frame", std::string("hi")),
       rclcpp::Parameter("transform_staleness_threshold", 0.7),
       rclcpp::Parameter("max_retries", 7),
-      rclcpp::Parameter("rotation_angular_tolerance", 0.42)});
+      rclcpp::Parameter("rotation_angular_tolerance", 0.42),
+      rclcpp::Parameter("dock_approach_timeout", 12.0),
+      rclcpp::Parameter("rotate_to_dock_timeout", 4.0),
+      rclcpp::Parameter("dock_prestaging_tolerance", 0.75)});
 
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
 
@@ -451,6 +459,12 @@ TEST(DockingServerTests, testDynamicParams)
   EXPECT_EQ(node->get_parameter("transform_staleness_threshold").as_double(), 0.7);
   EXPECT_EQ(node->get_parameter("max_retries").as_int(), 7);
   EXPECT_EQ(node->get_parameter("rotation_angular_tolerance").as_double(), 0.42);
+  EXPECT_EQ(node->get_parameter("dock_approach_timeout").as_double(), 12.0);
+  EXPECT_EQ(node->get_parameter("rotate_to_dock_timeout").as_double(), 4.0);
+  EXPECT_EQ(node->get_parameter("dock_prestaging_tolerance").as_double(), 0.75);
+  EXPECT_EQ(node->getParams()->dock_approach_timeout, 12.0);
+  EXPECT_EQ(node->getParams()->rotate_to_dock_timeout, 4.0);
+  EXPECT_EQ(node->getParams()->dock_prestaging_tolerance, 0.75);
 
   // Test setting invalid value
   results = rec_param->set_parameters_atomically(

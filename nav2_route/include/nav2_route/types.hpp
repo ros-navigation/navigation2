@@ -254,6 +254,40 @@ struct RouteTrackingState
 };
 
 /**
+ * @struct nav2_route::ApproachTrackingState
+ * @brief Bookkeeping of the ON_APPROACH operations in the operations manager,
+ * per-operation fields are index matched to its ON_APPROACH operations
+ */
+struct ApproachTrackingState
+{
+  // Largest possible approach radius of each operation, read once when loaded
+  // Indexed by approach_operations_ plugin order
+  std::vector<float> radii;
+  float max_radius{0.0f};
+  // IDs of the nodes each operation has approached and not yet achieved
+  // Outer vector is indexed by approach_operations_ order
+  std::vector<std::vector<unsigned int>> approached_ids;
+  // Route last processed, to detect a new route (new goal or reroute)
+  NodePtr route_start{nullptr};
+  EdgePtrVector route_edges;
+  // Last node achieved, to re-arm approached nodes only when newly achieved
+  NodePtr last_node{nullptr};
+
+  /**
+   * @brief Forgets the approached nodes and the last route, keeping the radii
+   */
+  void reset()
+  {
+    for (std::vector<unsigned int> & ids : approached_ids) {
+      ids.clear();
+    }
+    route_start = nullptr;
+    route_edges.clear();
+    last_node = nullptr;
+  }
+};
+
+/**
  * @struct nav2_route::ReroutingState
  * @brief State shared to objects to communicate important rerouting data
  * to avoid rerouting over blocked edges, ensure reroute from the current

@@ -16,6 +16,7 @@
 #include <chrono>
 
 #include "nav2_behavior_tree/plugins/condition/is_stuck_condition.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 using namespace std::chrono_literals; // NOLINT
 
@@ -58,6 +59,11 @@ IsStuckCondition::~IsStuckCondition()
 
 void IsStuckCondition::onOdomReceived(const nav_msgs::msg::Odometry::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(node_->get_logger(), "Received odometry message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_INFO_ONCE(node_->get_logger(), "Got odometry");
 
   while (odom_history_.size() >= odom_history_size_) {

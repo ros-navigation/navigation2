@@ -100,7 +100,32 @@ public:
     const geometry_msgs::msg::PoseStamped & pose,
     const ReroutingState & rerouting_info);
 
+  /**
+   * @brief Resets the ON_APPROACH operations' state, to call on a new goal
+   */
+  void reset();
+
 protected:
+  /**
+   * @brief Processes a vector of ON_APPROACH operations plugins, triggering each once per
+   * approach to a node ahead on the route within its approach radius, given the distance
+   * along the route to it. Nodes beyond the largest approach radius are not checked
+   * @param operations Operations to trigger
+   * @param result Results to populate from operations
+   * @param node Last node achieved, if any
+   * @param edge_entered Current edge being traversed, if any
+   * @param route_edges_idx Index of edge_entered in the route, -1 if not on a route edge
+   * @param route The raw route being tracked
+   * @param pose Robot pose
+   */
+  void processApproachOperations(
+    const std::vector<RouteOperation::Ptr> & operations, OperationsResult & result,
+    const NodePtr node,
+    const EdgePtr edge_entered,
+    const int route_edges_idx,
+    const Route & route,
+    const geometry_msgs::msg::PoseStamped & pose);
+
   /**
    * @brief Processes a vector of operations plugins, by trigger
    * @param operations Operations to trigger
@@ -118,6 +143,8 @@ protected:
   std::unordered_map<std::string, RouteOperation::Ptr> graph_operations_;
   std::vector<RouteOperation::Ptr> change_operations_;
   std::vector<RouteOperation::Ptr> query_operations_;
+  std::vector<RouteOperation::Ptr> approach_operations_;
+  ApproachTrackingState approach_state_;
   rclcpp::Logger logger_{rclcpp::get_logger("OperationsManager")};
 };
 
