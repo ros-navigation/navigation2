@@ -214,7 +214,7 @@ void DockingServer::dockRobot()
       dock = generateGoalDock(goal);
     }
 
-    controller_manager_->selectController(dock->type);
+    controller_manager_->resetController(dock->type);
 
     // Check if robot is docked or charging before proceeding, only applicable to charging docks
     if (dock->plugin->isCharger() && (dock->plugin->isDocked() || dock->plugin->isCharging())) {
@@ -309,7 +309,7 @@ void DockingServer::dockRobot()
           RCLCPP_ERROR(get_logger(), "Failed to dock, all retries have been used");
           if (params_->max_retries > 0) {
             try {  // swallow new exceptions, so as to report original failure
-              resetApproach(staging_pose, dock_backward);
+              resetApproach(dock->type, staging_pose, dock_backward);
             } catch (const std::exception & ex) {
               RCLCPP_ERROR(
                 get_logger(), "Failed to return to staging pose: %s", ex.what());
@@ -321,7 +321,7 @@ void DockingServer::dockRobot()
       }
 
       // Reset to staging pose to try again
-      if (!resetApproach(staging_pose, dock_backward)) {
+      if (!resetApproach(dock->type, staging_pose, dock_backward)) {
         // Cancelled, preempted, or shutting down
         publishZeroVelocity();
         dock->plugin->stopDetectionProcess();
@@ -520,7 +520,7 @@ bool DockingServer::approachDock(
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
     command->twist = controller_manager_->computeCommandToPose(
-      target_pose.pose, true, backward);
+      dock->type, target_pose.pose, true, backward);
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
@@ -566,7 +566,8 @@ bool DockingServer::waitForCharge(Dock * dock)
 }
 
 bool DockingServer::resetApproach(
-  const geometry_msgs::msg::PoseStamped & staging_pose, bool backward)
+  const std::string & dock_type, const geometry_msgs::msg::PoseStamped & staging_pose,
+  bool backward)
 {
   const auto fixed_staging_pose = utils::transformPoseToFrame(
     *transform_manager_, staging_pose, params_->fixed_frame,
@@ -589,7 +590,7 @@ bool DockingServer::resetApproach(
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
     if (getCommandToPose(
-        command->twist, fixed_staging_pose, params_->undock_linear_tolerance,
+        command->twist, dock_type, fixed_staging_pose, params_->undock_linear_tolerance,
         params_->undock_angular_tolerance, false,
         !backward))
     {
@@ -607,8 +608,9 @@ bool DockingServer::resetApproach(
 }
 
 bool DockingServer::getCommandToPose(
-  geometry_msgs::msg::Twist & cmd, const geometry_msgs::msg::PoseStamped & pose,
-  double linear_tolerance, double angular_tolerance, bool is_docking, bool backward)
+  geometry_msgs::msg::Twist & cmd, const std::string & dock_type,
+  const geometry_msgs::msg::PoseStamped & pose, double linear_tolerance,
+  double angular_tolerance, bool is_docking, bool backward)
 {
   // Reset command to zero velocity
   cmd.linear.x = 0;
@@ -637,7 +639,7 @@ bool DockingServer::getCommandToPose(
 
   // Compute velocity command
   cmd = controller_manager_->computeCommandToPose(
-    target_pose.pose, is_docking, backward);
+    dock_type, target_pose.pose, is_docking, backward);
 
   // Command is valid, but target is not reached
   return false;
@@ -678,7 +680,7 @@ void DockingServer::undockRobot()
       throw nav2_core::DockNotValid("No dock information to undock from!");
     }
 
-    controller_manager_->selectController(dock_type);
+    controller_manager_->resetController(dock_type);
     RCLCPP_INFO(
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
@@ -744,7 +746,7 @@ void DockingServer::undockRobot()
       command->header.stamp = now();
 
       if (getCommandToPose(
-          command->twist, staging_pose, params_->undock_linear_tolerance,
+          command->twist, dock_type, staging_pose, params_->undock_linear_tolerance,
           params_->undock_angular_tolerance, false,
           !dock_backward))
       {

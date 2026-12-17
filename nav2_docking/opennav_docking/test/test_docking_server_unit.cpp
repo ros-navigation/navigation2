@@ -70,10 +70,6 @@ public:
   DockingServerRealTFShim()
   : DockingServer() {}
   nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
-  void selectController(const std::string & dock_type)
-  {
-    controller_manager_->selectController(dock_type);
-  }
 };
 
 TEST(DockingServerTests, RobotPoseFailureIsDockingTFError)
@@ -97,7 +93,6 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   node->declare_parameter(
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
-  node->selectController("test_plugin");
 
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";
@@ -119,7 +114,7 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   geometry_msgs::msg::Twist command;
 
   // The target is at x=1 in odom, rather than at the robot's x=0 position.
-  EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
+  EXPECT_FALSE(node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false));
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -133,7 +128,6 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   node->declare_parameter(
     "test_plugin.plugin", "opennav_docking::TestFailureDock");
   node->on_configure(rclcpp_lifecycle::State());
-  node->selectController("test_plugin");
 
   geometry_msgs::msg::TransformStamped base_transform;
   base_transform.header.frame_id = "odom";
@@ -158,7 +152,7 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   geometry_msgs::msg::Twist command;
 
   // The latest sensor transform puts the target at x=1, despite its older timestamp.
-  EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
+  EXPECT_FALSE(node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false));
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -193,7 +187,7 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
   geometry_msgs::msg::Twist command;
 
   EXPECT_THROW(
-    node->getCommandToPose(command, target, 0.1, 0.1, false, false),
+    node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false),
     nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());

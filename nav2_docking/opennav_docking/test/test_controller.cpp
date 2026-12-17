@@ -51,7 +51,6 @@ public:
     nav2::declare_parameter_if_not_declared(
       node, "base_frame", rclcpp::ParameterValue(base_frame));
     EXPECT_TRUE(initialize(node, {"test_dock"}));
-    selectController("test_dock");
   }
 
   ~ControllerFixture() = default;
@@ -60,8 +59,7 @@ public:
     const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward = false)
   {
     try {
-      controllers_.at(selected_controller_name_)->computeCommandToPose(
-        target_pose, is_docking, backward);
+      computeCommandToPose("test_dock", target_pose, is_docking, backward);
     } catch (const nav2_core::FailedToControl &) {
       return false;
     }
@@ -71,10 +69,10 @@ public:
   void setCollisionTolerance(double tolerance)
   {
     node_->set_parameter(
-      rclcpp::Parameter(selected_controller_name_ + ".dock_collision_threshold", tolerance));
+      rclcpp::Parameter(getTestDockControllerName() + ".dock_collision_threshold", tolerance));
   }
 
-  std::string getSelectedControllerName() const {return selected_controller_name_;}
+  std::string getTestDockControllerName() const {return dock_type_controllers_.at("test_dock");}
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
@@ -229,7 +227,7 @@ TEST(ControllerTests, ObjectLifecycle)
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
-  EXPECT_NO_THROW(cmd_out = controller->computeCommandToPose(pose, true));
+  EXPECT_NO_THROW(cmd_out = controller->computeCommandToPose("test_dock", pose, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }
@@ -314,7 +312,7 @@ TEST(ControllerTests, InitializeControllersFromParameters) {
 
     auto controller = std::make_unique<opennav_docking::ControllerFixture>(
       node, nullptr, "test_fixed_frame", "test_base_frame");
-    EXPECT_EQ(controller->getSelectedControllerName(), expected_controller);
+    EXPECT_EQ(controller->getTestDockControllerName(), expected_controller);
   }
 }
 

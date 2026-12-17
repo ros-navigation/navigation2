@@ -162,22 +162,26 @@ bool ControllerManager::initialize(
   return true;
 }
 
-void ControllerManager::selectController(const std::string & dock_type)
+const opennav_docking_core::Controller::Ptr & ControllerManager::getController(
+  const std::string & dock_type) const
 {
   if (dock_type.empty() && dock_type_controllers_.size() == 1) {
     // If only one dock type and type not set, use the default dock type
-    selected_controller_name_ = dock_type_controllers_.begin()->second;
-  } else {
-    selected_controller_name_ = dock_type_controllers_.at(dock_type);
+    return controllers_.at(dock_type_controllers_.begin()->second);
   }
-  controllers_.at(selected_controller_name_)->reset();
+  return controllers_.at(dock_type_controllers_.at(dock_type));
+}
+
+void ControllerManager::resetController(const std::string & dock_type)
+{
+  getController(dock_type)->reset();
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeCommandToPose(
-  const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward)
+  const std::string & dock_type, const geometry_msgs::msg::Pose & pose, bool is_docking,
+  bool backward)
 {
-  return controllers_.at(selected_controller_name_)->computeCommandToPose(
-    pose, is_docking, backward);
+  return getController(dock_type)->computeCommandToPose(pose, is_docking, backward);
 }
 
 geometry_msgs::msg::Twist ControllerManager::computeRotateToHeadingCommand(

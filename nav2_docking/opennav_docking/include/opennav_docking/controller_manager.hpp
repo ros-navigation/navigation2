@@ -78,6 +78,7 @@ public:
 
   /**
    * @brief Compute a velocity command using control law.
+   * @param dock_type Dock type whose controller computes the command.
    * @param pose Target pose, in robot centric coordinates.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
@@ -85,7 +86,8 @@ public:
    * @throws nav2_core::FailedToControl if the trajectory is not collision free.
    */
   geometry_msgs::msg::Twist computeCommandToPose(
-    const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward = false);
+    const std::string & dock_type, const geometry_msgs::msg::Pose & pose, bool is_docking,
+    bool backward = false);
 
   /**
    * @brief Perform a command for in-place rotation.
@@ -100,12 +102,19 @@ public:
     const double & dt);
 
   /**
-   * @brief Select the controller of a dock type for the following control calls
+   * @brief Reset the controller of given dock type
    * @param dock_type Dock type
    */
-  void selectController(const std::string & dock_type);
+  void resetController(const std::string & dock_type);
 
 protected:
+  /**
+   * @brief Get the controller for a dock type
+   * @param dock_type Dock type
+   * @return Controller of the dock type
+   */
+  const opennav_docking_core::Controller::Ptr & getController(const std::string & dock_type) const;
+
   /**
    * @brief Validate incoming parameter updates before applying them.
    * This callback is triggered when one or more parameters are about to be updated.
@@ -135,8 +144,6 @@ protected:
     "opennav_docking_core", "opennav_docking_core::Controller"};
   // Loaded controllers by name and destroyed before their pluginlib class loader
   std::unordered_map<std::string, opennav_docking_core::Controller::Ptr> controllers_;
-  // Name of the selected controller
-  std::string selected_controller_name_;
   // Controller name of each dock type
   std::unordered_map<std::string, std::string> dock_type_controllers_;
 

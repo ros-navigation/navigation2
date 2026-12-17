@@ -113,15 +113,19 @@ public:
 
   /**
    * @brief Reset the robot for another approach by controlling back to staging pose.
+   * @param dock_type Dock type whose controller is used.
    * @param staging_pose The target pose that will reset for another approach.
    * @param backward If true, the robot will drive backwards.
    * @returns True if reset is successful.
    */
-  bool resetApproach(const geometry_msgs::msg::PoseStamped & staging_pose, bool backward);
+  bool resetApproach(
+    const std::string & dock_type, const geometry_msgs::msg::PoseStamped & staging_pose,
+    bool backward);
 
   /**
    * @brief Run a single iteration of the control loop to approach a pose.
    * @param cmd The return command.
+   * @param dock_type Dock type whose controller is used.
    * @param pose The pose to command towards, expressed in any TF-connected frame.
    * @param linear_tolerance Pose is reached when linear distance is within this tolerance.
    * @param angular_tolerance Pose is reached when angular distance is within this tolerance.
@@ -130,8 +134,9 @@ public:
    * @returns True if pose is reached.
    */
   bool getCommandToPose(
-    geometry_msgs::msg::Twist & cmd, const geometry_msgs::msg::PoseStamped & pose,
-    double linear_tolerance, double angular_tolerance, bool is_docking, bool backward);
+    geometry_msgs::msg::Twist & cmd, const std::string & dock_type,
+    const geometry_msgs::msg::PoseStamped & pose, double linear_tolerance,
+    double angular_tolerance, bool is_docking, bool backward);
 
   /**
    * @brief Get the robot pose (aka base_frame pose) in another frame.
