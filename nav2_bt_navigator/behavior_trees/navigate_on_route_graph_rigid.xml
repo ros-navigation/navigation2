@@ -26,7 +26,7 @@
             <RouteToPath route="{next_route_segment}" path_density="0.05" path="{edge_path}"/>
             <!-- On a reroute, stop driving the old route's path and pop from the new one -->
             <ReactiveFallback name="StopOnReroute">
-              <IsRouteChanged route="{route}" followed_route="{followed_route}"/>
+              <RouteChanged route="{route}" followed_route="{followed_route}"/>
               <Sequence name="DriveRigidEdge">
                 <RecoveryNode number_of_retries="10" name="TurnToEdgeOrWait">
                   <Sequence name="TurnToEdge">

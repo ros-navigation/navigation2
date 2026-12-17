@@ -54,11 +54,11 @@ public:
   static BT::PortsList providedPorts()
   {
     return {
-      BT::InputPort<nav2_msgs::msg::Route>("route", "Route to create the path from"),
+      BT::InputPort<nav2_msgs::msg::Route>("route", "The route that path is computed from"),
       BT::InputPort<double>(
         "path_density", 0.05, "Distance between poses of the output path (m)"),
       BT::OutputPort<nav_msgs::msg::Path>(
-        "path", "Path along straight lines between the route's nodes"),
+        "path", "The dense path computed from the route"),
     };
   }
 

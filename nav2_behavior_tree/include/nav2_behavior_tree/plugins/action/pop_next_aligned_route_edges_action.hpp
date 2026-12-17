@@ -67,18 +67,19 @@ public:
       BT::InputPort<geometry_msgs::msg::PoseStamped>("current_pose", "Current robot pose"),
       BT::InputPort<double>(
         "node_tolerance", 0.25,
-        "Distance from the route's first node within which the robot is considered on it (m)"),
+        "Maximum distance from the route's first node at which the robot counts as being on "
+        "the route (m)"),
       BT::InputPort<double>(
         "edge_alignment_threshold", 0.26,
-        "Output following edges together while the heading change between "
-        "consecutive edges is at most this (rad). 0 outputs one edge at a time"),
+        "Edges are output together while the heading change between consecutive "
+        "edges stays at or below this (rad). 0 outputs one edge at a time"),
       BT::OutputPort<nav2_msgs::msg::Route>(
-        "next_route_segment", "Route made of the next edge, or the next aligned edges"),
+        "next_route_segment", "One edge or consecutive edges that are aligned"),
       BT::OutputPort<double>("heading", "Heading of the first edge of next_route_segment (rad)"),
       BT::OutputPort<bool>(
-        "route_complete", "Whether all edges of the route have been output"),
+        "route_complete", "True when all the edges of the route have been completed"),
       BT::OutputPort<nav2_msgs::msg::Route>(
-        "followed_route", "Route next_route_segment comes from"),
+        "followed_route", "The route that next_route_segment is computed from"),
     };
   }
 

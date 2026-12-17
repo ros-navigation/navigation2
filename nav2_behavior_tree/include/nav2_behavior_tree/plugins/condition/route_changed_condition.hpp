@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__IS_ROUTE_CHANGED_CONDITION_HPP_
-#define NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__IS_ROUTE_CHANGED_CONDITION_HPP_
+#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_CHANGED_CONDITION_HPP_
+#define NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_CHANGED_CONDITION_HPP_
 
 #include <string>
 
@@ -30,18 +30,18 @@ namespace nav2_behavior_tree
  *
  * Usage in XML:
  * @code
- * <IsRouteChanged route="{route}" followed_route="{followed_route}"/>
+ * <RouteChanged route="{route}" followed_route="{followed_route}"/>
  * @endcode
  */
-class IsRouteChangedCondition : public BT::ConditionNode
+class RouteChangedCondition : public BT::ConditionNode
 {
 public:
   /**
-   * @brief A nav2_behavior_tree::IsRouteChangedCondition constructor
+   * @brief A nav2_behavior_tree::RouteChangedCondition constructor
    * @param condition_name Name for the XML tag for this node
    * @param conf BT node configuration
    */
-  IsRouteChangedCondition(
+  RouteChangedCondition(
     const std::string & condition_name,
     const BT::NodeConfiguration & conf);
 
@@ -68,4 +68,4 @@ protected:
 
 }  // namespace nav2_behavior_tree
 
-#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__IS_ROUTE_CHANGED_CONDITION_HPP_
+#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__CONDITION__ROUTE_CHANGED_CONDITION_HPP_

@@ -21,20 +21,20 @@
 #include "nav2_msgs/msg/route.hpp"
 #include "rclcpp/rclcpp.hpp"
 
-#include "nav2_behavior_tree/plugins/condition/is_route_changed_condition.hpp"
+#include "nav2_behavior_tree/plugins/condition/route_changed_condition.hpp"
 
-class IsRouteChangedConditionTestFixture : public ::testing::Test
+class RouteChangedConditionTestFixture : public ::testing::Test
 {
 public:
   void SetUp() override
   {
-    factory_.registerNodeType<nav2_behavior_tree::IsRouteChangedCondition>("IsRouteChanged");
+    factory_.registerNodeType<nav2_behavior_tree::RouteChangedCondition>("RouteChanged");
     blackboard_ = BT::Blackboard::create();
     const std::string xml_txt =
       R"(
         <root BTCPP_format="4">
           <BehaviorTree ID="MainTree">
-            <IsRouteChanged route="{route}" followed_route="{followed_route}"/>
+            <RouteChanged route="{route}" followed_route="{followed_route}"/>
           </BehaviorTree>
         </root>)";
     tree_ = std::make_unique<BT::Tree>(factory_.createTreeFromText(xml_txt, blackboard_));
@@ -72,20 +72,20 @@ protected:
   std::unique_ptr<BT::Tree> tree_;
 };
 
-TEST_F(IsRouteChangedConditionTestFixture, test_same_route)
+TEST_F(RouteChangedConditionTestFixture, test_same_route)
 {
   const auto route = makeRoute({1, 2, 3, 4});
   EXPECT_EQ(check(route, route), BT::NodeStatus::FAILURE);
 }
 
-TEST_F(IsRouteChangedConditionTestFixture, test_route_recomputed_from_reached_node)
+TEST_F(RouteChangedConditionTestFixture, test_route_recomputed_from_reached_node)
 {
   // Recomputed from node 2 or node 4 with the same edges ahead
   EXPECT_EQ(check(makeRoute({2, 3, 4}), makeRoute({1, 2, 3, 4})), BT::NodeStatus::FAILURE);
   EXPECT_EQ(check(makeRoute({4}), makeRoute({1, 2, 3, 4})), BT::NodeStatus::FAILURE);
 }
 
-TEST_F(IsRouteChangedConditionTestFixture, test_rerouted)
+TEST_F(RouteChangedConditionTestFixture, test_rerouted)
 {
   // Turns off at node 2 and joins the old route again at node 4
   EXPECT_EQ(check(makeRoute({2, 5, 4}), makeRoute({1, 2, 3, 4})), BT::NodeStatus::SUCCESS);
@@ -95,12 +95,12 @@ TEST_F(IsRouteChangedConditionTestFixture, test_rerouted)
   EXPECT_EQ(check(makeRoute({0, 1, 2, 3, 4}), makeRoute({1, 2, 3, 4})), BT::NodeStatus::SUCCESS);
 }
 
-TEST_F(IsRouteChangedConditionTestFixture, test_empty_route_is_not_changed)
+TEST_F(RouteChangedConditionTestFixture, test_empty_route_is_not_changed)
 {
   EXPECT_EQ(check(nav2_msgs::msg::Route(), makeRoute({1, 2})), BT::NodeStatus::FAILURE);
 }
 
-TEST_F(IsRouteChangedConditionTestFixture, test_missing_input_fails)
+TEST_F(RouteChangedConditionTestFixture, test_missing_input_fails)
 {
   EXPECT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::FAILURE);
 }

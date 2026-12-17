@@ -76,7 +76,7 @@ protected:
     tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, blackboard_));
   }
 
-  // Route through the given points
+  // Route through the given points, with an edge between each pair of consecutive points
   static nav2_msgs::msg::Route makeRoute(const std::vector<std::pair<double, double>> & points)
   {
     nav2_msgs::msg::Route route;
@@ -85,6 +85,12 @@ protected:
       nav2_msgs::msg::RouteNode node;
       node.position.x = point.first;
       node.position.y = point.second;
+      if (!route.nodes.empty()) {
+        nav2_msgs::msg::RouteEdge edge;
+        edge.start = route.nodes.back().position;
+        edge.end = node.position;
+        route.edges.push_back(edge);
+      }
       route.nodes.push_back(node);
     }
     return route;
