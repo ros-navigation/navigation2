@@ -20,6 +20,7 @@
 #include <algorithm>
 
 #include "nav2_route/path_converter.hpp"
+#include "nav2_util/path_utils.hpp"
 
 namespace nav2_route
 {
@@ -55,7 +56,8 @@ nav_msgs::msg::Path PathConverter::densify(
   if (rerouting_info.curr_edge) {
     const Coordinates & start = rerouting_info.closest_pt_on_edge;
     const Coordinates & end = rerouting_info.curr_edge->end->coords;
-    interpolateEdge(start.x, start.y, end.x, end.y, path.poses);
+    nav2_util::interpolateLine(
+      utils::toMsg(start.x, start.y).pose, utils::toMsg(end.x, end.y).pose, density_, path);
   }
 
   Coordinates start;
@@ -77,7 +79,8 @@ nav_msgs::msg::Path PathConverter::densify(
         end = corner_arc.getCornerStart();
 
         // interpolate to start of arc
-        interpolateEdge(start.x, start.y, end.x, end.y, path.poses);
+        nav2_util::interpolateLine(
+          utils::toMsg(start.x, start.y).pose, utils::toMsg(end.x, end.y).pose, density_, path);
 
         // interpolate arc
         corner_arc.interpolateArc(density_ / smoothing_radius_, path.poses);
@@ -90,7 +93,8 @@ nav_msgs::msg::Path PathConverter::densify(
             logger_, "Unable to smooth corner between edge %i and edge %i", edge->edgeid,
             next_edge->edgeid);
         }
-        interpolateEdge(start.x, start.y, end.x, end.y, path.poses);
+        nav2_util::interpolateLine(
+          utils::toMsg(start.x, start.y).pose, utils::toMsg(end.x, end.y).pose, density_, path);
         start = end;
       }
     }
@@ -99,9 +103,10 @@ nav_msgs::msg::Path PathConverter::densify(
   if (route.edges.empty()) {
     path.poses.push_back(utils::toMsg(route.start_node->coords.x, route.start_node->coords.y));
   } else {
-    interpolateEdge(
-      start.x, start.y, route.edges.back()->end->coords.x,
-      route.edges.back()->end->coords.y, path.poses);
+    nav2_util::interpolateLine(
+      utils::toMsg(start.x, start.y).pose,
+      utils::toMsg(route.edges.back()->end->coords.x, route.edges.back()->end->coords.y).pose,
+      density_, path);
 
     path.poses.push_back(
       utils::toMsg(route.edges.back()->end->coords.x, route.edges.back()->end->coords.y));
@@ -130,38 +135,6 @@ nav_msgs::msg::Path PathConverter::densify(
   path_pub_->publish(std::make_unique<nav_msgs::msg::Path>(path));
 
   return path;
-}
-
-void PathConverter::interpolateEdge(
-  float x0, float y0, float x1, float y1,
-  std::vector<geometry_msgs::msg::PoseStamped> & poses)
-{
-  // Find number of points to populate by given density
-  const float mag = hypotf(x1 - x0, y1 - y0);
-  const unsigned int num_pts = ceil(mag / density_);
-  // For zero-length edges, we can just push the start point and return
-  if (num_pts < 1) {
-    return;
-  }
-
-  const float iterpolated_dist = mag / num_pts;
-
-  // Find unit vector direction
-  float ux = (x1 - x0) / mag;
-  float uy = (y1 - y0) / mag;
-
-  // March along it until dist
-  float x = x0;
-  float y = y0;
-  poses.push_back(utils::toMsg(x, y));
-
-  unsigned int pt_ctr = 0;
-  while (pt_ctr < num_pts - 1) {
-    x += ux * iterpolated_dist;
-    y += uy * iterpolated_dist;
-    pt_ctr++;
-    poses.push_back(utils::toMsg(x, y));
-  }
 }
 
 }  // namespace nav2_route

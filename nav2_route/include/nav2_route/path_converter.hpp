@@ -67,18 +67,6 @@ public:
     const std::string & frame,
     const rclcpp::Time & now);
 
-  /**
-   * @brief Convert an individual edge into a dense line
-   * @param x0 X initial
-   * @param y0 Y initial
-   * @param x1 X final
-   * @param y1 Y final
-   * @param poses Pose vector reference to populate
-   */
-  void interpolateEdge(
-    float x0, float y0, float x1, float y1,
-    std::vector<geometry_msgs::msg::PoseStamped> & poses);
-
 protected:
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr path_pub_;
   rclcpp::Logger logger_{rclcpp::get_logger("PathConverter")};

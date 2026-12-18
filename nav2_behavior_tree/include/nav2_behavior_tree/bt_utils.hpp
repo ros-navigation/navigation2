@@ -15,6 +15,7 @@
 #ifndef NAV2_BEHAVIOR_TREE__BT_UTILS_HPP_
 #define NAV2_BEHAVIOR_TREE__BT_UTILS_HPP_
 
+#include <optional>
 #include <string>
 #include <set>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "geometry_msgs/msg/quaternion.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav_msgs/msg/goals.hpp"
+#include "nav2_msgs/msg/route.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
 
 namespace BT
@@ -402,6 +404,36 @@ bool getInputPortOrBlackboard(
     return true;
   }
   return false;
+}
+
+/**
+ * @brief If the new route is a suffix of the route, returns the number of edges removed from
+ * the start of the route.
+ * @param route Route to compare against
+ * @param new_route Route to compare
+ * @return Number of edges removed from the start of route, or std::nullopt if new_route
+ * is not a suffix of route
+ */
+inline std::optional<size_t> countEdgesRemovedFromRouteStart(
+  const nav2_msgs::msg::Route & route,
+  const nav2_msgs::msg::Route & new_route)
+{
+  // An empty route has no nodes to match, so it is not a suffix of any route
+  if (new_route.nodes.empty() || new_route.nodes.size() > route.nodes.size()) {
+    return std::nullopt;
+  }
+
+  // Routes have one more node than edges, so both lose the same number from the start
+  const size_t removed = route.nodes.size() - new_route.nodes.size();
+  for (size_t i = 0; i < new_route.nodes.size(); ++i) {
+    if (new_route.nodes[i].nodeid != route.nodes[removed + i].nodeid ||
+      (i < new_route.edges.size() &&
+      new_route.edges[i].edgeid != route.edges[removed + i].edgeid))
+    {
+      return std::nullopt;
+    }
+  }
+  return removed;
 }
 
 // Macro to remove boiler plate when using getInputPortOrBlackboard
