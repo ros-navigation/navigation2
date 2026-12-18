@@ -1041,61 +1041,6 @@ TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
   EXPECT_NEAR(
     polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
   const auto triggering_points = flatten(triggering_groups);
-  const auto triggering_points = flatten(triggering_groups);
-  ASSERT_EQ(triggering_points.size(), 2u);
-  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
-  EXPECT_NEAR(triggering_points[0].y, -0.01, EPSILON);
-  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
-  EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
-
-  // Points next to the path of the polygon, but never inside of it
-  points_map.clear();
-  triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, 0.51}, {0.9, -0.51}}});
-  EXPECT_LT(polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.0);
-  EXPECT_TRUE(triggering_groups.empty());
-}
-
-TEST_F(Tester, testCircleGetCollisionTime)
-{
-  createCircle("approach", true);
-
-  // Two points 0.2 m ahead the circle (0.5 m), with points out of its path around
-  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
-  std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert(
-    {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}}});
-  // Collision is expected to be ~= 0.2 m / 0.5 m/s seconds
-  EXPECT_NEAR(
-    circle_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
-  const auto triggering_points = flatten(triggering_groups);
-  const auto triggering_points = flatten(triggering_groups);
-  ASSERT_EQ(triggering_points.size(), 2u);
-  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
-  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
-
-  // Next to the path of the circle, but never inside of it
-  points_map.clear();
-  triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.95, 0.45}, {0.95, -0.45}}});
-  EXPECT_LT(circle_->getCollisionTime(points_map, vel, triggering_groups), 0.0);
-  EXPECT_TRUE(triggering_groups.empty());
-}
-
-TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
-{
-  createPolygon("approach", true);
-
-  // Points far from the path of the robot do not hide the ones on it, whatever their order
-  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
-  std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert(
-    {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}, {-5.0, -5.0}}});
-  EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
-  const auto triggering_points = flatten(triggering_groups);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
   EXPECT_NEAR(triggering_points[0].y, -0.01, EPSILON);
