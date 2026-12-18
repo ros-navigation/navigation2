@@ -139,7 +139,7 @@ protected:
 
   /**
    * @brief Publishes the points inside each detected polygon as markers,
-   * bucketed by polygon name and per-point source.
+   * bucketed by polygon name and data source.
    * @param all_triggering_points Map from polygon name to its triggering points,
    * grouped by data source.
    */

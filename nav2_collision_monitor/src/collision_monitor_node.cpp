@@ -721,7 +721,7 @@ void CollisionMonitor::publishTriggeringPoints(const Action & action)
       default: break;
     }
 
-    // A source may appear twice: points found at the initial pose and at the collision step
+    // One marker per source; merge by name in case a source appears in several groups
     std::unordered_map<std::string, size_t> marker_index;
     for (const auto & [source, points] : action.triggering_points) {
       auto [it, new_source] = marker_index.try_emplace(source, marker_array->markers.size());
