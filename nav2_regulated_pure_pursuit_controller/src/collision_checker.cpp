@@ -48,7 +48,8 @@ CollisionChecker::CollisionChecker(
 bool CollisionChecker::isCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & linear_vel, const double & angular_vel,
-  const double & carrot_dist, const double & dist_to_path_end)
+  const double & carrot_dist, const double & dist_to_path_end,
+  const std::optional<double> & angle_target)
 {
   // Note(stevemacenski): This may be a bit unusual, but the robot_pose is in
   // odom frame and the carrot_pose is in robot base frame. Just how the data comes to us
@@ -74,7 +75,8 @@ bool CollisionChecker::isCollisionImminent(
   }
 
   double projection_time = 0.0;
-  if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
+  const bool rotating_in_place = fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01;
+  if (rotating_in_place) {
     // rotating to heading at goal or toward path
     // Equation finds the angular distance required for the largest
     // part of the robot radius to move to another costmap cell:
@@ -96,7 +98,7 @@ bool CollisionChecker::isCollisionImminent(
   // only forward simulate within time requested
   double max_allowed_time_to_collision_check = params_->max_allowed_time_to_collision_up_to_carrot;
   double simulation_distance_limit = carrot_dist;
-  if (params_->min_distance_to_obstacle > 0.0) {
+  if (params_->min_distance_to_obstacle > 0.0 && !rotating_in_place) {
     max_allowed_time_to_collision_check = std::max(
       params_->max_allowed_time_to_collision_up_to_carrot,
       params_->min_distance_to_obstacle / std::max(
@@ -131,6 +133,13 @@ bool CollisionChecker::isCollisionImminent(
     // check if past carrot pose, where no longer a thoughtfully valid command
     if (hypot(curr_pose.position.x - robot_xy.x,
         curr_pose.position.y - robot_xy.y) > simulation_distance_limit)
+    {
+      break;
+    }
+
+    // check if past target heading, where the rotation is already done
+    if (rotating_in_place && angle_target &&
+      (i - 1) * projection_time * fabs(angular_vel) > fabs(*angle_target))
     {
       break;
     }
