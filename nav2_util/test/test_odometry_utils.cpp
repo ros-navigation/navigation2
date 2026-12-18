@@ -160,6 +160,56 @@ TEST(OdometryUtils, test_smoothed_velocity)
   EXPECT_EQ(twist_raw_msg.angular.z, 5.0);
 }
 
+TEST(OdometryUtils, test_time_jump_backwards)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("test_node");
+  auto odom_pub = node->create_publisher<nav_msgs::msg::Odometry>("odom");
+  node->configure();
+  node->activate();
+  odom_pub->on_activate();
+
+  nav2_util::OdomSmoother odom_smoother(node, 0.3, "odom");
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+  nav_msgs::msg::Odometry odom_msg;
+  geometry_msgs::msg::Twist twist_msg;
+
+  auto time = rclcpp::Time(100, 0, RCL_ROS_TIME);
+
+  odom_msg.header.stamp = time;
+  odom_msg.twist.twist.linear.x = 1.0;
+  odom_pub->publish(odom_msg);
+  std::this_thread::sleep_for(100ms);
+  executor.spin_some();
+
+  odom_msg.header.stamp = time + rclcpp::Duration::from_seconds(0.1);
+  odom_pub->publish(odom_msg);
+  std::this_thread::sleep_for(100ms);
+  executor.spin_some();
+
+  twist_msg = odom_smoother.getTwist();
+  EXPECT_EQ(twist_msg.linear.x, 1.0);
+
+  // time jumps backwards, e.g. after a simulation reset
+  odom_msg.header.stamp = rclcpp::Time(0, 500000000, RCL_ROS_TIME);
+  odom_msg.twist.twist.linear.x = 5.0;
+  odom_pub->publish(odom_msg);
+  std::this_thread::sleep_for(100ms);
+  executor.spin_some();
+
+  // samples from before the jump must not be part of the average
+  twist_msg = odom_smoother.getTwist();
+  EXPECT_EQ(twist_msg.linear.x, 5.0);
+
+  odom_msg.header.stamp = rclcpp::Time(0, 600000000, RCL_ROS_TIME);
+  odom_pub->publish(odom_msg);
+  std::this_thread::sleep_for(100ms);
+  executor.spin_some();
+
+  twist_msg = odom_smoother.getTwist();
+  EXPECT_EQ(twist_msg.linear.x, 5.0);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

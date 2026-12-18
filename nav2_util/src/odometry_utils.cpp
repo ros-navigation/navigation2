@@ -35,6 +35,17 @@ void OdomSmoother::odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr & 
   std::lock_guard<std::mutex> lock(odom_mutex_);
   received_odom_ = true;
 
+  // If the new stamp is older than the newest stored one by more than the
+  // filter duration, time jumped backwards (e.g. simulation reset or bag loop).
+  // The stored samples would never be dropped, so start a fresh history.
+  if (!odom_history_.empty() &&
+    rclcpp::Time(odom_history_.back().header.stamp) - rclcpp::Time(msg->header.stamp) >
+    odom_history_duration_)
+  {
+    odom_history_.clear();
+    odom_cumulate_.twist.twist = geometry_msgs::msg::Twist();
+  }
+
   // update cumulated odom only if history is not empty
   if (!odom_history_.empty()) {
     // to store current time
@@ -55,6 +66,8 @@ void OdomSmoother::odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr & 
       odom_history_.pop_front();
 
       if (odom_history_.empty()) {
+        // clear accumulated floating point error once the history is empty
+        odom_cumulate_.twist.twist = geometry_msgs::msg::Twist();
         break;
       }
 
