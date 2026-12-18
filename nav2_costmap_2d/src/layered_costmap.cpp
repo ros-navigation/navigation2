@@ -213,7 +213,8 @@ void LayeredCostmap::updateMap(double robot_x, double robot_y, double robot_yaw)
     rclcpp::get_logger(
       "nav2_costmap_2d"), "Updating area x: [%d, %d] y: [%d, %d]", x0, xn, y0, yn);
 
-  if (xn >= x0 && yn >= y0) {
+  const bool has_updates = xn >= x0 && yn >= y0;
+  if (has_updates) {
     if (filters_.size() == 0) {
       // If there are no filters enabled just update costmap sequentially by each plugin
       combined_costmap_.resetMap(x0, y0, xn, yn);
@@ -241,16 +242,17 @@ void LayeredCostmap::updateMap(double robot_x, double robot_y, double robot_yaw)
           x0, y0, xn, yn);
         throw std::runtime_error{"Can not copy costmap"};
       }
-
-      // 3. Apply filters over the plugins in order to make filters' work
-      // not being considered by plugins on next updateMap() calls
-      for (vector<std::shared_ptr<Layer>>::iterator filter = filters_.begin();
-        filter != filters_.end(); ++filter)
-      {
-        (*filter)->updateCosts(combined_costmap_, x0, y0, xn, yn);
-      }
     }
+  } else {
+    x0 = y0 = xn = yn = 0;
+  }
 
+  // Pose-based filters still need to run when the update window is empty.
+  for (const auto & filter : filters_) {
+    filter->updateCosts(combined_costmap_, x0, y0, xn, yn);
+  }
+
+  if (has_updates) {
     bx0_ = x0;
     bxn_ = xn;
     by0_ = y0;

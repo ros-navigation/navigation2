@@ -1080,6 +1080,29 @@ public:
   double publishedLimit() const {return speed_limit_prev_;}
 };
 
+TEST(SpeedFilter, ClearLimitOnUnchangedCostmap)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("speed_filter_test");
+  node->declare_parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC);
+  auto transform_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+  layers.resizeMap(4, 2, 1.0, 0.0, 0.0);
+  auto filter = std::make_shared<SpeedFilterTFTestable>();
+  filter->initialize(&layers, FILTER_NAME, transform_manager.get(), node, nullptr);
+  filter->initializeFilter(INFO_TOPIC);
+  filter->maskCallback(std::make_shared<TestMask>(4, 2, 1.0, "map"));
+  layers.addFilter(filter);
+
+  layers.updateMap(1.5, 1.5, 0.0);
+  ASSERT_EQ(filter->publishedLimit(), 2.0);
+
+  layers.getCostmap()->setCost(1, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
+  layers.updateMap(1.5, 0.5, 0.0);
+  EXPECT_EQ(filter->publishedLimit(), nav2_costmap_2d::NO_SPEED_LIMIT);
+  EXPECT_EQ(layers.getCostmap()->getCost(1, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  filter->resetFilter();
+}
+
 TEST(SpeedFilterTF, LookaheadPathTransformFailure)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("tf_failure_test");
