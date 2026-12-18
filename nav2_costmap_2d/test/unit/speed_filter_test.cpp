@@ -1093,15 +1093,13 @@ TEST(SpeedFilter, ClearLimitOnUnchangedCostmap)
   filter->maskCallback(std::make_shared<TestMask>(4, 2, 1.0, "map"));
   layers.addFilter(filter);
 
-  geometry_msgs::msg::Pose pose;
-  pose.position.x = 1.5;
-  pose.position.y = 1.5;
-  pose.orientation.w = 1.0;
-  filter->process(*layers.getCostmap(), 0, 0, 4, 2, pose);
+  layers.updateMap(1.5, 1.5, 0.0);
   ASSERT_EQ(filter->publishedLimit(), 2.0);
 
+  layers.getCostmap()->setCost(1, 0, nav2_costmap_2d::LETHAL_OBSTACLE);
   layers.updateMap(1.5, 0.5, 0.0);
   EXPECT_EQ(filter->publishedLimit(), nav2_costmap_2d::NO_SPEED_LIMIT);
+  EXPECT_EQ(layers.getCostmap()->getCost(1, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
   filter->resetFilter();
 }
 

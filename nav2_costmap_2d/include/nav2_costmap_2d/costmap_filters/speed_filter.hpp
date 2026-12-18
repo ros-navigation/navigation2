@@ -73,11 +73,6 @@ public:
   void initializeFilter(
     const std::string & filter_info_topic) override;
 
-  /// Request a pose update when the costmap has no other changes.
-  void updateBounds(
-    double robot_x, double robot_y, double robot_yaw,
-    double * min_x, double * min_y, double * max_x, double * max_y) override;
-
   /**
    * @brief Process the keepout layer at the current pose / bounds / grid
    */
