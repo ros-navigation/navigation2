@@ -606,7 +606,8 @@ class BasicNavigator(Node):
         else:
             result_future = self.route_result_future
         if not result_future:
-            # task was cancelled or completed
+            # The last status may belong to the other task.
+            self.status = GoalStatus.STATUS_UNKNOWN
             return True
 
         # Get the result of the future, if complete
