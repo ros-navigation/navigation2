@@ -119,7 +119,7 @@ TEST(DockingServerTests, GetCommandTransformsPoseToFixedFrame)
   geometry_msgs::msg::Twist command;
 
   // The target is at x=1 in odom, rather than at the robot's x=0 position.
-  EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
+  EXPECT_FALSE(node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false));
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -157,7 +157,7 @@ TEST(DockingServerTests, GetCommandUsesLatestTransformDespitePoseTimestamp)
   geometry_msgs::msg::Twist command;
 
   // The latest sensor transform puts the target at x=1, despite its older timestamp.
-  EXPECT_FALSE(node->getCommandToPose(command, target, 0.1, 0.1, false, false));
+  EXPECT_FALSE(node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false));
 
   node->on_cleanup(rclcpp_lifecycle::State());
 }
@@ -192,7 +192,7 @@ TEST(DockingServerTests, GetCommandRejectsStalePoseTransform)
   geometry_msgs::msg::Twist command;
 
   EXPECT_THROW(
-    node->getCommandToPose(command, target, 0.1, 0.1, false, false),
+    node->getCommandToPose(command, "test_plugin", target, 0.1, 0.1, false, false),
     nav2_core::DockingTFError);
 
   node->on_cleanup(rclcpp_lifecycle::State());
