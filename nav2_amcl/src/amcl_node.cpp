@@ -22,11 +22,14 @@
 #include "nav2_amcl/amcl_node.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <iomanip>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -680,47 +683,21 @@ bool AmclNode::shouldUpdateFilter(const pf_vector_t pose, pf_vector_t & delta)
   return update;
 }
 
-bool AmclNode::updateFilter(
-  const int & laser_index,
+bool AmclNode::convertLaserScan(
   const sensor_msgs::msg::LaserScan::ConstSharedPtr & laser_scan,
-  const pf_vector_t & pose)
+  nav2_amcl::LaserData & ldata)
 {
-  nav2_amcl::LaserData ldata;
-  ldata.laser = lasers_[laser_index].get();
-  ldata.range_count = laser_scan->ranges.size();
-  // To account for lasers that are mounted upside-down, we determine the
-  // min, max, and increment angles of the laser in the base frame.
-  //
-  // Construct min and max angles of laser, in the base_link frame.
-  // Here we set the roll pitch yaw of the lasers.  We assume roll and pitch are zero.
-  geometry_msgs::msg::QuaternionStamped min_q, inc_q;
-  min_q.header.stamp = laser_scan->header.stamp;
-  min_q.header.frame_id = laser_scan->header.frame_id;
-  min_q.quaternion = orientationAroundZAxis(laser_scan->angle_min);
-
-  inc_q.header = min_q.header;
-  inc_q.quaternion = orientationAroundZAxis(laser_scan->angle_min + laser_scan->angle_increment);
+  const rclcpp::Time scan_start_time(laser_scan->header.stamp);
   std::string tf_error_details;
-  const auto min_q_transform = transform_manager_->getStampedTransform(
-    base_frame_id_, min_q.header.frame_id, rclcpp::Time(min_q.header.stamp), 0.0,
-      &tf_error_details);
-  if (!min_q_transform) {
+  const auto start_transform_msg = transform_manager_->getStampedTransform(
+    base_frame_id_, laser_scan->header.frame_id, scan_start_time, 0.0,
+    &tf_error_details);
+  if (!start_transform_msg) {
     RCLCPP_WARN(
       get_logger(), "Unable to transform min/max laser angles into base frame: %s",
-        tf_error_details.c_str());
+      tf_error_details.c_str());
     return false;
   }
-  tf2::doTransform(min_q, min_q, *min_q_transform);
-  tf2::doTransform(inc_q, inc_q, *min_q_transform);
-  double angle_min = tf2::getYaw(min_q.quaternion);
-  double angle_increment = tf2::getYaw(inc_q.quaternion) - angle_min;
-
-  // wrapping angle to [-pi .. pi]
-  angle_increment = fmod(angle_increment + 5 * M_PI, 2 * M_PI) - M_PI;
-
-  RCLCPP_DEBUG(
-    get_logger(), "Laser %d angles in base frame: min: %.3f inc: %.3f", laser_index, angle_min,
-    angle_increment);
 
   // Check the validity of range_max, must > 0.0
   if (laser_scan->range_max <= 0.0) {
@@ -744,19 +721,152 @@ bool AmclNode::updateFilter(
     range_min = laser_scan->range_min;
   }
 
+  const size_t n_intervals =
+    laser_scan->ranges.size() > 1 ? laser_scan->ranges.size() - 1 : 0;
+  std::optional<geometry_msgs::msg::TransformStamped> end_transform_msg;
+  if (n_intervals > 0 && std::isfinite(laser_scan->time_increment) &&
+    laser_scan->time_increment > 0.0f)
+  {
+    const double scan_duration_sec =
+      static_cast<double>(n_intervals) * static_cast<double>(laser_scan->time_increment);
+    const double scan_duration_ns_dbl = scan_duration_sec * 1e9;
+    const int64_t start_ns = scan_start_time.nanoseconds();
+    const int64_t max_headroom_ns = (start_ns > 0) ?
+      (std::numeric_limits<int64_t>::max() - start_ns) :
+      std::numeric_limits<int64_t>::max();
+    // Bound nanosecond conversion strictly below INT64_MAX to prevent UB and std::overflow_error.
+    constexpr double kMaxConvertibleNs = 4.611686e18;
+    if (!std::isfinite(scan_duration_ns_dbl) || scan_duration_ns_dbl >= kMaxConvertibleNs ||
+      static_cast<int64_t>(scan_duration_ns_dbl) > max_headroom_ns)
+    {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 5000,
+        "Laser scan duration (%g s) exceeds representable timestamp bounds, "
+        "falling back to uncompensated scan",
+        scan_duration_sec);
+    } else {
+      const int64_t duration_ns = static_cast<int64_t>(scan_duration_ns_dbl);
+      if (duration_ns > max_headroom_ns) {
+        RCLCPP_WARN_THROTTLE(
+          get_logger(), *get_clock(), 5000,
+          "Laser scan end time overflows representable timestamp, "
+          "falling back to uncompensated scan");
+      } else if (duration_ns > 0) {
+        const rclcpp::Time scan_end_time =
+          scan_start_time + rclcpp::Duration::from_nanoseconds(duration_ns);
+        std::string end_tf_error_details;
+        end_transform_msg = transform_manager_->getStampedTransform(
+          base_frame_id_, scan_start_time, laser_scan->header.frame_id, scan_end_time,
+          odom_frame_id_, 0.0, &end_tf_error_details);
+        if (!end_transform_msg) {
+          RCLCPP_WARN_THROTTLE(
+            get_logger(), *get_clock(), 5000,
+            "Unable to transform laser scan end time into base frame, "
+            "falling back to uncompensated scan: %s",
+            end_tf_error_details.c_str());
+        }
+      }
+    }
+  }
+
+  ldata.range_count = static_cast<int>(laser_scan->ranges.size());
+  delete[] ldata.ranges;
   // The LaserData destructor will free this memory
   ldata.ranges = new double[ldata.range_count][2];
-  for (int i = 0; i < ldata.range_count; i++) {
-    // amcl doesn't (yet) have a concept of min range.  So we'll map short
-    // readings to max range.
-    if (laser_scan->ranges[i] <= range_min) {
-      ldata.ranges[i][0] = ldata.range_max;
-    } else {
-      ldata.ranges[i][0] = laser_scan->ranges[i];
+
+  if (!end_transform_msg) {
+    // To account for lasers that are mounted upside-down, we determine the
+    // min, max, and increment angles of the laser in the base frame.
+    //
+    // Construct min and max angles of laser, in the base_link frame.
+    // Here we set the roll pitch yaw of the lasers.  We assume roll and pitch are zero.
+    geometry_msgs::msg::QuaternionStamped min_q, inc_q;
+    min_q.header.stamp = laser_scan->header.stamp;
+    min_q.header.frame_id = laser_scan->header.frame_id;
+    min_q.quaternion = orientationAroundZAxis(laser_scan->angle_min);
+
+    inc_q.header = min_q.header;
+    inc_q.quaternion = orientationAroundZAxis(
+      laser_scan->angle_min + laser_scan->angle_increment);
+
+    tf2::doTransform(min_q, min_q, *start_transform_msg);
+    tf2::doTransform(inc_q, inc_q, *start_transform_msg);
+    double angle_min = tf2::getYaw(min_q.quaternion);
+    double angle_increment = tf2::getYaw(inc_q.quaternion) - angle_min;
+
+    // wrapping angle to [-pi .. pi]
+    angle_increment = fmod(angle_increment + 5 * M_PI, 2 * M_PI) - M_PI;
+
+    RCLCPP_DEBUG(
+      get_logger(), "Laser angles in base frame: min: %.3f inc: %.3f",
+      angle_min, angle_increment);
+
+    for (int i = 0; i < ldata.range_count; i++) {
+      // amcl doesn't (yet) have a concept of min range.  So we'll map short
+      // readings to max range.
+      if (laser_scan->ranges[i] <= range_min) {
+        ldata.ranges[i][0] = ldata.range_max;
+      } else {
+        ldata.ranges[i][0] = laser_scan->ranges[i];
+      }
+      // Compute bearing
+      ldata.ranges[i][1] = angle_min +
+        (i * angle_increment);
     }
-    // Compute bearing
-    ldata.ranges[i][1] = angle_min +
-      (i * angle_increment);
+    return true;
+  }
+
+  // Compensate intra-scan robot motion by interpolating laser->base(t0) across [t0, t_end]
+  // using odom as the fixed frame, then re-expressing hits as range and bearing relative to
+  // the laser origin at t0 (matching Laser::laser_pose_ in AMCL's sensor models).
+  tf2::Transform start_tf, end_tf;
+  tf2::fromMsg(start_transform_msg->transform, start_tf);
+  tf2::fromMsg(end_transform_msg->transform, end_tf);
+
+  const tf2::Vector3 origin_start = start_tf.getOrigin();
+  const tf2::Vector3 origin_end = end_tf.getOrigin();
+  const tf2::Quaternion rot_start = start_tf.getRotation();
+  const tf2::Quaternion rot_end = end_tf.getRotation();
+  const double inv_n_intervals = 1.0 / static_cast<double>(n_intervals);
+
+  for (int i = 0; i < ldata.range_count; i++) {
+    const double ratio = static_cast<double>(i) * inv_n_intervals;
+    tf2::Vector3 origin_i;
+    origin_i.setInterpolate3(origin_start, origin_end, ratio);
+    const tf2::Quaternion rot_i = rot_start.slerp(rot_end, ratio);
+
+    const double theta_local =
+      static_cast<double>(laser_scan->angle_min) +
+      static_cast<double>(i) * static_cast<double>(laser_scan->angle_increment);
+    const tf2::Vector3 ray_dir_local(std::cos(theta_local), std::sin(theta_local), 0.0);
+
+    const float raw_range = laser_scan->ranges[i];
+    if (std::isnan(raw_range) || raw_range >= ldata.range_max || raw_range <= range_min) {
+      ldata.ranges[i][0] = (raw_range <= range_min) ? ldata.range_max : raw_range;
+      const tf2::Vector3 ray_dir_base = tf2::quatRotate(rot_i, ray_dir_local);
+      ldata.ranges[i][1] = std::atan2(ray_dir_base.y(), ray_dir_base.x());
+    } else {
+      const tf2::Vector3 point_laser = ray_dir_local * static_cast<double>(raw_range);
+      const tf2::Vector3 point_base = tf2::Transform(rot_i, origin_i) * point_laser;
+      const double dx = point_base.x() - origin_start.x();
+      const double dy = point_base.y() - origin_start.y();
+      ldata.ranges[i][0] = std::hypot(dx, dy);
+      ldata.ranges[i][1] = std::atan2(dy, dx);
+    }
+  }
+
+  return true;
+}
+
+bool AmclNode::updateFilter(
+  const int & laser_index,
+  const sensor_msgs::msg::LaserScan::ConstSharedPtr & laser_scan,
+  const pf_vector_t & pose)
+{
+  nav2_amcl::LaserData ldata;
+  ldata.laser = lasers_[laser_index].get();
+  if (!convertLaserScan(laser_scan, ldata)) {
+    return false;
   }
   lasers_[laser_index]->sensorUpdate(pf_, reinterpret_cast<nav2_amcl::LaserData *>(&ldata));
   lasers_update_[laser_index] = false;
