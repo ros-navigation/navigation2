@@ -95,6 +95,16 @@ public:
   }
 };
 
+class InspectableRangeSensorLayer : public nav2_costmap_2d::RangeSensorLayer
+{
+public:
+  std::size_t pendingMessages()
+  {
+    std::lock_guard<std::mutex> lock(range_message_mutex_);
+    return range_msgs_buffer_.size();
+  }
+};
+
 class TestNode : public ::testing::Test
 {
 public:
@@ -132,6 +142,40 @@ protected:
   std::shared_ptr<TestLifecycleNode> node_;
   nav2::TransformManager transform_manager_;
 };
+
+TEST_F(TestNode, testDoesNotBufferRangeWhileDeactivated)
+{
+  nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+  layers.resizeMap(10, 10, 0.1, -0.5, -0.5);
+
+  auto layer = std::make_shared<InspectableRangeSensorLayer>();
+  layer->initialize(&layers, "range", &transform_manager_, node_, nullptr);
+  layers.addPlugin(layer);
+  layer->activate();
+
+  sensor_msgs::msg::Range msg;
+  msg.header.stamp = node_->now();
+  msg.header.frame_id = "map";
+  msg.radiation_type = sensor_msgs::msg::Range::INFRARED;
+  msg.field_of_view = 0.1f;
+  msg.min_range = 0.05f;
+  msg.max_range = 5.0f;
+  msg.range = 1.0f;
+
+  layer->bufferIncomingRangeMsg(std::make_shared<sensor_msgs::msg::Range>(msg));
+  EXPECT_EQ(layer->pendingMessages(), 1u);
+
+  layer->deactivate();
+  for (int i = 0; i < 100; ++i) {
+    layer->bufferIncomingRangeMsg(std::make_shared<sensor_msgs::msg::Range>(msg));
+  }
+  EXPECT_EQ(layer->pendingMessages(), 0u);
+
+  layer->activate();
+  layer->bufferIncomingRangeMsg(std::make_shared<sensor_msgs::msg::Range>(msg));
+  EXPECT_EQ(layer->pendingMessages(), 1u);
+  layer->deactivate();
+}
 
 // Test clearing at max range
 TEST_F(TestNode, testClearingAtMaxRange) {
