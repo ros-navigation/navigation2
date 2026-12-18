@@ -17,6 +17,7 @@
 #include <string>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <utility>
 
@@ -217,6 +218,7 @@ geometry_msgs::msg::TwistStamped RegulatedPurePursuitController::computeVelocity
   //        - equal to "normal" carrot_pose when curvature_lookahead_pose = false
   //        - otherwise equal to curvature_lookahead_pose (which can be interpolated after goal)
   double angle_to_heading;
+  std::optional<double> angle_target;
   // Feed the goal checker the GLOBAL-frame plan (same frame as `pose` / `global_goal`), not the
   // base_link-frame `transformed_plan` used for lookahead. The custom AxisGoalChecker derives the
   // path-progress direction from the plan geometry, so a base-frame plan combined with global
@@ -226,9 +228,11 @@ geometry_msgs::msg::TwistStamped RegulatedPurePursuitController::computeVelocity
     is_rotating_to_heading_ = true;
     double angle_to_goal = tf2::getYaw(transformed_plan.poses.back().pose.orientation);
     rotateToHeading(linear_vel, angular_vel, angle_to_goal, speed);
+    angle_target = angle_to_goal;
   } else if (shouldRotateToPath(rotate_to_path_carrot_pose, angle_to_heading, x_vel_sign)) {
     is_rotating_to_heading_ = true;
     rotateToHeading(linear_vel, angular_vel, angle_to_heading, speed);
+    angle_target = angle_to_heading;
   } else {
     is_rotating_to_heading_ = false;
     applyConstraints(
@@ -287,7 +291,7 @@ geometry_msgs::msg::TwistStamped RegulatedPurePursuitController::computeVelocity
   const double & carrot_dist = hypot(carrot_pose.pose.position.x, carrot_pose.pose.position.y);
   if (params_->use_collision_detection &&
     collision_checker_->isCollisionImminent(pose, linear_vel, angular_vel, carrot_dist,
-    dist_to_path_end))
+    dist_to_path_end, angle_target))
   {
     throw nav2_core::NoValidControl("RegulatedPurePursuitController detected collision ahead!");
   }

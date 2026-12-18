@@ -48,7 +48,8 @@ CollisionChecker::CollisionChecker(
 bool CollisionChecker::isCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & linear_vel, const double & angular_vel,
-  const double & carrot_dist, const double & dist_to_path_end)
+  const double & carrot_dist, const double & dist_to_path_end,
+  const std::optional<double> & angle_target)
 {
   // Note(stevemacenski): This may be a bit unusual, but the robot_pose is in
   // odom frame and the carrot_pose is in robot base frame. Just how the data comes to us
@@ -132,6 +133,13 @@ bool CollisionChecker::isCollisionImminent(
     // check if past carrot pose, where no longer a thoughtfully valid command
     if (hypot(curr_pose.position.x - robot_xy.x,
         curr_pose.position.y - robot_xy.y) > simulation_distance_limit)
+    {
+      break;
+    }
+
+    // check if past target heading, where the rotation is already done
+    if (rotating_in_place && angle_target &&
+      (i - 1) * projection_time * fabs(angular_vel) > fabs(*angle_target))
     {
       break;
     }

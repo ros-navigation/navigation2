@@ -20,6 +20,7 @@
 #include <memory>
 #include <algorithm>
 #include <mutex>
+#include <optional>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
@@ -63,12 +64,14 @@ public:
    * @param angular_vel angular velocity to forward project
    * @param carrot_dist Distance to the carrot for PP
    * @param dist_to_path_end Distance remaining to the end of the path
+   * @param angle_target Angle left to rotate when rotating to heading
    * @return Whether collision is imminent
    */
   bool isCollisionImminent(
     const geometry_msgs::msg::PoseStamped &,
     const double &, const double &,
-    const double &, const double &);
+    const double &, const double &,
+    const std::optional<double> & angle_target = std::nullopt);
 
   /**
    * @brief checks for collision at projected pose
