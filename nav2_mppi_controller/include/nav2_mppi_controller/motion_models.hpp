@@ -122,7 +122,7 @@ public:
         0).select(
         state.vx.col(i - 1) + min_delta_vx,
         state.vx.col(i - 1) - max_delta_vx);
-      auto upper_bound_vx = (state.vx.col(i - 1) >
+      auto upper_bound_vx = (state.vx.col(i - 1) >=
         0).select(
         state.vx.col(i - 1) + max_delta_vx,
         state.vx.col(i - 1) - min_delta_vx);
@@ -145,7 +145,7 @@ public:
           0).select(
           state.vy.col(i - 1) + min_delta_vy,
           state.vy.col(i - 1) - max_delta_vy);
-        auto upper_bound_vy = (state.vy.col(i - 1) >
+        auto upper_bound_vy = (state.vy.col(i - 1) >=
           0).select(
           state.vy.col(i - 1) + max_delta_vy,
           state.vy.col(i - 1) - min_delta_vy);
