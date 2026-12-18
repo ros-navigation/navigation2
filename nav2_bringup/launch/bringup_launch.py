@@ -54,6 +54,7 @@ def generate_launch_description() -> LaunchDescription:
     serve_static_map = LaunchConfigAsBool('serve_static_map')
     use_keepout_zones = LaunchConfigAsBool('use_keepout_zones')
     use_speed_zones = LaunchConfigAsBool('use_speed_zones')
+    use_route_corridor = LaunchConfigAsBool('use_route_corridor')
 
     # component_container gained --isolated and --executor-type in Lyrical, older
     # distributions still need the dedicated component_container_isolated executable
@@ -71,6 +72,7 @@ def generate_launch_description() -> LaunchDescription:
     yaml_substitutions = {
         'KEEPOUT_ZONE_ENABLED': use_keepout_zones,
         'SPEED_ZONE_ENABLED': use_speed_zones,
+        'ROUTE_CORRIDOR_ENABLED': use_route_corridor,
     }
 
     configured_params = ParameterFile(
@@ -190,6 +192,11 @@ def generate_launch_description() -> LaunchDescription:
     declare_use_speed_zones_cmd = DeclareLaunchArgument(
         'use_speed_zones', default_value='True',
         description='Whether to enable speed zones or not'
+    )
+
+    declare_use_route_corridor_cmd = DeclareLaunchArgument(
+        'use_route_corridor', default_value='False',
+        description='Use route tracking BT for NavigateToPose and enable the corridor costmap layers'
     )
 
     declare_use_sim_time_cmd = DeclareLaunchArgument(
@@ -334,6 +341,7 @@ def generate_launch_description() -> LaunchDescription:
                     'use_respawn': use_respawn,
                     'use_keepout_zones': use_keepout_zones,
                     'use_speed_zones': use_speed_zones,
+                    'use_route_corridor': use_route_corridor,
                     'container_name': container_name,
                 }.items(),
             ),
@@ -366,6 +374,7 @@ def generate_launch_description() -> LaunchDescription:
     ld.add_action(declare_serve_static_map_cmd)
     ld.add_action(declare_use_keepout_zones_cmd)
     ld.add_action(declare_use_speed_zones_cmd)
+    ld.add_action(declare_use_route_corridor_cmd)
 
     # Add the actions to launch all of the navigation nodes
     ld.add_action(bringup_cmd_group)
