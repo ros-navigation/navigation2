@@ -321,6 +321,20 @@ protected:
    * @brief Whether the pf needs to be updated
    */
   bool shouldUpdateFilter(const pf_vector_t pose, pf_vector_t & delta);
+  /**
+   * @brief Convert a LaserScan into AMCL LaserData in the base frame at scan start
+   *
+   * Accounts for robot motion over the duration of the scan using time_increment
+   * when positive and end-of-scan odometry TF is available; otherwise falls back
+   * to instantaneous projection at laser_scan->header.stamp.
+   *
+   * @param laser_scan Incoming LaserScan message
+   * @param ldata Output LaserData populated with ranges and bearings
+   * @return true if scan conversion succeeded, false on invalid scan or missing start TF
+   */
+  bool convertLaserScan(
+    const sensor_msgs::msg::LaserScan::ConstSharedPtr & laser_scan,
+    nav2_amcl::LaserData & ldata);
   /*
    * @brief Update the PF
    */
