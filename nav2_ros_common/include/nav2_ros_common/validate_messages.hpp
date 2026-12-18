@@ -18,16 +18,33 @@
 
 #include <array>
 #include <cmath>
-#include <iostream>
 #include <limits>
 
+#include "nav_msgs/msg/goals.hpp"
+#include "nav_msgs/msg/path.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "nav2_msgs/msg/costmap.hpp"
+#include "nav2_msgs/msg/costmap_filter_info.hpp"
 #include "nav2_msgs/msg/costmap_meta_data.hpp"
 #include "nav2_msgs/msg/costmap_update.hpp"
+#include "nav2_msgs/msg/speed_limit.hpp"
+#include "geometry_msgs/msg/point32.hpp"
+#include "geometry_msgs/msg/polygon.hpp"
+#include "geometry_msgs/msg/polygon_instance_stamped.hpp"
+#include "geometry_msgs/msg/polygon_stamped.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/twist_stamped.hpp"
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "map_msgs/msg/occupancy_grid_update.hpp"
+#include "sensor_msgs/msg/battery_state.hpp"
+#include "std_msgs/msg/float32.hpp"
+#include "sensor_msgs/msg/image.hpp"
+#include "sensor_msgs/msg/joint_state.hpp"
+#include "sensor_msgs/msg/laser_scan.hpp"
+#include "sensor_msgs/msg/point_cloud2.hpp"
+#include "sensor_msgs/msg/point_field.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
 
@@ -51,7 +68,7 @@ namespace nav2
 {
 
 
-bool validateMsg(const double & num)
+inline bool validateMsg(const double & num)
 {
   /*  @brief double/float value check
    *  if here'a need to check message validation
@@ -63,7 +80,7 @@ bool validateMsg(const double & num)
   return true;
 }
 
-bool validateMsgInfValid(const double & num)
+inline bool validateMsgInfValid(const double & num)
 {
   /*  @brief validate a numeric value
    *  allowing positive infinity as a ranger sensor
@@ -100,7 +117,7 @@ bool validateMsg(const std::array<double, N> & msg)
 }
 
 constexpr int NANOSECONDS_PER_SECOND = 1e9;
-bool validateMsg(const builtin_interfaces::msg::Time & msg)
+inline bool validateMsg(const builtin_interfaces::msg::Time & msg)
 {
   if (msg.nanosec >= NANOSECONDS_PER_SECOND) {
     return false;                                      // invalid nanosec-stamp
@@ -108,7 +125,12 @@ bool validateMsg(const builtin_interfaces::msg::Time & msg)
   return true;
 }
 
-bool validateMsg(const std_msgs::msg::Header & msg)
+inline bool validateMsg(const std_msgs::msg::Float32 & msg)
+{
+  return validateMsg(msg.data);
+}
+
+inline bool validateMsg(const std_msgs::msg::Header & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.stamp)) {return false;}
@@ -122,7 +144,7 @@ bool validateMsg(const std_msgs::msg::Header & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::Point & msg)
+inline bool validateMsg(const geometry_msgs::msg::Point & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.x)) {return false;}
@@ -132,7 +154,7 @@ bool validateMsg(const geometry_msgs::msg::Point & msg)
 }
 
 const double epsilon = 1e-4;
-bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
+inline bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
 {
   //  check sub-type
   if (!validateMsg(msg.x)) {return false;}
@@ -147,7 +169,7 @@ bool validateMsg(const geometry_msgs::msg::Quaternion & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::Pose & msg)
+inline bool validateMsg(const geometry_msgs::msg::Pose & msg)
 {
   // check sub-type
   if (!validateMsg(msg.position)) {return false;}
@@ -155,7 +177,34 @@ bool validateMsg(const geometry_msgs::msg::Pose & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
+inline bool validateMsg(const geometry_msgs::msg::PoseStamped & msg)
+{
+  // check sub-type
+  if (!validateMsg(msg.header)) {return false;}
+  if (!validateMsg(msg.pose)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const nav_msgs::msg::Path & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  for (const auto & pose : msg.poses) {
+    if (!validateMsg(pose.pose)) {return false;}
+  }
+  return true;
+}
+
+inline bool validateMsg(const nav_msgs::msg::Goals & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (msg.goals.empty()) {return false;}
+  for (const auto & goal : msg.goals) {
+    if (!validateMsg(goal)) {return false;}
+  }
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
 {
   // check sub-type
   if (!validateMsg(msg.pose)) {return false;}
@@ -164,7 +213,7 @@ bool validateMsg(const geometry_msgs::msg::PoseWithCovariance & msg)
   return true;
 }
 
-bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
+inline bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -174,8 +223,88 @@ bool validateMsg(const geometry_msgs::msg::PoseWithCovarianceStamped & msg)
 }
 
 
+inline bool validateMsg(const nav2_msgs::msg::CostmapFilterInfo & msg)
+{
+  // the header is not checked: the frame that matters is the one on the filter mask,
+  // and the info server publishes this message with an empty frame_id
+  if (msg.filter_mask_topic.empty()) {return false;}
+  if (!std::isfinite(msg.base) || !std::isfinite(msg.multiplier)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const nav2_msgs::msg::SpeedLimit & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (!std::isfinite(msg.speed_limit) || msg.speed_limit < 0.0) {return false;}
+  if (msg.percentage && msg.speed_limit > 100.0) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::Point32 & msg)
+{
+  if (!validateMsg(msg.x)) {return false;}
+  if (!validateMsg(msg.y)) {return false;}
+  if (!validateMsg(msg.z)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::Polygon & msg)
+{
+  if (msg.points.size() < 3) {return false;}
+  for (const auto & point : msg.points) {
+    if (!validateMsg(point)) {return false;}
+  }
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::PolygonStamped & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (!validateMsg(msg.polygon)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::PolygonInstanceStamped & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (!validateMsg(msg.polygon.polygon)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::Vector3 & msg)
+{
+  if (!validateMsg(msg.x)) {return false;}
+  if (!validateMsg(msg.y)) {return false;}
+  if (!validateMsg(msg.z)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::Twist & msg)
+{
+  if (!validateMsg(msg.linear)) {return false;}
+  if (!validateMsg(msg.angular)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const geometry_msgs::msg::TwistStamped & msg)
+{
+  // frame_id is not required: a velocity command may leave the header empty
+  if (!validateMsg(msg.header.stamp)) {return false;}
+  if (!validateMsg(msg.twist)) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const nav_msgs::msg::Odometry & msg)
+{
+  // consumers only read the stamp and the twist, so the frames, pose and covariances
+  // are not checked
+  if (!validateMsg(msg.header.stamp)) {return false;}
+  if (!validateMsg(msg.twist.twist)) {return false;}
+  return true;
+}
+
 // Function to verify map meta information
-bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
+inline bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
 {
   // check sub-type
   if (!validateMsg(msg.origin)) {return false;}
@@ -190,7 +319,7 @@ bool validateMsg(const nav_msgs::msg::MapMetaData & msg)
 }
 
 // for msg-type like map, costmap and others as `OccupancyGrid`
-bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
+inline bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -220,7 +349,7 @@ bool validateMsg(const nav_msgs::msg::OccupancyGrid & msg)
 }
 
 // for partial map updates as `OccupancyGridUpdate`
-bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
+inline bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
 {
   // check sub-type
   if (!validateMsg(msg.header)) {return false;}
@@ -250,7 +379,7 @@ bool validateMsg(const map_msgs::msg::OccupancyGridUpdate & msg)
   return true;
 }
 
-bool validateMsg(const sensor_msgs::msg::Range & msg)
+inline bool validateMsg(const sensor_msgs::msg::Range & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (!validateMsg(static_cast<double>(msg.field_of_view))) {return false;}
@@ -269,7 +398,7 @@ bool validateMsg(const sensor_msgs::msg::Range & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
+inline bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
 {
   if (!validateMsg(msg.origin)) {return false;}
   if (!validateMsg(msg.resolution)) {return false;}
@@ -280,7 +409,7 @@ bool validateMsg(const nav2_msgs::msg::CostmapMetaData & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::Costmap & msg)
+inline bool validateMsg(const nav2_msgs::msg::Costmap & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (!validateMsg(msg.metadata)) {return false;}
@@ -299,12 +428,123 @@ bool validateMsg(const nav2_msgs::msg::Costmap & msg)
   return true;
 }
 
-bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
+inline bool validateMsg(const nav2_msgs::msg::CostmapUpdate & msg)
 {
   if (!validateMsg(msg.header)) {return false;}
   if (msg.size_x == 0 || msg.size_y == 0) {return false;}
   if (msg.data.size() != static_cast<size_t>(msg.size_x) * msg.size_y) {
     return false;
+  }
+
+  return true;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::BatteryState & msg)
+{
+  // frame_id is not required
+  if (!validateMsg(msg.header.stamp)) {return false;}
+
+  // NaN means "unknown" in this message, so only infinite values are rejected
+  if (std::isinf(msg.voltage) || std::isinf(msg.current) || std::isinf(msg.percentage)) {
+    return false;
+  }
+
+  // when known, voltage cannot be negative and percentage is in [0, 1]
+  if (!std::isnan(msg.voltage) && msg.voltage < 0.0f) {return false;}
+  if (!std::isnan(msg.percentage) && (msg.percentage < 0.0f || msg.percentage > 1.0f)) {
+    return false;
+  }
+
+  return true;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::Image & msg)
+{
+  // frame_id is not required
+  if (!validateMsg(msg.header.stamp)) {return false;}
+  if (msg.height == 0 || msg.width == 0) {return false;}
+  if (msg.encoding.empty()) {return false;}
+  if (msg.step < msg.width) {return false;}
+  if (msg.data.size() != static_cast<uint64_t>(msg.step) * msg.height) {return false;}
+  return true;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::JointState & msg)
+{
+  // frame_id is not required
+  if (!validateMsg(msg.header.stamp)) {return false;}
+
+  // position, velocity and effort are each either empty or have one value per joint name
+  const size_t joints = msg.name.size();
+  if (!msg.position.empty() && msg.position.size() != joints) {return false;}
+  if (!msg.velocity.empty() && msg.velocity.size() != joints) {return false;}
+  if (!msg.effort.empty() && msg.effort.size() != joints) {return false;}
+
+  return true;
+}
+
+inline bool validateMsg(const sensor_msgs::msg::LaserScan & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (!std::isfinite(msg.angle_min)) {return false;}
+  if (!std::isfinite(msg.angle_max)) {return false;}
+  if (!std::isfinite(msg.angle_increment)) {return false;}
+  if (msg.angle_increment == 0.0f) {return false;}
+  float intervals = (msg.angle_max - msg.angle_min) / msg.angle_increment;
+  // the increment is negative for a clockwise scan, but it must point from min to max
+  if (!std::isfinite(intervals) || intervals <= 0.0f) {return false;}
+  if (msg.ranges.empty()) {return false;}
+  const size_t n = std::round(intervals);
+  if (msg.ranges.size() - 1 != n && msg.ranges.size() != n) {return false;}
+  if (!std::isfinite(msg.time_increment)) {return false;}
+  if (msg.time_increment < 0.0f) {return false;}
+  if (std::isnan(msg.range_min)) {return false;}
+  if (msg.range_min < 0.0f) {return false;}
+  if (std::isnan(msg.range_max)) {return false;}
+  if (msg.range_max <= msg.range_min) {return false;}
+  if (!msg.intensities.empty() && msg.intensities.size() != msg.ranges.size()) {return false;}
+  if (!std::isfinite(msg.scan_time)) {return false;}
+  if (msg.scan_time < 0.0f) {return false;}
+
+  return true;
+}
+
+
+inline bool validateMsg(const sensor_msgs::msg::PointCloud2 & msg)
+{
+  if (!validateMsg(msg.header)) {return false;}
+  if (msg.height == 0) {return false;}
+  if (msg.width == 0) {return false;}
+  const uint64_t row_size = static_cast<uint64_t>(msg.width) * msg.point_step;
+  if (msg.row_step < row_size) {return false;}  // allow padding
+
+  if (msg.point_step == 0) {return false;}
+  if (msg.data.size() != static_cast<uint64_t>(msg.row_step) * msg.height) {return false;}
+
+  // every field must fit inside a point
+  for (const auto & field : msg.fields) {
+    uint64_t size = 0;
+    switch (field.datatype) {
+      case sensor_msgs::msg::PointField::INT8:
+      case sensor_msgs::msg::PointField::UINT8:
+        size = 1;
+        break;
+      case sensor_msgs::msg::PointField::INT16:
+      case sensor_msgs::msg::PointField::UINT16:
+        size = 2;
+        break;
+      case sensor_msgs::msg::PointField::INT32:
+      case sensor_msgs::msg::PointField::UINT32:
+      case sensor_msgs::msg::PointField::FLOAT32:
+        size = 4;
+        break;
+      case sensor_msgs::msg::PointField::FLOAT64:
+        size = 8;
+        break;
+      default:
+        return false;
+    }
+    if (field.offset + size * field.count > msg.point_step) {return false;}
   }
 
   return true;

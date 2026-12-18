@@ -41,6 +41,7 @@
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "nav2_core/goal_checker.hpp"
 
 #include "nav2_mppi_controller/models/optimizer_settings.hpp"
@@ -189,9 +190,7 @@ inline std::unique_ptr<nav_msgs::msg::Trajectory> toTrajectoryMsg(
     curr_pt.header.stamp = header.stamp + rclcpp::Duration::from_seconds(i * model_dt);
     curr_pt.pose.position.x = trajectory(i, 0);
     curr_pt.pose.position.y = trajectory(i, 1);
-    tf2::Quaternion quat;
-    quat.setRPY(0.0, 0.0, trajectory(i, 2));
-    curr_pt.pose.orientation = tf2::toMsg(quat);
+    curr_pt.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(trajectory(i, 2));
     curr_pt.velocity.linear.x = control_sequence.vx(i);
     curr_pt.velocity.angular.z = control_sequence.wz(i);
     if (control_sequence.vy.size() > 0) {
@@ -232,16 +231,10 @@ inline geometry_msgs::msg::Pose getLastPathPose(const models::Path & path)
 
   auto last_orientation = path.yaws(path_last_idx);
 
-  tf2::Quaternion pose_orientation;
-  pose_orientation.setRPY(0.0, 0.0, last_orientation);
-
   geometry_msgs::msg::Pose pathPose;
   pathPose.position.x = path.x(path_last_idx);
   pathPose.position.y = path.y(path_last_idx);
-  pathPose.orientation.x = pose_orientation.x();
-  pathPose.orientation.y = pose_orientation.y();
-  pathPose.orientation.z = pose_orientation.z();
-  pathPose.orientation.w = pose_orientation.w();
+  pathPose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(last_orientation);
 
   return pathPose;
 }

@@ -31,6 +31,7 @@
 
 #include "nav2_collision_monitor/kinematics.hpp"
 #include "nav2_collision_monitor/polygon_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -305,8 +306,7 @@ int Polygon::getPointsInside(
   const Pose & pose,
   std::vector<Point> & out_triggering_points) const
 {
-  // Move the polygon vertices to the pose instead of transforming every point
-  // to the frame of the pose: v = R * v' + pose
+  // Transform the polygon into the frame of the data, more efficient than transforming each point
   const double cos_theta = std::cos(pose.theta);
   const double sin_theta = std::sin(pose.theta);
   std::vector<Point> poly_at_pose;
@@ -349,11 +349,10 @@ int Polygon::getPointsInside(
   std::vector<SourcePoints> & out_triggering_points) const
 {
   int num = 0;
-  std::vector<std::string> polygon_sources_names = getSourcesNames();
 
   // Sum the number of points from all sources associated with current polygon
-  for (const auto & source_name : polygon_sources_names) {
-    const auto & iter = sources_collision_points_map.find(source_name);
+  for (const auto & source_name : sources_names_) {
+    const auto iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
       std::vector<Point> points_inside;
       num += getPointsInside(iter->second, pose, points_inside);
@@ -374,31 +373,31 @@ double Polygon::getCollisionTime(
   // Initial robot pose is {0,0} in base_footprint coordinates
   Pose pose = {0.0, 0.0, 0.0};
   Velocity vel = velocity;
+  // Points inside the polygon on the current simulation step
+  std::vector<SourcePoints> step_points;
 
   // Check static polygon
-  if (getPointsInside(sources_collision_points_map, pose, out_triggering_points) >= min_points_) {
+  if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
+    out_triggering_points.insert(
+      out_triggering_points.end(),
+      std::make_move_iterator(step_points.begin()),
+      std::make_move_iterator(step_points.end()));
     return 0.0;
   }
-
-  // Points inside the polygon on the current simulation step
-  std::vector<SourcePoints> step_triggering_points;
 
   // Robot movement simulation
   for (double time = 0.0; time <= time_before_collision_; time += simulation_time_step_) {
     // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
     projectState(simulation_time_step_, pose, vel);
-    // Check the points against the polygon moved to the current robot pose.
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
-    step_triggering_points.clear();
-    const int points_inside =
-      getPointsInside(sources_collision_points_map, pose, step_triggering_points);
-    if (points_inside >= min_points_) {
+    step_points.clear();
+    if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
       out_triggering_points.insert(
         out_triggering_points.end(),
-        std::make_move_iterator(step_triggering_points.begin()),
-        std::make_move_iterator(step_triggering_points.end()));
+        std::make_move_iterator(step_points.begin()),
+        std::make_move_iterator(step_points.end()));
       return time;
     }
   }
@@ -716,6 +715,12 @@ void Polygon::updateParametersCallback(
 
 void Polygon::polygonCallback(geometry_msgs::msg::PolygonStamped::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      logger_, "[%s]: Received polygon message is malformed. Rejecting.", polygon_name_.c_str());
+    return;
+  }
+
   RCLCPP_INFO_THROTTLE(
     logger_,
     *node_clock_,

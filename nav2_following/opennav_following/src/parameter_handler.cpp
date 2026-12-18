@@ -74,6 +74,17 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a following action is running.");
+    result.successful = false;
+    result.reason =
+      "Unable to dynamically change parameters while a following action is running.";
+    return result;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -108,7 +119,13 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a following action is running.");
+    return;
+  }
 
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
@@ -143,6 +160,10 @@ ParameterHandler::updateParametersCallback(
         params_.base_frame = parameter.as_string();
       } else if (param_name == "fixed_frame") {
         params_.fixed_frame = parameter.as_string();
+      }
+    } else if (param_type == ParameterType::PARAMETER_INTEGER) {
+      if (param_name == "max_retries") {
+        params_.max_retries = parameter.as_int();
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == "skip_orientation") {

@@ -53,14 +53,6 @@ bool CollisionChecker::isCollisionImminent(
   // Note(stevemacenski): This may be a bit unusual, but the robot_pose is in
   // odom frame and the carrot_pose is in robot base frame. Just how the data comes to us
 
-  // check current point is OK
-  if (inCollision(
-      robot_pose.pose.position.x, robot_pose.pose.position.y,
-      tf2::getYaw(robot_pose.pose.orientation)))
-  {
-    return true;
-  }
-
   // visualization messages
   auto arc_pts_msg = std::make_unique<nav_msgs::msg::Path>();
   arc_pts_msg->header.frame_id = costmap_ros_->getGlobalFrameID();
@@ -68,6 +60,18 @@ bool CollisionChecker::isCollisionImminent(
   geometry_msgs::msg::PoseStamped pose_msg;
   pose_msg.header.frame_id = arc_pts_msg->header.frame_id;
   pose_msg.header.stamp = arc_pts_msg->header.stamp;
+
+  // check current point is OK
+  if (inCollision(
+      robot_pose.pose.position.x, robot_pose.pose.position.y,
+      tf2::getYaw(robot_pose.pose.orientation)))
+  {
+    pose_msg.pose = robot_pose.pose;
+    pose_msg.pose.position.z = 0.01;
+    arc_pts_msg->poses.push_back(pose_msg);
+    carrot_arc_pub_->publish(std::move(arc_pts_msg));
+    return true;
+  }
 
   double projection_time = 0.0;
   if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
@@ -135,6 +139,7 @@ bool CollisionChecker::isCollisionImminent(
     pose_msg.pose.position.x = curr_pose.position.x;
     pose_msg.pose.position.y = curr_pose.position.y;
     pose_msg.pose.position.z = 0.01;
+    pose_msg.pose.orientation = curr_pose.orientation;
     arc_pts_msg->poses.push_back(pose_msg);
 
     // check for collision at the projected pose

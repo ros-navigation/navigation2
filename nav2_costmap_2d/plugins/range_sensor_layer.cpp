@@ -44,6 +44,7 @@
 #include "pluginlib/class_list_macros.hpp"
 #include "geometry_msgs/msg/point_stamped.hpp"
 #include "nav2_costmap_2d/range_sensor_layer.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 PLUGINLIB_EXPORT_CLASS(nav2_costmap_2d::RangeSensorLayer, nav2_costmap_2d::Layer)
 
@@ -209,6 +210,11 @@ double RangeSensorLayer::sensor_model(double r, double phi, double theta)
 void RangeSensorLayer::bufferIncomingRangeMsg(
   const sensor_msgs::msg::Range::ConstSharedPtr & range_message)
 {
+  if (!nav2::validateMsg(*range_message)) {
+    RCLCPP_ERROR(logger_, "Received range message is malformed. Rejecting.");
+    return;
+  }
+
   range_message_mutex_.lock();
   range_msgs_buffer_.push_back(*range_message);
   range_message_mutex_.unlock();
