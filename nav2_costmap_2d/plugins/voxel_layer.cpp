@@ -597,6 +597,8 @@ VoxelLayer::updateParametersCallback(
       if (param_name == name_ + "." + "z_voxels" &&
         size_z_ != parameter.as_int())
       {
+        // unknown_threshold_ includes the (VOXEL_BITS - size_z_) unused bits, so shift it
+        unknown_threshold_ += size_z_ - parameter.as_int();
         size_z_ = parameter.as_int();
         resize_map_needed = true;
         setCurrent(false);
