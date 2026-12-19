@@ -54,8 +54,8 @@ bool computeColumnDistances(
   uint16_t * distances, int dist_stride, int cols, int rows,
   uint16_t cap, bool inflate_around_unknown)
 {
-  // The columns are swept in tiles that keep the running distances in a small local array, which
-  // lets the compiler vectorize the sweeps.
+  // The columns are swept in tiles that keep the running distances in a small local array, so
+  // that the compiler can vectorize the sweeps.
   constexpr int kTile = 256;
   uint16_t current[kTile];
   const unsigned char other_obstacle = inflate_around_unknown ? NO_INFORMATION : LETHAL_OBSTACLE;
