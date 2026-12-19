@@ -43,6 +43,125 @@ using rcl_interfaces::msg::ParameterType;
 namespace nav2_costmap_2d
 {
 
+namespace
+{
+
+// Distance in cells from every cell to the nearest obstacle in its own column, capped at `cap`.
+// Fills `cols` x `rows` cells of `distances` (row stride `dist_stride`) from `costs` (row stride
+// `cost_stride`). Returns false if these columns hold no obstacle.
+bool computeColumnDistances(
+  const unsigned char * costs, unsigned int cost_stride,
+  uint16_t * distances, int dist_stride, int cols, int rows,
+  uint16_t cap, bool inflate_around_unknown)
+{
+  // The columns are swept in tiles that keep the running distances in a small local array, which
+  // lets the compiler vectorize the sweeps.
+  constexpr int kTile = 256;
+  uint16_t current[kTile];
+  const unsigned char other_obstacle = inflate_around_unknown ? NO_INFORMATION : LETHAL_OBSTACLE;
+  bool found_obstacle = false;
+
+  for (int tile_x = 0; tile_x < cols; tile_x += kTile) {
+    const int n = std::min(kTile, cols - tile_x);
+    uint16_t tile_has_obstacle = 0;
+    std::fill_n(current, n, cap);
+
+    // Downward sweep: distance to the nearest obstacle at or above each cell.
+    for (int y = 0; y < rows; ++y) {
+      const unsigned char * cost_row = costs + static_cast<size_t>(y) * cost_stride + tile_x;
+      for (int x = 0; x < n; ++x) {
+        const uint16_t is_obstacle =
+          (cost_row[x] == LETHAL_OBSTACLE) | (cost_row[x] == other_obstacle);
+        const uint16_t from_above = current[x] < cap ? current[x] + 1 : cap;
+        current[x] = is_obstacle ? 0 : from_above;
+        tile_has_obstacle |= is_obstacle;
+      }
+      std::copy_n(current, n, distances + static_cast<size_t>(y) * dist_stride + tile_x);
+    }
+    if (!tile_has_obstacle) {
+      continue;
+    }
+    found_obstacle = true;
+
+    // Upward sweep: also take the nearest obstacle below each cell into account.
+    for (int y = rows - 2; y >= 0; --y) {
+      uint16_t * dist_row = distances + static_cast<size_t>(y) * dist_stride + tile_x;
+      for (int x = 0; x < n; ++x) {
+        const uint16_t from_below = current[x] < cap ? current[x] + 1 : cap;
+        current[x] = std::min(dist_row[x], from_below);
+        dist_row[x] = current[x];
+      }
+    }
+  }
+  return found_obstacle;
+}
+
+// The squared distance from a cell i of a row to the nearest obstacle in column x is the parabola
+// dy^2 + (i - x)^2 = g - 2 * x * i + i^2, with g = dy^2 + x^2.
+struct Parabola
+{
+  int x;
+  int64_t dy_squared;
+  int64_t g;
+};
+
+// Lower envelope of the parabolas of the columns of a row whose obstacle is closer than `cap`
+// (Felzenszwalb-Huttenlocher, in exact integer arithmetic). Returns the number of parabolas.
+int buildLowerEnvelope(const uint16_t * row_dist, int width, uint16_t cap, Parabola * envelope)
+{
+  int count = 0;
+  for (int x = 0; x < width; ++x) {
+    if (row_dist[x] >= cap) {
+      continue;
+    }
+    const int64_t dy_squared = static_cast<int64_t>(row_dist[x]) * row_dist[x];
+    const int64_t g = dy_squared + static_cast<int64_t>(x) * x;
+    // Drop the last parabola b while the new one overtakes it before b overtakes the one before
+    // it (a), i.e. while s(b, new) <= s(a, b) for the intersections s, without dividing.
+    while (count >= 2) {
+      const Parabola & a = envelope[count - 2];
+      const Parabola & b = envelope[count - 1];
+      if ((g - b.g) * (b.x - a.x) > (b.g - a.g) * (x - b.x)) {
+        break;
+      }
+      --count;
+    }
+    envelope[count++] = {x, dy_squared, g};
+  }
+  return count;
+}
+
+// Sets the cost of the cells [begin_x, end_x) of a row that are within `radius` of an obstacle,
+// with `inflated_cost(old_cost, distance)`.
+template<typename CostFunction>
+void inflateRow(
+  const uint16_t * row_dist, int width, uint16_t cap, int radius, int begin_x, int end_x,
+  Parabola * envelope, unsigned char * row_costs, CostFunction inflated_cost)
+{
+  const int count = buildLowerEnvelope(row_dist, width, cap, envelope);
+  const int64_t radius_squared = static_cast<int64_t>(radius) * radius;
+  int x = begin_x;
+  for (int k = 0; k < count && x < end_x; ++k) {
+    const Parabola & p = envelope[k];
+    // Parabola k is the nearest obstacle until the next one takes over, at the first x with
+    // 2 * (next.x - p.x) * x >= next.g - p.g. Cells farther than `radius` from it are skipped.
+    const bool last = k + 1 == count;
+    const int64_t next_dg = last ? 1 : envelope[k + 1].g - p.g;
+    const int64_t next_2dx = last ? 0 : 2 * static_cast<int64_t>(envelope[k + 1].x - p.x);
+    const int right = std::min(end_x, p.x + radius + 1);
+    for (x = std::max(x, p.x - radius); x < right && next_2dx * x < next_dg; ++x) {
+      const int64_t dx = x - p.x;
+      const int64_t sq_distance = dx * dx + p.dy_squared;
+      if (sq_distance <= radius_squared) {
+        row_costs[x] = inflated_cost(row_costs[x], std::sqrt(static_cast<float>(sq_distance)));
+      }
+    }
+  }
+}
+
+}  // namespace
+
+
 InflationLayer::InflationLayer()
 : inflation_radius_(0),
   inscribed_radius_(0),
@@ -306,151 +425,72 @@ InflationLayer::updateCosts(
   }
 
   // Obstacles farther than the inflation radius cannot change any cost inside the update window,
-  // so the transform only needs the window padded by that radius.
+  // so the distance transform only needs the window padded by that radius.
   const int radius = static_cast<int>(cell_inflation_radius_);
   const int roi_min_i = std::max(0, min_i - radius);
   const int roi_min_j = std::max(0, min_j - radius);
-  const int roi_max_i = std::min(static_cast<int>(size_x), max_i + radius);
-  const int roi_max_j = std::min(static_cast<int>(size_y), max_j + radius);
-  const int roi_width = roi_max_i - roi_min_i;
-  const int roi_height = roi_max_j - roi_min_j;
+  const int roi_width = std::min(static_cast<int>(size_x), max_i + radius) - roi_min_i;
+  const int roi_height = std::min(static_cast<int>(size_y), max_j + radius) - roi_min_j;
 
-  // Pass 1: distance in cells from every cell of the ROI to the nearest obstacle of its own
-  // column, saturated just above the inflation radius. Obstacles are 0 and everything else starts
-  // at the saturation value, so this is two cache-friendly row-by-row sweeps (down, then up).
-  const uint16_t saturation = static_cast<uint16_t>(
+  // Vertical distances are capped just above the radius so that they fit in 16 bits.
+  const uint16_t cap = static_cast<uint16_t>(
     std::min<int>(radius + 1, std::numeric_limits<uint16_t>::max()));
-  std::unique_ptr<uint16_t[]> column_dist(new uint16_t[static_cast<size_t>(roi_width) *
-    roi_height]);
-  bool has_obstacle = false;
-  const int num_threads = getOptimalThreadCount();
-  // Columns are independent, so each thread sweeps its own block of them.
-  const int num_blocks = std::min(num_threads, roi_width);
-#ifdef _OPENMP
-  #pragma omp parallel for num_threads(num_threads) schedule(static) reduction(|| : has_obstacle)
-#endif
-  for (int block = 0; block < num_blocks; ++block) {
-    const int begin_x = static_cast<int>(static_cast<int64_t>(roi_width) * block / num_blocks);
-    const int end_x = static_cast<int>(static_cast<int64_t>(roi_width) * (block + 1) / num_blocks);
-    bool block_has_obstacle = false;
-    for (int y = 0; y < roi_height; ++y) {
-      const unsigned char * src = master_array + static_cast<size_t>(y + roi_min_j) * size_x +
-        roi_min_i;
-      uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
-      const uint16_t * above = (y > 0) ? row - roi_width : nullptr;
-      for (int x = begin_x; x < end_x; ++x) {
-        const bool is_obstacle = inflate_around_unknown_ ?
-          (src[x] == LETHAL_OBSTACLE || src[x] == NO_INFORMATION) : (src[x] == LETHAL_OBSTACLE);
-        const uint16_t from_above = above ?
-          static_cast<uint16_t>(std::min<int>(above[x] + 1, saturation)) : saturation;
-        row[x] = is_obstacle ? 0 : from_above;
-        block_has_obstacle |= is_obstacle;
-      }
-    }
-    if (!block_has_obstacle) {
-      continue;
-    }
-    has_obstacle = true;
-    for (int y = roi_height - 2; y >= 0; --y) {
-      uint16_t * row = column_dist.get() + static_cast<size_t>(y) * roi_width;
-      const uint16_t * below = row + roi_width;
-      for (int x = begin_x; x < end_x; ++x) {
-        row[x] = std::min<uint16_t>(row[x], static_cast<uint16_t>(
-              std::min<int>(below[x] + 1, saturation)));
-      }
-    }
-  }
-  if (!has_obstacle) {
-    // Every distance is beyond the inflation radius: nothing to inflate.
-    setCurrent(true);
-    return;
-  }
+  // Left uninitialized on purpose: pass 1 writes every cell before reading it.
+  std::unique_ptr<uint16_t[]> column_dist(
+    new uint16_t[static_cast<size_t>(roi_width) * roi_height]);
+  const unsigned char * roi_costs = master_array + static_cast<size_t>(roi_min_j) * size_x +
+    roi_min_i;
 
-  // Pass 2: Euclidean distance along each row of the update window (Felzenszwalb-Huttenlocher on
-  // the squared column distances), followed by the cost lookup. Only the spans of a row that are
-  // within the inflation radius of a cell with a close obstacle in its column are transformed;
-  // everything else is farther than the radius from every obstacle and keeps its cost.
-  const float cell_inflation_radius_f = static_cast<float>(cell_inflation_radius_);
-  const float radius_squared = cell_inflation_radius_f * cell_inflation_radius_f;
+  // Copied to locals: writes through master_array may alias the members otherwise.
+  const unsigned char * cost_lut = cost_lut_.data();
   const int lut_max = static_cast<int>(cost_lut_.size() - 1);
-  const unsigned char * lut_data = cost_lut_.data();
-  const int lut_precision = COST_LUT_PRECISION;
-  const bool inflate_unk = inflate_unknown_;
+  const bool inflate_unknown = inflate_unknown_;
+  auto inflated_cost = [cost_lut, lut_max, inflate_unknown](unsigned char old_cost,
+    float distance) {
+      const unsigned char cost = cost_lut[std::min(
+            lut_max, static_cast<int>(distance * COST_LUT_PRECISION + 0.5f))];
+      if (old_cost == NO_INFORMATION &&
+        (inflate_unknown ? (cost > FREE_SPACE) : (cost >= INSCRIBED_INFLATED_OBSTACLE)))
+      {
+        return cost;
+      }
+      return std::max(old_cost, cost);
+    };
 
+  const int num_threads = getOptimalThreadCount();
+  const int num_blocks = std::min(num_threads, roi_width);
+  bool has_obstacle = false;
 #ifdef _OPENMP
   #pragma omp parallel num_threads(num_threads)
 #endif
   {
-    std::vector<float> sq_dist_in(roi_width);
-    std::vector<float> sq_dist_out(roi_width);
-    std::vector<float> envelope_bounds(roi_width + 1);
-    std::vector<int> envelope_sites(roi_width);
-
+    // Pass 1: vertical distance to the nearest obstacle. Columns are independent, so each thread
+    // takes a block of them.
 #ifdef _OPENMP
-    #pragma omp for schedule(dynamic, 16)
+    #pragma omp for reduction(|| : has_obstacle)
 #endif
-    for (int j = min_j; j < max_j; ++j) {
-      const uint16_t * row_dist = column_dist.get() + static_cast<size_t>(j - roi_min_j) *
-        roi_width;
-      unsigned char * master_row = master_array + static_cast<size_t>(j) * size_x;
-
-      auto inflate_span = [&](int span_begin, int span_end) {
-          const int n = span_end - span_begin;
-          for (int x = 0; x < n; ++x) {
-            const uint16_t dy = row_dist[span_begin + x];
-            sq_dist_in[x] = dy >= saturation ? DistanceTransform::DT_INF :
-              static_cast<float>(dy) * static_cast<float>(dy);
-          }
-          DistanceTransform::distanceTransform1D(
-            sq_dist_in.data(), sq_dist_out.data(), n, envelope_sites.data(),
-            envelope_bounds.data());
-
-          const int begin_i = std::max(min_i, span_begin + roi_min_i);
-          const int end_i = std::min(max_i, span_end + roi_min_i);
-          for (int i = begin_i; i < end_i; ++i) {
-            const float sq_distance = sq_dist_out[i - roi_min_i - span_begin];
-            if (sq_distance > radius_squared) {
-              continue;
-            }
-            const float distance_cells = std::sqrt(sq_distance);
-            const unsigned char old_cost = master_row[i];
-            const unsigned int d_scaled = std::min(
-              static_cast<unsigned int>(lut_max),
-              static_cast<unsigned int>(distance_cells * lut_precision + 0.5f));
-            const unsigned char cost = lut_data[d_scaled];
-
-            if (old_cost == NO_INFORMATION &&
-              (inflate_unk ? (cost > FREE_SPACE) : (cost >= INSCRIBED_INFLATED_OBSTACLE)))
-            {
-              master_row[i] = cost;
-            } else {
-              master_row[i] = std::max(old_cost, cost);
-            }
-          }
-        };
-
-      // Merge the +-radius neighbourhoods of the columns that have an obstacle in range into
-      // spans and transform each span on its own.
-      int span_begin = -1;
-      int span_end = -1;
-      for (int x = 0; x < roi_width; ++x) {
-        if (row_dist[x] >= saturation) {
-          continue;
-        }
-        const int lo = std::max(0, x - radius);
-        const int hi = std::min(roi_width, x + radius + 1);
-        if (span_begin >= 0 && lo <= span_end) {
-          span_end = hi;
-        } else {
-          if (span_begin >= 0) {
-            inflate_span(span_begin, span_end);
-          }
-          span_begin = lo;
-          span_end = hi;
-        }
+    for (int block = 0; block < num_blocks; ++block) {
+      const int first = static_cast<int>(static_cast<int64_t>(roi_width) * block / num_blocks);
+      const int last = static_cast<int>(static_cast<int64_t>(roi_width) * (block + 1) / num_blocks);
+      if (computeColumnDistances(
+          roi_costs + first, size_x, column_dist.get() + first, roi_width, last - first,
+          roi_height, cap, inflate_around_unknown_))
+      {
+        has_obstacle = true;
       }
-      if (span_begin >= 0) {
-        inflate_span(span_begin, span_end);
+    }
+
+    // Pass 2: exact distance along each row of the update window, then the cost lookup.
+    if (has_obstacle) {
+      std::vector<Parabola> envelope(roi_width);
+#ifdef _OPENMP
+      #pragma omp for schedule(dynamic, 16)
+#endif
+      for (int j = min_j; j < max_j; ++j) {
+        inflateRow(
+          column_dist.get() + static_cast<size_t>(j - roi_min_j) * roi_width, roi_width, cap,
+          radius, min_i - roi_min_i, max_i - roi_min_i, envelope.data(),
+          master_array + static_cast<size_t>(j) * size_x + roi_min_i, inflated_cost);
       }
     }
   }
