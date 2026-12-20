@@ -17,11 +17,13 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 PLUGINLIB_EXPORT_CLASS(nav2_costmap_2d::RouteCorridorLayer, nav2_costmap_2d::Layer)
 
@@ -105,11 +107,12 @@ void RouteCorridorLayer::pathCallback(const nav_msgs::msg::Path::SharedPtr path)
   // RCLCPP_INFO(
   // logger_, "Corridor received path: %zu poses, frame='%s'",
   // path->poses.size(), path->header.frame_id.c_str());
-  const auto & frame = layered_costmap_->getGlobalFrameID();
+  const auto & frame = path->header.frame_id.empty() && !path->poses.empty() ?
+    path->poses.front().header.frame_id : path->header.frame_id;
   transformed_path.header.frame_id = frame;
   for (auto pose : path->poses) {
     if (pose.header.frame_id.empty()) {
-      pose.header = path->header;
+      pose.header = transformed_path.header;
     }
 
     if (pose.header.frame_id != frame) {
@@ -142,6 +145,10 @@ void RouteCorridorLayer::updateCosts(
     getOriginY() != master.getOriginY())
   {
     buildMask(master);
+    if (!built_) {
+      setCurrent(false);
+      return;
+    }
   }
   // Assign high cost to the corridor boundary.
   const unsigned char outside_cost = pose_valid_ && !insideCorridor(robot_x_, robot_y_) ?
@@ -161,6 +168,18 @@ void RouteCorridorLayer::updateCosts(
 
 void RouteCorridorLayer::buildMask(Costmap2D & master)
 {
+  std::optional<geometry_msgs::msg::TransformStamped> transform;
+  const auto & frame = layered_costmap_->getGlobalFrameID();
+  if (!path_.poses.empty() && path_.header.frame_id != frame) {
+    transform = transform_manager_->getLatestTransform(frame, path_.header.frame_id);
+    if (!transform) {
+      RCLCPP_WARN_THROTTLE(
+        logger_, *clock_, 2000, "Unable to transform corridor from %s to %s",
+        path_.header.frame_id.c_str(), frame.c_str());
+      built_ = false;
+      return;
+    }
+  }
   resizeMap(
     master.getSizeInCellsX(), master.getSizeInCellsY(), master.getResolution(),
     master.getOriginX(), master.getOriginY());
@@ -171,8 +190,12 @@ void RouteCorridorLayer::buildMask(Costmap2D & master)
   std::vector<size_t> corridor_indices;
   // Consecutive poses define each straight route segment.
   for (size_t i = 1; i < path_.poses.size(); ++i) {
-    const auto & start = path_.poses[i - 1].pose.position;
-    const auto & end = path_.poses[i].pose.position;
+    auto start = path_.poses[i - 1].pose.position;
+    auto end = path_.poses[i].pose.position;
+    if (transform) {
+      tf2::doTransform(start, start, *transform);
+      tf2::doTransform(end, end, *transform);
+    }
     const double dx = end.x - start.x;
     const double dy = end.y - start.y;
     const double length_sq = dx * dx + dy * dy;

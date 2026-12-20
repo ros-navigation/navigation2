@@ -89,7 +89,7 @@ def generate_launch_description() -> LaunchDescription:
 
     declare_use_route_corridor_cmd = DeclareLaunchArgument(
         'use_route_corridor', default_value='False',
-        description='Use route tracking for NavigateToPose and enable the corridor in both costmaps'
+        description='Use route tracking for NavigateToPose and enable the corridor costmap layers'
     )
 
     declare_use_sim_time_cmd = DeclareLaunchArgument(
