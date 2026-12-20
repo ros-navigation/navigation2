@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#pragma once
+#ifndef NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__SET_PARAMETER_BOOL_HPP_
+#define NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__SET_PARAMETER_BOOL_HPP_
 
 #include <string>
 
@@ -42,3 +43,5 @@ public:
 };
 
 }  // namespace nav2_behavior_tree
+
+#endif  // NAV2_BEHAVIOR_TREE__PLUGINS__ACTION__SET_PARAMETER_BOOL_HPP_
