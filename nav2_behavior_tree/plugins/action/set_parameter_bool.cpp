@@ -36,7 +36,7 @@ void SetParameterBool::on_tick()
 BT::NodeStatus SetParameterBool::on_completion(
   rcl_interfaces::srv::SetParameters::Response::SharedPtr response)
 {
-  if (response->results.size() != 1 || !response->results.front().successful) {
+  if (response->results.empty() || !response->results.front().successful) {
     RCLCPP_ERROR(
       node_->get_logger(), "Failed to set %s via %s: %s",
       request_->parameters.front().name.c_str(), service_name_.c_str(),
