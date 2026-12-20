@@ -58,7 +58,7 @@ def generate_launch_description() -> LaunchDescription:
     declare_params_file_cmd = DeclareLaunchArgument(
         'params_file',
         default_value=os.path.join(
-            package_dir, 'params', 'collision_monitor_params.yaml'
+            package_dir, 'params', 'collision_detector_params.yaml'
         ),
         description='Full path to the ROS2 parameters file to use for all launched nodes',
     )
