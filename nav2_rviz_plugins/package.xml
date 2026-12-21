@@ -15,6 +15,7 @@
   <depend>action_msgs</depend>
   <depend>backward_ros</depend>
   <depend>geometry_msgs</depend>
+  <depend>nav2_collision_monitor</depend>
   <depend>nav2_lifecycle_manager</depend>
   <depend>nav2_msgs</depend>
   <depend>nav2_util</depend>
