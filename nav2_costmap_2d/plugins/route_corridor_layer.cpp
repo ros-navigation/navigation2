@@ -142,7 +142,8 @@ void RouteCorridorLayer::updateCosts(
     getSizeInCellsY() != master.getSizeInCellsY() ||
     getResolution() != master.getResolution() ||
     getOriginX() != master.getOriginX() ||
-    getOriginY() != master.getOriginY())
+    getOriginY() != master.getOriginY() ||
+    (!path_.poses.empty() && path_.header.frame_id != layered_costmap_->getGlobalFrameID()))
   {
     buildMask(master);
     if (!built_) {

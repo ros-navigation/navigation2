@@ -18,7 +18,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction, SetEnvironmentVariable
 from launch.conditions import IfCondition
-from launch.substitutions import IfElseSubstitution, LaunchConfiguration, PythonExpression
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import LoadComposableNodes, Node, PushROSNamespace, SetParameter
 from launch_ros.descriptions import ComposableNode, ParameterFile
 from nav2_common.launch import LaunchConfigAsBool, RewrittenYaml
@@ -59,22 +59,6 @@ def generate_launch_description() -> LaunchDescription:
     use_speed_zones = LaunchConfigAsBool('use_speed_zones')
     use_route_corridor = LaunchConfigAsBool('use_route_corridor')
 
-    # Override the NavigateToPose tree only when the route corridor is enabled.
-    route_corridor_bt = RewrittenYaml(
-        source_file=params_file,
-        param_rewrites={
-            'bt_navigator.ros__parameters.default_nav_to_pose_bt_xml': os.path.join(
-                get_package_share_directory('nav2_bt_navigator'),
-                'behavior_trees',
-                'navigate_with_route_tracking_w_recovery.xml',
-            ),
-        },
-    )
-
-    selected_params_file = IfElseSubstitution(
-        use_route_corridor, if_value=route_corridor_bt, else_value=params_file
-    )
-
     # Map fully qualified names to relative ones so the node's namespace can be prepended.
     remappings = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
 
@@ -97,7 +81,7 @@ def generate_launch_description() -> LaunchDescription:
     # using ReplaceString <robot_namespace>
     configured_params = ParameterFile(
         RewrittenYaml(
-            source_file=selected_params_file,
+            source_file=params_file,
             root_key=namespace,
             param_rewrites=param_substitutions,
             value_rewrites=yaml_substitutions,
@@ -177,7 +161,7 @@ def generate_launch_description() -> LaunchDescription:
 
     declare_use_route_corridor_cmd = DeclareLaunchArgument(
         'use_route_corridor', default_value='False',
-        description='Use route tracking for NavigateToPose and enable the corridor costmap layers'
+        description='Enable the route corridor costmap layers'
     )
 
     load_nodes = GroupAction(
