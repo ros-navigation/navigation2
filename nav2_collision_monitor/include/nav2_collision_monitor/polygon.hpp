@@ -201,13 +201,17 @@ public:
    * @param velocity Simulated robot velocity
    * @param out_triggering_points Output vector receiving the original points
    * responsible for the collision (populated only on a triggering step)
+   * @param out_simulation Optional output receiving the robot poses evaluated on each
+   * simulation step and the parameters the simulation was run with (for visualization).
+   * Not filled if nullptr.
    * @return Estimated time before a collision. If there is no collision,
    * return value will be negative.
    */
   double getCollisionTime(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     const Velocity & velocity,
-    std::vector<Point> & out_triggering_points) const;
+    std::vector<Point> & out_triggering_points,
+    ApproachSimulation * out_simulation = nullptr) const;
 
   /**
    * @brief Publishes polygon message into a its own topic

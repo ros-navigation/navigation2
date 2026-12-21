@@ -67,6 +67,17 @@ struct Pose
   double theta;  // rotation angle of pose
 };
 
+/// @brief Robot movement simulated by an APPROACH polygon, exposed for visualization
+struct ApproachSimulation
+{
+  /// @brief Robot poses evaluated on each simulation step, in the base frame
+  std::vector<Pose> poses;
+  /// @brief Time before collision the simulation was run with, in seconds
+  double time_before_collision{0.0};
+  /// @brief Time step the simulation was run with, in seconds
+  double simulation_time_step{0.0};
+};
+
 /// @brief Action type for robot
 enum ActionType
 {

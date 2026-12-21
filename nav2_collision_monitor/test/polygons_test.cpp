@@ -16,11 +16,14 @@
 
 #include <math.h>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <utility>
 #include <vector>
 #include <string>
 #include <limits>
+#include <thread>
+#include <unordered_map>
 
 #include "rclcpp/duration.hpp"
 #include "rclcpp/exceptions.hpp"
@@ -1273,6 +1276,152 @@ TEST_F(Tester, testPolygonDebounceRejectsInvalidDynamicParameters)
     test_node_->set_parameters({
     rclcpp::Parameter(std::string(POLYGON_NAME) + ".release_consecutive_points", 0)}),
     rclcpp::exceptions::InvalidParameterValueException);
+}
+
+TEST_F(Tester, testPolygonApproachDynamicParameters)
+{
+  createPolygon("approach", true);
+
+  // Two points 0.2 m ahead of the polygon (0.5 m): collision expected in ~0.4 s at 0.5 m/s
+  nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};
+  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, -0.01}, {0.7, 0.01}}});
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  EXPECT_NEAR(
+    polygon_->getCollisionTime(points_map, vel, triggering_points), 0.4, SIMULATION_TIME_STEP);
+
+  // Shrink the approach horizon below the collision time: no collision is expected anymore
+  auto results = test_node_->set_parameters({
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", 0.2),
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".simulation_time_step", 0.02)});
+  ASSERT_EQ(results.size(), 2u);
+  EXPECT_TRUE(results[0].successful);
+  EXPECT_TRUE(results[1].successful);
+  EXPECT_NEAR(polygon_->getTimeBeforeCollision(), 0.2, EPSILON);
+  EXPECT_NEAR(polygon_->getSimulationTimeStep(), 0.02, EPSILON);
+
+  triggering_points.clear();
+  EXPECT_LT(polygon_->getCollisionTime(points_map, vel, triggering_points), 0.0);
+  EXPECT_TRUE(triggering_points.empty());
+}
+
+TEST_F(Tester, testPolygonApproachRejectsInvalidDynamicParameters)
+{
+  createPolygon("approach", true);
+
+  for (const double value : {0.0, -1.0}) {
+    auto results = test_node_->set_parameters({
+      rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", value)});
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_FALSE(results[0].successful);
+
+    results = test_node_->set_parameters({
+      rclcpp::Parameter(std::string(POLYGON_NAME) + ".simulation_time_step", value)});
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_FALSE(results[0].successful);
+  }
+
+  // Rejected values must leave both the polygon and the node parameter untouched
+  EXPECT_NEAR(polygon_->getTimeBeforeCollision(), TIME_BEFORE_COLLISION, EPSILON);
+  EXPECT_NEAR(polygon_->getSimulationTimeStep(), SIMULATION_TIME_STEP, EPSILON);
+  EXPECT_NEAR(
+    test_node_->get_parameter(std::string(POLYGON_NAME) + ".time_before_collision").as_double(),
+    TIME_BEFORE_COLLISION, EPSILON);
+  EXPECT_NEAR(
+    test_node_->get_parameter(std::string(POLYGON_NAME) + ".simulation_time_step").as_double(),
+    SIMULATION_TIME_STEP, EPSILON);
+}
+
+TEST_F(Tester, testPolygonNonApproachRejectsApproachDynamicParameters)
+{
+  createPolygon("stop", true);
+
+  auto results = test_node_->set_parameters({
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", 0.5),
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".simulation_time_step", 0.05)});
+  ASSERT_EQ(results.size(), 2u);
+  EXPECT_FALSE(results[0].successful);
+  EXPECT_FALSE(results[1].successful);
+}
+
+TEST_F(Tester, testPolygonGetCollisionTimeSimulation)
+{
+  using nav2_collision_monitor::Point;
+  createPolygon("approach", true);
+
+  const double dt = SIMULATION_TIME_STEP;
+  auto collisionTime = [this](
+    const nav2_collision_monitor::Velocity & vel, const std::vector<Point> & points,
+    nav2_collision_monitor::ApproachSimulation * simulation) {
+      std::unordered_map<std::string, std::vector<Point>> points_map;
+      points_map.insert({OBSERVATION_SOURCE_NAME, points});
+      std::vector<Point> triggering_points;
+      return polygon_->getCollisionTime(points_map, vel, triggering_points, simulation);
+    };
+  const std::vector<Point> ahead{{0.7, -0.01}, {0.7, 0.01}};
+  nav2_collision_monitor::ApproachSimulation simulation;
+
+  // 1. Forward movement with collision at ~0.4s: same result with and without the output
+  const double collision_time = collisionTime({0.5, 0.0, 0.0}, ahead, &simulation);
+  EXPECT_NEAR(collision_time, 0.4, dt);
+  EXPECT_NEAR(collisionTime({0.5, 0.0, 0.0}, ahead, nullptr), collision_time, EPSILON);
+  EXPECT_NEAR(simulation.time_before_collision, TIME_BEFORE_COLLISION, EPSILON);
+  EXPECT_NEAR(simulation.simulation_time_step, dt, EPSILON);
+  // Pose on step k is shifted by (k + 1) * dt * v and the simulation stops on the collision step
+  ASSERT_EQ(
+    simulation.poses.size(), static_cast<size_t>(std::round(collision_time / dt)) + 1);
+  EXPECT_NEAR(simulation.poses.front().x, 0.5 * dt, EPSILON);
+  EXPECT_NEAR(simulation.poses.back().x, 0.5 * dt * simulation.poses.size(), EPSILON);
+  EXPECT_NEAR(simulation.poses.back().y, 0.0, EPSILON);
+
+  // 2. No collision: the whole horizon is simulated, previous content is replaced
+  EXPECT_LT(collisionTime({0.5, 0.0, 0.0}, {{5.0, -0.01}, {5.0, 0.01}}, &simulation), 0.0);
+  EXPECT_NEAR(
+    static_cast<double>(simulation.poses.size()), TIME_BEFORE_COLLISION / dt + 1.0, 1.0);
+
+  // 3. Rotation: the robot pose rotates by tw * dt on each step
+  EXPECT_LT(collisionTime({0.0, 0.0, 1.0}, {}, &simulation), 0.0);
+  ASSERT_FALSE(simulation.poses.empty());
+  EXPECT_NEAR(simulation.poses.back().theta, simulation.poses.size() * dt * 1.0, EPSILON);
+
+  // 4. Points already inside the static polygon: only the current robot pose
+  EXPECT_NEAR(collisionTime({0.5, 0.0, 0.0}, {{0.0, -0.01}, {0.0, 0.01}}, &simulation), 0.0,
+    EPSILON);
+  ASSERT_EQ(simulation.poses.size(), 1u);
+  EXPECT_NEAR(simulation.poses[0].x, 0.0, EPSILON);
+  EXPECT_NEAR(simulation.poses[0].y, 0.0, EPSILON);
+  EXPECT_NEAR(simulation.poses[0].theta, 0.0, EPSILON);
+
+  // 5. Dynamic parameters are reported as used by the simulation
+  auto results = test_node_->set_parameters({
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", 0.2),
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".simulation_time_step", 0.05)});
+  ASSERT_TRUE(results[0].successful);
+  ASSERT_TRUE(results[1].successful);
+  EXPECT_LT(collisionTime({0.5, 0.0, 0.0}, {{5.0, -0.01}, {5.0, 0.01}}, &simulation), 0.0);
+  EXPECT_NEAR(simulation.time_before_collision, 0.2, EPSILON);
+  EXPECT_NEAR(simulation.simulation_time_step, 0.05, EPSILON);
+}
+
+TEST_F(Tester, testPolygonApproachRejectsInvalidConfiguredParameters)
+{
+  setCommonParameters(POLYGON_NAME, "approach");
+  setPolygonParameters(SQUARE_POLYGON_STR, true);
+  test_node_->set_parameter(
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", 0.0));
+  polygon_ = std::make_shared<PolygonWrapper>(
+    test_node_->weak_from_this(), POLYGON_NAME,
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+  EXPECT_FALSE(polygon_->configure());
+
+  test_node_->set_parameter(
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".time_before_collision", 1.0));
+  test_node_->set_parameter(
+    rclcpp::Parameter(std::string(POLYGON_NAME) + ".simulation_time_step", 0.0));
+  polygon_ = std::make_shared<PolygonWrapper>(
+    test_node_->weak_from_this(), POLYGON_NAME,
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+  EXPECT_FALSE(polygon_->configure());
 }
 
 int main(int argc, char ** argv)
