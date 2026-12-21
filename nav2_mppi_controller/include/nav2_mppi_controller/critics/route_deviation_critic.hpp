@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Nisarg
+// Copyright (c) 2026 Nisarg Panchal
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,20 +15,23 @@
 #ifndef NAV2_MPPI_CONTROLLER__CRITICS__ROUTE_DEVIATION_CRITIC_HPP_
 #define NAV2_MPPI_CONTROLLER__CRITICS__ROUTE_DEVIATION_CRITIC_HPP_
 
+#include <vector>
+
 #include "nav2_mppi_controller/critic_function.hpp"
+#include "nav2_mppi_controller/models/state.hpp"
+#include "nav2_mppi_controller/tools/utils.hpp"
+#include "visualization_msgs/msg/marker_array.hpp"
 
 namespace mppi::critics
 {
 
 /**
  * @class mppi::critics::RouteDeviationCritic
- * @brief Critic objective function for bounding the cross track error from the path
- *
- * Every trajectory_point_step-th pose is scored by its distance to the closest path segment,
- * searched near the segment matched by the pose before it. Inside filter_dist the cost is
- * (distance / filter_dist)^2, beyond it a barrier rises towards max_route_deviation. A
- * trajectory scores (cost_weight * mean cost)^cost_power, or rejection_cost once any checked
- * pose is beyond max_route_deviation.
+ * @brief Critic objective function for bounding the cross track error from the path.
+ * The path is fit into line segments with Ramer-Douglas-Peucker, so the distance of a
+ * trajectory point to the path is a closed-form minimum over the segments. Inside
+ * filter_dist the cost rises quadratically, beyond it a barrier rises towards
+ * max_route_deviation. Trajectories leaving max_route_deviation get rejection_cost.
  */
 class RouteDeviationCritic : public CriticFunction
 {
@@ -45,13 +48,44 @@ public:
    */
   void score(CriticData & data) override;
 
+  /**
+   * @struct mppi::critics::RouteDeviationCritic::Segment
+   * @brief Line segment of the fitted path
+   */
+  struct Segment
+  {
+    float x{0};
+    float y{0};
+    float dx{0};
+    float dy{0};
+    float inv_length_sq{0};
+  };
+
 protected:
-  float filter_dist_{0.3f};
-  float max_route_deviation_{1.0f};
-  float rejection_cost_{1000.0f};
-  unsigned int power_{1};
-  float weight_{5.0f};
-  int trajectory_point_step_{4};
+  /**
+    * @brief Fit the path into segments with Ramer-Douglas-Peucker, so that every
+    * path point stays within path_fit_tolerance of its segment
+    * @param path Path to fit
+    */
+  void fitPath(const models::Path & path);
+
+  /**
+    * @brief Publish the fitted segments
+    * @param header Header of the robot pose
+    */
+  void publishFit(const std_msgs::msg::Header & header);
+
+  std::vector<Segment> segments_;
+  nav2::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr fit_pub_;
+
+  float filter_dist_{0};
+  float max_route_deviation_{0};
+  float rejection_cost_{0};
+  float path_fit_tolerance_{0};
+  int trajectory_point_step_{0};
+  bool visualize_{false};
+  unsigned int power_{0};
+  float weight_{0};
 };
 
 }  // namespace mppi::critics

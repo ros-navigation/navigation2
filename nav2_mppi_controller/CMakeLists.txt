@@ -20,6 +20,7 @@ find_package(tf2_geometry_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 find_package(Eigen3 REQUIRED)
+find_package(Boost REQUIRED)
 
 option(ENABLE_OPENMP "Enable OpenMP parallelization" OFF)
 if(ENABLE_OPENMP)
@@ -137,6 +138,7 @@ target_link_libraries(mppi_critics PUBLIC
   visualization_msgs::visualization_msgs
 )
 target_link_libraries(mppi_critics PRIVATE
+  Boost::headers
   nav2_util::nav2_util_core
   pluginlib::pluginlib
 )
