@@ -1,6 +1,5 @@
-find_package(rcpputils REQUIRED)
 nav2_add_gtest(static_feature_map_test static_feature_map_test.cpp)
-target_link_libraries(static_feature_map_test static_feature_map rcpputils::rcpputils)
+target_link_libraries(static_feature_map_test static_feature_map)
 
 # Fixed-frame scan feature tracking
 nav2_add_gtest(static_features_test static_features_test.cpp)

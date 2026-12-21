@@ -37,7 +37,6 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>launch_testing_ament_cmake</test_depend>
   <test_depend>rosgraph_msgs</test_depend>
-  <test_depend>rcpputils</test_depend>
 
 
   <export>

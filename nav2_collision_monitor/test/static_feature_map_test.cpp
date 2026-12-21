@@ -15,25 +15,36 @@
 #include <gtest/gtest.h>
 
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <limits>
+#include <random>
 #include <string>
 
 #include "nav2_collision_monitor/static_feature_map.hpp"
-#include "rcpputils/filesystem_helper.hpp"
 
 using nav2_collision_monitor::StaticFeatureMap;
 
 class FeatureFileTest : public ::testing::Test
 {
 protected:
-  void TearDown() override
+  void SetUp() override
   {
-    rcpputils::fs::remove_all(directory);
+    const auto directory = std::filesystem::temp_directory_path() /
+      ("nav2_features_" + std::to_string(std::random_device{}()));
+    ASSERT_TRUE(std::filesystem::create_directory(directory));
+    path = (directory / "geometry.yaml").string();
   }
 
-  const rcpputils::fs::path directory = rcpputils::fs::create_temp_directory("features");
-  const std::string path = (directory / "geometry.yaml").string();
+  void TearDown() override
+  {
+    if (!path.empty()) {
+      std::filesystem::remove(path);
+      std::filesystem::remove(std::filesystem::path(path).parent_path());
+    }
+  }
+
+  std::string path;
 };
 
 TEST_F(FeatureFileTest, roundTrip)
