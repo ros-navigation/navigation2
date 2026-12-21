@@ -18,6 +18,8 @@ find_package(tf2_ros REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 find_package(point_cloud_transport REQUIRED)
+find_package(yaml_cpp_vendor REQUIRED)
+find_package(yaml-cpp REQUIRED)
 
 nav2_package()
 
@@ -25,6 +27,13 @@ set(monitor_executable_name collision_monitor)
 set(detector_executable_name collision_detector)
 set(monitor_library_name ${monitor_executable_name}_core)
 set(detector_library_name ${detector_executable_name}_core)
+
+# The RViz panel only needs the geometry reader and writer.
+add_library(static_feature_map SHARED src/static_feature_map.cpp)
+target_include_directories(static_feature_map PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
+target_link_libraries(static_feature_map PRIVATE yaml-cpp::yaml-cpp)
 
 add_library(${monitor_library_name} SHARED
   src/collision_monitor_node.cpp
@@ -61,6 +70,7 @@ target_link_libraries(${monitor_library_name} PUBLIC
   point_cloud_transport::point_cloud_transport
 )
 target_link_libraries(${monitor_library_name} PRIVATE
+  static_feature_map
   rclcpp_components::component
 )
 
@@ -98,6 +108,7 @@ target_link_libraries(${detector_library_name} PUBLIC
   point_cloud_transport::point_cloud_transport
 )
 target_link_libraries(${detector_library_name} PRIVATE
+  static_feature_map
   rclcpp_components::component
 )
 
@@ -131,7 +142,7 @@ rclcpp_components_register_nodes(${monitor_library_name} "nav2_collision_monitor
 
 rclcpp_components_register_nodes(${detector_library_name} "nav2_collision_monitor::CollisionDetector")
 
-install(TARGETS ${monitor_library_name} ${detector_library_name}
+install(TARGETS ${monitor_library_name} ${detector_library_name} static_feature_map
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib

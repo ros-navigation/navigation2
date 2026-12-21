@@ -321,6 +321,20 @@ public:
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
+  // Inject two perpendicular beams without relying on subscription timing.
+  void setFeatureScan(const rclcpp::Time & stamp, float range = 1.0f)
+  {
+    auto msg = std::make_shared<sensor_msgs::msg::LaserScan>();
+    msg->header.frame_id = SOURCE_FRAME_ID;
+    msg->header.stamp = stamp;
+    msg->angle_increment = M_PI / 2;
+    msg->angle_max = M_PI / 2;
+    msg->range_min = 0.1;
+    msg->range_max = 1.1;
+    msg->ranges = {range, 1.0f};
+    dataCallback(msg);
+  }
+
   bool dataReceived() const
   {
     return data_ != nullptr;
@@ -447,10 +461,11 @@ public:
 
 protected:
   // Data sources creation routine
+  bool configureScan(bool base_shift_correction = true);
   void createSources(const bool base_shift_correction = true);
 
   // Populate TF chains synchronously without a listener thread
-  void setTransforms(const rclcpp::Time & stamp);
+  void setTransforms(const rclcpp::Time & stamp, double base_x = 0.0);
 
   // Data sources working routines
   bool waitScan(const std::chrono::nanoseconds & timeout);
@@ -494,7 +509,7 @@ Tester::~Tester()
   transform_manager_.reset();
 }
 
-void Tester::createSources(const bool base_shift_correction)
+bool Tester::configureScan(bool base_shift_correction)
 {
   // Create Scan object
   test_node_->declare_parameter(
@@ -504,7 +519,12 @@ void Tester::createSources(const bool base_shift_correction)
     test_node_, SCAN_NAME, transform_manager_,
     BASE_FRAME_ID, GLOBAL_FRAME_ID,
     TRANSFORM_TOLERANCE, DATA_TIMEOUT, base_shift_correction);
-  scan_->configure();
+  return scan_->configure();
+}
+
+void Tester::createSources(const bool base_shift_correction)
+{
+  ASSERT_TRUE(configureScan(base_shift_correction));
 
   // Create PointCloud object
   test_node_->declare_parameter(
@@ -561,7 +581,7 @@ void Tester::createSources(const bool base_shift_correction)
   costmap_->configure();
 }
 
-void Tester::setTransforms(const rclcpp::Time & stamp)
+void Tester::setTransforms(const rclcpp::Time & stamp, double base_x)
 {
   geometry_msgs::msg::TransformStamped transform;
 
@@ -584,7 +604,7 @@ void Tester::setTransforms(const rclcpp::Time & stamp)
   transform.header.frame_id = GLOBAL_FRAME_ID;
   transform.child_frame_id = BASE_FRAME_ID;
 
-  transform.transform.translation.x = 0.0;
+  transform.transform.translation.x = base_x;
   transform.transform.translation.y = 0.0;
 
   ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test"));
@@ -712,6 +732,134 @@ void Tester::checkRange(const std::vector<nav2_collision_monitor::Point> & data)
 void Tester::checkPolygon(const std::vector<nav2_collision_monitor::Point> & data)
 {
   ASSERT_EQ(data.size(), 84u);
+}
+
+TEST_F(Tester, loadSurveyFromFile)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "file", std::string(TEST_FEATURE_FILE));
+  EXPECT_TRUE(configureScan());
+}
+
+TEST_F(Tester, rejectMissingSurvey)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "file", std::string(TEST_FEATURE_FILE) + ".missing");
+  EXPECT_FALSE(configureScan());
+}
+
+TEST_F(Tester, rejectWrongSurveyFrame)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "file", std::string(TEST_FEATURE_FILE));
+  test_node_->declare_parameter(prefix + "frame_id", std::string("other_map"));
+  EXPECT_FALSE(configureScan());
+}
+
+TEST_F(Tester, rejectConflictingSurvey)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "file", std::string(TEST_FEATURE_FILE));
+  test_node_->declare_parameter(prefix + "segments", std::vector<double>{0.1, 0.1, 1.0, 1.0});
+  EXPECT_FALSE(configureScan());
+}
+
+TEST_F(Tester, staticFeatureWhileBaseMoves)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "frame_id", std::string(GLOBAL_FRAME_ID));
+  test_node_->declare_parameter(prefix + "segments", std::vector<double>{1.1, 0.01, 1.1, 1.0});
+  test_node_->declare_parameter(prefix + "confirmation_time", 0.1);
+  createSources();
+  const auto start = test_node_->now();
+  for (int i = 0; i < 3; ++i) {
+    const auto stamp = start + rclcpp::Duration::from_seconds(0.1 * i);
+    setTransforms(stamp, 0.1 * i);
+    // The first beam hits the same wall twice, then a closer object.
+    scan_->setFeatureScan(stamp, i == 0 ? 1.0f : (i == 1 ? 0.9f : 0.6f));
+    std::vector<nav2_collision_monitor::Point> data;
+    ASSERT_TRUE(scan_->getData(stamp, data));
+    ASSERT_EQ(data.size(), 2u);
+    EXPECT_EQ(data[0].confirmed_static, i == 1);
+    EXPECT_FALSE(data[1].confirmed_static);
+  }
+}
+
+TEST_F(Tester, pausingScanSourceClearsPoleAndSegmentConfirmation)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "frame_id", std::string(GLOBAL_FRAME_ID));
+  test_node_->declare_parameter(prefix + "poles", std::vector<double>{1.2, 0.1, 0.1});
+  test_node_->declare_parameter(prefix + "segments", std::vector<double>{0.01, 1.1, 1.0, 1.1});
+  test_node_->declare_parameter(prefix + "pole_acquire_distance", 1.0);
+  test_node_->declare_parameter(prefix + "pole_min_scans", 2);
+  test_node_->declare_parameter(prefix + "confirmation_time", 0.05);
+  createSources();
+  nav2_collision_monitor::Source & source = *scan_;
+  source.activate();
+  const auto start = test_node_->now();
+  for (int i = 0; i < 5; ++i) {
+    if (i == 2) {
+      // Reactivate within max_gap, without a cleanup or a change of geometry.
+      source.deactivate();
+      source.activate();
+    } else if (i == 4) {
+      const auto enabled = std::string(SCAN_NAME) + ".enabled";
+      ASSERT_TRUE(test_node_->set_parameter(rclcpp::Parameter(enabled, false)).successful);
+      ASSERT_FALSE(source.getEnabled());
+      ASSERT_TRUE(test_node_->set_parameter(rclcpp::Parameter(enabled, true)).successful);
+      ASSERT_TRUE(source.getEnabled());
+    }
+    if (i == 2 || i == 4) {
+      // A new command may arrive before the first new scan after the pause.
+      const auto previous = start + rclcpp::Duration(100ms * (i - 1));
+      scan_->setFeatureScan(previous);
+      std::vector<nav2_collision_monitor::Point> cached;
+      ASSERT_TRUE(source.getData(previous, cached));
+      ASSERT_EQ(cached.size(), 2u);
+      EXPECT_FALSE(cached[0].confirmed_static);
+      EXPECT_FALSE(cached[1].confirmed_static);
+    }
+    const auto stamp = start + rclcpp::Duration(100ms * i);
+    setTransforms(stamp);
+    scan_->setFeatureScan(stamp);
+    std::vector<nav2_collision_monitor::Point> data;
+    ASSERT_TRUE(source.getData(stamp, data));
+    ASSERT_EQ(data.size(), 2u);
+    EXPECT_EQ(data[0].confirmed_static, i == 1 || i == 3);
+    EXPECT_EQ(data[1].confirmed_static, i == 1 || i == 3);
+  }
+  source.deactivate();
+}
+
+TEST_F(Tester, missingFeatureTransformPreservesReturnsAndClearsConfirmation)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "frame_id", std::string("survey"));
+  test_node_->declare_parameter(prefix + "poles", std::vector<double>{1.2, 0.1, 0.1});
+  test_node_->declare_parameter(prefix + "pole_acquire_distance", 1.0);
+  test_node_->declare_parameter(prefix + "pole_min_scans", 2);
+  test_node_->declare_parameter(prefix + "confirmation_time", 0.05);
+  createSources();
+  const auto start = test_node_->now();
+  for (int i = 0; i < 5; ++i) {
+    const auto stamp = start + rclcpp::Duration(100ms * i);
+    setTransforms(stamp);
+    if (i != 2) {
+      geometry_msgs::msg::TransformStamped tf;
+      tf.header.frame_id = "survey";
+      tf.child_frame_id = GLOBAL_FRAME_ID;
+      tf.header.stamp = stamp;
+      tf.transform.rotation.w = 1.0;
+      ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(tf, "test"));
+    }
+    scan_->setFeatureScan(stamp);
+    std::vector<nav2_collision_monitor::Point> data;
+    ASSERT_TRUE(scan_->getData(stamp, data));
+    ASSERT_EQ(data.size(), 2u);
+    EXPECT_EQ(data[0].confirmed_static, i == 1 || i == 4);
+    EXPECT_FALSE(data[1].confirmed_static);
+  }
 }
 
 TEST_F(Tester, testGetData)

@@ -99,7 +99,8 @@ bool VelocityPolygon::getParameters(
 
       SubPolygonParameter sub_polygon = {
         poly, velocity_polygon_name, linear_min, linear_max, theta_min,
-        theta_max, direction_end_angle, direction_start_angle};
+        theta_max, direction_end_angle, direction_start_angle,
+        readStaticPolicy(polygon_name_ + "." + velocity_polygon_name, static_policy_)};
       sub_polygons_.push_back(sub_polygon);
     }
   } catch (const std::exception & ex) {
@@ -117,6 +118,7 @@ void VelocityPolygon::updatePolygon(const Velocity & cmd_vel_in)
     if (isInRange(cmd_vel_in, sub_polygon)) {
       // Set the polygon that is within the speed range
       poly_ = sub_polygon.poly_;
+      static_policy_ = sub_polygon.static_policy_;
 
       // Update visualization polygon
       polygon_.polygon.points.clear();

@@ -19,6 +19,7 @@
 #include <exception>
 #include <iterator>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "nav2_ros_common/transform_manager.hpp"
@@ -164,10 +165,25 @@ int Polygon::getMinPoints() const
 
 bool Polygon::isTriggered(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-  std::vector<Point> & out_triggering_points)
+  std::vector<Point> & out_triggering_points, StopZoneResponse * slowdown)
 {
-  const int points_inside =
-    getPointsInside(sources_collision_points_map, {0.0, 0.0, 0.0}, out_triggering_points);
+  const size_t start = out_triggering_points.size();
+  int points_inside = getPointsInside(
+    sources_collision_points_map, {0.0, 0.0, 0.0}, out_triggering_points);
+  if (static_policy_.keep_distance > 0.0) {
+    // Keep geometry queries independent of the stop policy. Only inspect this
+    // call's hits, including all enabled sources and the current velocity shape.
+    const auto end = std::remove_if(
+      out_triggering_points.begin() + start, out_triggering_points.end(),
+      [&](const Point & point) {
+        if (slowdown) {
+          slowdown->observe(point);
+        }
+        return !point.keepForCollision(static_policy_.keep_distance);
+      });
+    points_inside -= static_cast<int>(out_triggering_points.end() - end);
+    out_triggering_points.erase(end, out_triggering_points.end());
+  }
   return isTriggeredInternal(points_inside);
 }
 
@@ -419,6 +435,32 @@ void Polygon::publish()
   polygon_pub_->publish(std::move(msg));
 }
 
+StaticObstaclePolicy Polygon::readStaticPolicy(
+  const std::string & prefix, const StaticObstaclePolicy & fallback) const
+{
+  auto node = node_.lock();
+  if (!node) {
+    throw std::runtime_error{"Failed to lock node"};
+  }
+  nav2::ParameterDescriptor descriptor;
+  descriptor.read_only = true;
+  StaticObstaclePolicy policy;
+  policy.keep_distance = node->declare_or_get_parameter(
+    prefix + ".static_keep_distance", fallback.keep_distance, descriptor);
+  policy.slowdown_distance = node->declare_or_get_parameter(
+    prefix + ".static_slowdown_distance",
+    policy.keep_distance == 0.0 ? 0.0 : fallback.slowdown_distance, descriptor);
+  policy.min_speed_ratio = node->declare_or_get_parameter(
+    prefix + ".static_min_speed_ratio", fallback.min_speed_ratio, descriptor);
+  if (!policy.valid(action_type_)) {
+    throw std::invalid_argument(
+            prefix + ": require finite static_keep_distance >= 0 (zero for approach), "
+            "0 < static_min_speed_ratio < 1 and static_slowdown_distance = 0 or "
+            "a stop polygon with 0 < static_keep_distance < static_slowdown_distance");
+  }
+  return policy;
+}
+
 bool Polygon::getCommonParameters(
   std::string & polygon_sub_topic,
   std::string & polygon_pub_topic,
@@ -453,6 +495,7 @@ bool Polygon::getCommonParameters(
     transform_staleness_threshold_ = node->declare_or_get_parameter(
       "transform_staleness_threshold", 0.0);
     enabled_ = node->declare_or_get_parameter(polygon_name_ + ".enabled", true);
+    static_policy_ = readStaticPolicy(polygon_name_, {});
     min_points_ = node->declare_or_get_parameter(polygon_name_ + ".min_points", 4);
     trigger_consecutive_points_ = node->declare_or_get_parameter(
       polygon_name_ + ".trigger_consecutive_points", 1);

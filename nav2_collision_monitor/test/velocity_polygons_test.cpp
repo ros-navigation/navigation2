@@ -407,6 +407,39 @@ TEST_F(Tester, testVelocityPolygonOutOfRangeVelocity)
   ASSERT_FALSE(velocity_polygon_->isShapeSet());
 }
 
+TEST_F(Tester, staticKeepDistanceSwitchesWithVelocity)
+{
+  using nav2_collision_monitor::Point;
+  test_node_->declare_parameter(std::string(POLYGON_NAME) + ".static_keep_distance", 0.25);
+  test_node_->declare_parameter(std::string(POLYGON_NAME) + ".static_slowdown_distance", 0.5);
+  test_node_->declare_parameter(std::string(POLYGON_NAME) + ".Forward.static_min_speed_ratio", 0.3);
+  test_node_->declare_parameter(
+    std::string(POLYGON_NAME) + ".Backward.static_keep_distance", 0.0);
+  createVelocityPolygon("stop", IS_NOT_HOLONOMIC);
+  const std::vector<Point> points{
+    {0.25, 0, 0, "scan", true}, {0.4, 0, 0, "scan", true},
+    {0.39, 0, 0, "scan"}, {-0.4, 0, 0, "scan", true}};
+  std::vector<Point> hits;
+  for (double speed : {0.3, -0.3, 0.3}) {
+    hits.clear();
+    velocity_polygon_->updatePolygon({speed, 0, 0});
+    velocity_polygon_->isTriggered({{"source", points}}, hits);
+    const auto & policy = velocity_polygon_->getStaticPolicy();
+    if (speed > 0) {
+      EXPECT_DOUBLE_EQ(policy.slowdown_distance, 0.5);
+      EXPECT_DOUBLE_EQ(policy.min_speed_ratio, 0.3);
+      ASSERT_EQ(hits.size(), 2u);
+      EXPECT_DOUBLE_EQ(hits[0].x, 0.25);
+      EXPECT_DOUBLE_EQ(hits[1].x, 0.39);
+    } else {
+      EXPECT_DOUBLE_EQ(policy.slowdown_distance, 0.0);
+      EXPECT_DOUBLE_EQ(policy.min_speed_ratio, 0.2);
+      ASSERT_EQ(hits.size(), 1u);
+      EXPECT_DOUBLE_EQ(hits[0].x, -0.4);
+    }
+  }
+}
+
 TEST_F(Tester, testVelocityPolygonVelocitySwitching)
 {
   createVelocityPolygon("stop", IS_NOT_HOLONOMIC);
