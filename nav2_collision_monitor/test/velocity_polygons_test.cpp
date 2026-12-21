@@ -407,6 +407,21 @@ TEST_F(Tester, testVelocityPolygonOutOfRangeVelocity)
   ASSERT_FALSE(velocity_polygon_->isShapeSet());
 }
 
+TEST_F(Tester, rejectKeepDistanceAtInheritedSlowdownDistance)
+{
+  setCommonParameters(POLYGON_NAME, "stop");
+  setVelocityPolygonParameters(IS_NOT_HOLONOMIC);
+  const auto prefix = std::string(POLYGON_NAME) + ".";
+  test_node_->declare_parameter(prefix + "static_keep_distance", 0.25);
+  test_node_->declare_parameter(prefix + "static_slowdown_distance", 0.5);
+  test_node_->declare_parameter(prefix + "Forward.static_keep_distance", 0.5);
+
+  velocity_polygon_ = std::make_shared<VelocityPolygonWrapper>(
+    test_node_->weak_from_this(), POLYGON_NAME,
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+  EXPECT_FALSE(velocity_polygon_->configure());
+}
+
 TEST_F(Tester, staticKeepDistanceSwitchesWithVelocity)
 {
   using nav2_collision_monitor::Point;

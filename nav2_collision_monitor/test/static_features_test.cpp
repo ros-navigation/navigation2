@@ -96,6 +96,7 @@ TEST(StaticFeatures, DriftAndHistoryLoss)
   EXPECT_FALSE(tracker.beginScan(5 * step, 7 * step));
   EXPECT_FALSE(tracker.beginScan(7 * step, 6 * step));
   EXPECT_FALSE(tracker.beginScan(0, 0));
+  EXPECT_FALSE(tracker.observe(0.41, 0.0));
 }
 
 TEST(PoleTracker, AcquireFromDistanceAndConfirmOnlyVisibleSurface)
@@ -134,6 +135,11 @@ TEST(PoleTracker, RejectInvalidPolesAndResetAfterGap)
     tracker.beginScan(i * 100000000LL, 0, 0);
     EXPECT_EQ(tracker.observe(3.9, 0), i == 2 || i == 6 ? 1 : 0);
   }
+  tracker.beginScan(200000000LL, 0, 0);
+  ASSERT_EQ(tracker.observe(3.9, 0), 1.0);
+  tracker.beginScan(0, 0, 0);
+  EXPECT_EQ(tracker.observe(3.9, 0), 0.0);
+  EXPECT_EQ(tracker.confidence(0), 0.0);
 }
 
 TEST(StaticSlowdown, ConfigurationAndBoundaries)

@@ -321,6 +321,8 @@ public:
       transform_tolerance, data_timeout, base_shift_correction)
   {}
 
+  using nav2_collision_monitor::Scan::dataCallback;
+
   // Inject two perpendicular beams without relying on subscription timing.
   void setFeatureScan(const rclcpp::Time & stamp, float range = 1.0f)
   {
@@ -762,6 +764,42 @@ TEST_F(Tester, rejectConflictingSurvey)
   test_node_->declare_parameter(prefix + "file", std::string(TEST_FEATURE_FILE));
   test_node_->declare_parameter(prefix + "segments", std::vector<double>{0.1, 0.1, 1.0, 1.0});
   EXPECT_FALSE(configureScan());
+}
+
+TEST_F(Tester, rejectSurveyInRobotBaseFrame)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "frame_id", std::string(BASE_FRAME_ID));
+  test_node_->declare_parameter(prefix + "poles", std::vector<double>{4.0, 0.72, 0.1});
+  EXPECT_FALSE(configureScan());
+}
+
+TEST_F(Tester, malformedScanClearsConfirmationAndKeepsCachedReturns)
+{
+  const auto prefix = std::string(SCAN_NAME) + ".static_features.";
+  test_node_->declare_parameter(prefix + "frame_id", std::string(GLOBAL_FRAME_ID));
+  test_node_->declare_parameter(prefix + "segments", std::vector<double>{1.1, 0.01, 1.1, 1.0});
+  test_node_->declare_parameter(prefix + "confirmation_time", 0.05);
+  ASSERT_TRUE(configureScan());
+
+  const auto start = test_node_->now();
+  for (int i = 0; i < 4; ++i) {
+    const auto stamp = start + rclcpp::Duration(100ms * i);
+    setTransforms(stamp);
+    scan_->setFeatureScan(stamp);
+    std::vector<nav2_collision_monitor::Point> data;
+    ASSERT_TRUE(scan_->getData(stamp, data));
+    ASSERT_EQ(data.size(), 2u);
+    EXPECT_EQ(data[0].confirmed_static, i == 1 || i == 3);
+    if (i == 1) {
+      // An empty scan must break the track even though the next scan is within max_gap.
+      scan_->dataCallback(std::make_shared<sensor_msgs::msg::LaserScan>());
+      data.clear();
+      ASSERT_TRUE(scan_->getData(stamp, data));
+      ASSERT_EQ(data.size(), 2u);
+      EXPECT_FALSE(data[0].confirmed_static);
+    }
+  }
 }
 
 TEST_F(Tester, staticFeatureWhileBaseMoves)

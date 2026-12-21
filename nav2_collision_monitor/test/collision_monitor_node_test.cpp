@@ -1651,6 +1651,17 @@ TEST_F(Tester, testProcessNonActive)
   cm_->stop();
 }
 
+TEST_F(Tester, rejectZeroStaticRecoveryAcceleration)
+{
+  setCommonParameters();
+  addPolygon("Stop", POLYGON, 1.0, "stop");
+  addSource(SCAN_NAME, SCAN);
+  setVectors({"Stop"}, {SCAN_NAME});
+  cm_->declare_parameter("static_recovery_acceleration", 0.0);
+
+  cm_->cant_configure();
+}
+
 TEST_F(Tester, testIncorrectPolygonType)
 {
   setCommonParameters();

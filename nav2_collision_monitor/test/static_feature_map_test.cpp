@@ -19,6 +19,7 @@
 #include <fstream>
 #include <limits>
 #include <random>
+#include <stdexcept>
 #include <string>
 
 #include "nav2_collision_monitor/static_feature_map.hpp"
@@ -62,6 +63,19 @@ TEST_F(FeatureFileTest, roundTrip)
   geometry.poles.clear();
   std::ofstream(path) << geometry.toYaml();
   EXPECT_TRUE(StaticFeatureMap::load(path).poles.empty());
+}
+
+TEST_F(FeatureFileTest, rejectInvalidFixedFrameOnLoadAndSave)
+{
+  StaticFeatureMap geometry;
+  geometry.poles = {4.0, 0.72, 0.1};
+  for (const auto & frame : {"", "/map", "site map"}) {
+    SCOPED_TRACE(frame);
+    geometry.frame_id = frame;
+    EXPECT_THROW(geometry.toYaml(), std::invalid_argument);
+    std::ofstream(path) << "frame_id: '" << frame << "'\npoles: [4.0, 0.72, 0.1]\n";
+    EXPECT_THROW(StaticFeatureMap::load(path), std::invalid_argument);
+  }
 }
 
 TEST_F(FeatureFileTest, rejectInvalidGeometry)
