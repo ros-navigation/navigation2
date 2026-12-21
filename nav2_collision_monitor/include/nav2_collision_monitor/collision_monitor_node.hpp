@@ -179,17 +179,17 @@ protected:
   /**
    * @brief Processes APPROACH action type.
    * @param polygon Polygon to process
-   * @param sources_collision_points_map Map containing source name as key and
-   * array of source's 2D obstacle points as value
+   * @param rollout Result of polygon->getCollisionRollout() for the desired velocity.
+   * Its triggering points are moved into robot_action if the polygon causes the action.
    * @param velocity Desired robot velocity
    * @param robot_action Output processed robot action
    * @return True if returned action is caused by current polygon, otherwise false
    */
   bool processApproach(
     const std::shared_ptr<Polygon> polygon,
-    const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+    CollisionRolloutResult & rollout,
     const Velocity & velocity,
-    Action & robot_action);
+    Action & robot_action) const;
 
   /**
    * @brief Log and publish current robot action and polygon

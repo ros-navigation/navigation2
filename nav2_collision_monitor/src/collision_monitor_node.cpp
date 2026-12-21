@@ -446,6 +446,8 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
   Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<Point>()};
   // Polygon causing robot action (if any)
   std::shared_ptr<Polygon> action_polygon;
+  // Rollouts of the APPROACH polygons, kept for visualization only
+  std::vector<PolygonRollout> approach_rollouts;
 
   // Fill collision points array from different data sources
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
@@ -533,8 +535,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
       }
     } else if (at == APPROACH) {
       // Process APPROACH for the selected polygon
-      if (processApproach(polygon, sources_collision_points_map, cmd_vel_in, robot_action)) {
+      CollisionRolloutResult rollout =
+        polygon->getCollisionRollout(sources_collision_points_map, cmd_vel_in);
+      if (processApproach(polygon, rollout, cmd_vel_in, robot_action)) {
         action_polygon = polygon;
+      }
+      if (approach_visualizer_->hasSubscribers()) {
+        approach_rollouts.push_back({polygon, std::move(rollout)});
       }
     }
   }
@@ -552,7 +559,7 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
   publishVelocity(robot_action, header);
 
   // Visualization is published after the velocity command, so that it never delays it
-  approach_visualizer_->publish();
+  approach_visualizer_->publish(approach_rollouts);
 
   // Publish polygons and exclusion zones for better visualization
   publishVisualizations();
@@ -622,24 +629,13 @@ bool CollisionMonitor::processStopSlowdownLimit(
 
 bool CollisionMonitor::processApproach(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  CollisionRolloutResult & rollout,
   const Velocity & velocity,
-  Action & robot_action)
+  Action & robot_action) const
 {
-  // Obtain time before a collision, capturing the responsible points at the collision step.
-  // The simulated poses are only recorded if somebody is going to visualize them.
-  std::vector<Point> triggering_points;
-  ApproachSimulation simulation;
-  const bool visualize = approach_visualizer_->hasSubscribers();
-  const double collision_time = polygon->getCollisionTime(
-    sources_collision_points_map, velocity, triggering_points,
-    visualize ? &simulation : nullptr);
-  if (visualize) {
-    approach_visualizer_->add(*polygon, std::move(simulation), collision_time);
-  }
-  if (collision_time >= 0.0) {
+  if (rollout.time_of_collision.has_value()) {
     // If collision will occur, reduce robot speed
-    const double change_ratio = collision_time / polygon->getTimeBeforeCollision();
+    const double change_ratio = *rollout.time_of_collision / polygon->getTimeBeforeCollision();
     const Velocity safe_vel = velocity * change_ratio;
     // Check that currently calculated velocity is safer than
     // chosen for previous shapes one
@@ -647,7 +643,7 @@ bool CollisionMonitor::processApproach(
       robot_action.polygon_name = polygon->getName();
       robot_action.action_type = APPROACH;
       robot_action.req_vel = safe_vel;
-      robot_action.triggering_points = std::move(triggering_points);
+      robot_action.triggering_points = std::move(rollout.triggering_points);
       return true;
     }
   }

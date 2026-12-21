@@ -15,6 +15,7 @@
 #ifndef NAV2_COLLISION_MONITOR__APPROACH_VISUALIZER_HPP_
 #define NAV2_COLLISION_MONITOR__APPROACH_VISUALIZER_HPP_
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,21 +28,28 @@
 namespace nav2_collision_monitor
 {
 
+/// @brief Rollout of an APPROACH polygon, as passed to ApproachVisualizer::publish()
+struct PolygonRollout
+{
+  /// @brief Polygon the rollout was made for
+  std::shared_ptr<const Polygon> polygon;
+  /// @brief Result of Polygon::getCollisionRollout()
+  CollisionRolloutResult rollout;
+};
+
 /**
  * @brief Publishes the robot movement simulated by APPROACH polygons on ~/approach_simulation.
  * Each simulation step is drawn as the polygon shape placed at the simulated robot pose,
- * colored by the share of the commanded velocity the robot keeps if the collision occurs
- * on that step (red = stop, green = full velocity). The step where the collision occurred
+ * colored by the time of collision on that step over time_before_collision
+ * (red = stop, green = no speed reduction). The step where the collision occurred
  * is highlighted.
- * add() only stores data and is cheap, as it runs before the velocity command is published.
- * Markers are built in publish(), which is expected to be called after the velocity command.
  */
 class ApproachVisualizer
 {
 public:
   /**
    * @brief Creates the ~/approach_simulation publisher on the given node
-   * @param node Collision Monitor node
+   * @param node Node to create the publisher on
    * @param base_frame_id Robot base frame, the frame of the simulated poses
    */
   ApproachVisualizer(
@@ -64,35 +72,16 @@ public:
   bool hasSubscribers() const;
 
   /**
-   * @brief Stores the simulation of one APPROACH polygon for the current cycle
-   * @param polygon Polygon whose simulation it is
-   * @param simulation Simulation filled by Polygon::getCollisionTime()
-   * @param collision_time Time returned by Polygon::getCollisionTime(), negative if no collision
+   * @brief Publishes the given rollouts, replacing the previously published ones
+   * @param rollouts Rollouts of the APPROACH polygons evaluated in the current cycle
    */
-  void add(const Polygon & polygon, ApproachSimulation && simulation, double collision_time);
-
-  /**
-   * @brief Publishes the simulations stored since the last call, replacing the
-   * previously published ones, and clears the stored simulations
-   */
-  void publish();
+  void publish(const std::vector<PolygonRollout> & rollouts);
 
 private:
-  /// @brief Simulation of one APPROACH polygon stored for the current cycle
-  struct Entry
-  {
-    std::string polygon_name;
-    std::vector<Point> shape;
-    ApproachSimulation simulation;
-    double collision_time;
-  };
-
   /// @brief Robot base frame
   std::string base_frame_id_;
   /// @brief Simulated footprints publisher
   nav2::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr publisher_;
-  /// @brief Simulations stored for the current cycle
-  std::vector<Entry> entries_;
 };  // class ApproachVisualizer
 
 }  // namespace nav2_collision_monitor

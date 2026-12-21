@@ -35,12 +35,11 @@ constexpr double STEPS_LINE_WIDTH = 0.01;
 constexpr double COLLISION_LINE_WIDTH = 0.04;
 
 /**
- * @brief Color for the share of the commanded velocity kept by the robot:
- * red (0, stop) -> yellow -> green (1, full velocity)
+ * @brief Converts a scale in [0, 1] to a color: red (0) -> yellow -> green (1)
  */
-std_msgs::msg::ColorRGBA velocityShareColor(const double share)
+std_msgs::msg::ColorRGBA scaleToColor(const double scale)
 {
-  const double s = std::clamp(share, 0.0, 1.0);
+  const double s = std::clamp(scale, 0.0, 1.0);
   std_msgs::msg::ColorRGBA color;
   color.r = s < 0.5 ? 1.0f : static_cast<float>(2.0 * (1.0 - s));
   color.g = s < 0.5 ? static_cast<float>(2.0 * s) : 1.0f;
@@ -84,7 +83,6 @@ void ApproachVisualizer::activate()
 void ApproachVisualizer::deactivate()
 {
   publisher_->on_deactivate();
-  entries_.clear();
 }
 
 bool ApproachVisualizer::hasSubscribers() const
@@ -92,21 +90,9 @@ bool ApproachVisualizer::hasSubscribers() const
   return publisher_->get_subscription_count() > 0;
 }
 
-void ApproachVisualizer::add(
-  const Polygon & polygon, ApproachSimulation && simulation, const double collision_time)
-{
-  Entry entry;
-  entry.polygon_name = polygon.getName();
-  polygon.getPolygon(entry.shape);
-  entry.simulation = std::move(simulation);
-  entry.collision_time = collision_time;
-  entries_.push_back(std::move(entry));
-}
-
-void ApproachVisualizer::publish()
+void ApproachVisualizer::publish(const std::vector<PolygonRollout> & rollouts)
 {
   if (!hasSubscribers()) {
-    entries_.clear();
     return;
   }
 
@@ -117,27 +103,29 @@ void ApproachVisualizer::publish()
   clear.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array->markers.push_back(clear);
 
-  for (const Entry & entry : entries_) {
-    const std::vector<Pose> & poses = entry.simulation.poses;
-    const std::vector<Point> & shape = entry.shape;
-    if (poses.empty() || shape.empty() || entry.simulation.time_before_collision <= 0.0) {
+  for (const PolygonRollout & polygon_rollout : rollouts) {
+    const CollisionRolloutResult & rollout = polygon_rollout.rollout;
+    const std::vector<Pose> & poses = rollout.poses;
+    std::vector<Point> shape;
+    polygon_rollout.polygon->getPolygon(shape);
+    if (poses.empty() || shape.empty() || rollout.time_before_collision <= 0.0) {
       continue;
     }
 
     visualization_msgs::msg::Marker base;
     base.header.frame_id = base_frame_id_;
     base.header.stamp = rclcpp::Time(0, 0);
-    base.ns = entry.polygon_name;
+    base.ns = polygon_rollout.polygon->getName();
     base.action = visualization_msgs::msg::Marker::ADD;
     base.pose.orientation.w = 1.0;
     base.lifetime = rclcpp::Duration(0, 0);
     base.frame_locked = true;
 
     // Pose on step k corresponds to the k * simulation_time_step collision time
-    auto stepColor = [&entry](const std::size_t step) {
-        return velocityShareColor(
-          static_cast<double>(step) * entry.simulation.simulation_time_step /
-          entry.simulation.time_before_collision);
+    auto stepColor = [&rollout](const std::size_t step) {
+        return scaleToColor(
+          static_cast<double>(step) * rollout.simulation_time_step /
+          rollout.time_before_collision);
       };
 
     // All simulated footprints, colored per step
@@ -159,7 +147,7 @@ void ApproachVisualizer::publish()
     marker_array->markers.push_back(std::move(steps));
 
     // The simulation stops on the step where the collision occurred: highlight it
-    if (entry.collision_time >= 0.0) {
+    if (rollout.time_of_collision.has_value()) {
       visualization_msgs::msg::Marker collision = base;
       collision.id = COLLISION_MARKER_ID;
       collision.type = visualization_msgs::msg::Marker::LINE_STRIP;
@@ -174,7 +162,6 @@ void ApproachVisualizer::publish()
   }
 
   publisher_->publish(std::move(marker_array));
-  entries_.clear();
 }
 
 }  // namespace nav2_collision_monitor

@@ -221,7 +221,6 @@ double Polygon::getAngularLimit() const
 
 double Polygon::getTimeBeforeCollision() const
 {
-  std::lock_guard<std::mutex> lock_reinit(mutex_);
   return time_before_collision_;
 }
 
@@ -362,26 +361,15 @@ int Polygon::getPointsInside(
   return num;
 }
 
-double Polygon::getCollisionTime(
+CollisionRolloutResult Polygon::getCollisionRollout(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-  const Velocity & velocity,
-  std::vector<Point> & out_triggering_points,
-  ApproachSimulation * out_simulation) const
+  const Velocity & velocity) const
 {
-  // Take a consistent snapshot of the simulation parameters,
-  // as they could be changed dynamically during the simulation
-  double time_before_collision, simulation_time_step;
-  {
-    std::lock_guard<std::mutex> lock_reinit(mutex_);
-    time_before_collision = time_before_collision_;
-    simulation_time_step = simulation_time_step_;
-  }
-
-  if (out_simulation) {
-    *out_simulation = ApproachSimulation{{}, time_before_collision, simulation_time_step};
-    out_simulation->poses.reserve(
-      static_cast<std::size_t>(time_before_collision / simulation_time_step) + 2);
-  }
+  CollisionRolloutResult result;
+  result.time_before_collision = time_before_collision_;
+  result.simulation_time_step = simulation_time_step_;
+  result.poses.reserve(
+    static_cast<std::size_t>(time_before_collision_ / simulation_time_step_) + 2);
 
   // Initial robot pose is {0,0} in base_footprint coordinates
   Pose pose = {0.0, 0.0, 0.0};
@@ -391,38 +379,30 @@ double Polygon::getCollisionTime(
 
   // Check static polygon
   if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
-    if (out_simulation) {
-      out_simulation->poses.push_back(pose);
-    }
-    out_triggering_points.insert(
-      out_triggering_points.end(),
-      std::make_move_iterator(step_points.begin()),
-      std::make_move_iterator(step_points.end()));
-    return 0.0;
+    result.time_of_collision = 0.0;
+    result.triggering_points = std::move(step_points);
+    result.poses.push_back(pose);
+    return result;
   }
 
   // Robot movement simulation
-  for (double time = 0.0; time <= time_before_collision; time += simulation_time_step) {
-    // Shift the robot pose towards to the vel during simulation_time_step time interval
+  for (double time = 0.0; time <= time_before_collision_; time += simulation_time_step_) {
+    // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
-    projectState(simulation_time_step, pose, vel);
-    if (out_simulation) {
-      out_simulation->poses.push_back(pose);
-    }
+    projectState(simulation_time_step_, pose, vel);
+    result.poses.push_back(pose);
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
     step_points.clear();
     if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
-      out_triggering_points.insert(
-        out_triggering_points.end(),
-        std::make_move_iterator(step_points.begin()),
-        std::make_move_iterator(step_points.end()));
-      return time;
+      result.time_of_collision = time;
+      result.triggering_points = std::move(step_points);
+      return result;
     }
   }
 
   // There is no collision
-  return -1.0;
+  return result;
 }
 
 void Polygon::publish()
@@ -517,14 +497,6 @@ bool Polygon::getCommonParameters(
         polygon_name_ + ".time_before_collision", 2.0);
       simulation_time_step_ = node->declare_or_get_parameter(
         polygon_name_ + ".simulation_time_step", 0.1);
-
-      if (time_before_collision_ <= 0.0 || simulation_time_step_ <= 0.0) {
-        RCLCPP_ERROR(
-          logger_,
-          "[%s]: time_before_collision and simulation_time_step must be > 0",
-          polygon_name_.c_str());
-        return false;
-      }
     }
 
     visualize_ = node->declare_or_get_parameter(polygon_name_ + ".visualize", false);
@@ -690,35 +662,10 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
 }
 
 rcl_interfaces::msg::SetParametersResult Polygon::validateParameterUpdatesCallback(
-  const std::vector<rclcpp::Parameter> & parameters)
+  const std::vector<rclcpp::Parameter> & /*parameters*/)
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
-
-  for (const auto & parameter : parameters) {
-    const auto & param_name = parameter.get_name();
-    if (param_name != polygon_name_ + ".time_before_collision" &&
-      param_name != polygon_name_ + ".simulation_time_step")
-    {
-      continue;
-    }
-
-    if (action_type_ != APPROACH) {
-      result.successful = false;
-      result.reason = "Parameter '" + param_name +
-        "' is only applicable to polygons with 'approach' action type";
-      return result;
-    }
-
-    if (parameter.get_type() == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE &&
-      parameter.as_double() <= 0.0)
-    {
-      result.successful = false;
-      result.reason = "Parameter '" + param_name + "' must be > 0";
-      return result;
-    }
-  }
-
   return result;
 }
 
@@ -760,16 +707,6 @@ void Polygon::updateParametersCallback(
         }
         release_consecutive_points_ = value;
         resetTriggerState();
-      }
-    }
-
-    if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_DOUBLE &&
-      action_type_ == APPROACH)
-    {
-      if (param_name == polygon_name_ + "." + "time_before_collision") {
-        time_before_collision_ = parameter.as_double();
-      } else if (param_name == polygon_name_ + "." + "simulation_time_step") {
-        simulation_time_step_ = parameter.as_double();
       }
     }
   }
