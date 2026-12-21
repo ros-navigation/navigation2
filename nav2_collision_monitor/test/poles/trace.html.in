@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed near mapped poles</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f5f8;color:#163246;margin:4vh auto;max-width:960px;
+padding:0 4%;font:16px/1.5 system-ui;font-variant-numeric:tabular-nums}
+section{background:white;padding:3%;border-radius:16px;border:1px solid #dae4eb}
+select{font:inherit;padding:7px;border:1px solid #8ba1b4;border-radius:6px;max-width:70%}
+input,svg{width:100%}input{accent-color:#047969;cursor:pointer}svg{display:block}
+#status{float:right;font-weight:750;padding-top:6px}small{color:#476074}table{border-collapse:collapse;
+width:100%;text-align:right}td,th{border-bottom:1px solid #d6dfe6;padding:6px}
+td:first-child,th:first-child{text-align:left}h1{line-height:1.2;margin:12px 0 20px}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);margin-top:20px;gap:10px}
+b{display:block;font-size:1.3rem}#out{color:#047969}#details{margin:8px 0}
+@media(max-width:600px){#metrics{grid-template-columns:1fr 1fr}body{font-size:13px}b{font-size:1rem}}
+</style>
+<small>GAZEBO CLASSIC 11 &nbsp; / &nbsp; HEADLESS RAY TESTS</small>
+<h1>Speed near mapped poles</h1>
+<section><select id="scene" aria-label="Scenario"></select><span id="status"></span>
+<div id="metrics">
+<div><small>Scan time</small><b id="time"></b></div>
+<div><small>Nearest static return</small><b id="distance"></b></div>
+<div><small>Requested</small><b id="request"></b></div>
+<div><small>Output</small><b id="out"></b></div></div>
+<svg viewBox="0 0 800 338" id="chart" role="img" aria-label="Commanded speed and nearest confirmed distance"></svg>
+<input type="range" id="step" min="0" aria-label="Scan number">
+<p id="details"></p>
+<small>Drag to inspect a scan. Teal shows the command and gold shows the simulated speed. The lower trace shows confirmed returns inside the polygon.
+The red dashed line marks the distance where static points count toward a stop again.</small></section>
+<h2>Decisions</h2><table><thead><tr><th>Scenario</th><th>Slow scans</th>
+<th>Raw</th><th>Kept</th><th>Result</th></tr></thead><tbody id="summary"></tbody></table>
+<p>Raw and kept counts refer to the last scan. Three retained points trigger a stop.
+The 80 kg simulated body accelerates at up to 0.5 m/s² and brakes at up to 1.0 m/s².
+The headless harness runs the C++ policy independently of ROS.</p>
+<script>
+const data=DATASET, names={pass:'Three marked poles',crossing:'Moving object beside pole',
+occluded:'Load obscuring pole',close:'Close approach',fast:'Higher speed',
+unmarked:'Unmarked pole',cold_start:'Start near pole'};
+const el=id=>document.getElementById(id), scene=el('scene'), step=el('step');
+for(const [k,a] of Object.entries(data)){
+ scene.add(new Option(names[k],k));const r=a.at(-1);
+ const slow=a.filter(z=>z[12]>0 && z[12]<z[11]).length;
+ el('summary').insertAdjacentHTML('beforeend','<tr>'+[names[k],slow,r[3],r[4],
+ r[9]?'STOP':'PASS'].map(x=>'<td>'+x+'</td>').join('')+'</tr>');
+}
+function draw(){
+ const a=data[scene.value],n=+step.value,r=a[n],x=i=>60+707*i/Math.max(1,a.length-1);
+ const state=r[9]?'STOP':r[16]?'RECOVER':r[12]<r[11]?'SLOW':'CLEAR';
+ el('time').textContent=r[0].toFixed(2)+' s';
+ el('distance').textContent=r[10]<0?'None':r[10].toFixed(3)+' m';
+ el('request').textContent=r[11].toFixed(2)+' m/s';
+ el('out').textContent=r[12].toFixed(3)+' m/s';
+ el('details').textContent='Vehicle '+r[15].toFixed(3)+' m/s   ·   '+r[3]+' raw returns   ·   '+r[4]+' counted toward stop   ·   '+
+ r[5]+' moving   ·   Pole scores '+r.slice(6,9).map(v=>v.toFixed(2)).join(' / ');
+ el('status').textContent=state;
+ el('status').style.color={STOP:'#bc4024',RECOVER:'#425ea7',SLOW:'#935410',CLEAR:'#047969'}[state];
+ function plot(j,base,h,color){
+  let path='',gap=true;
+  a.forEach((z,i)=>{if(z[j]<0){gap=true;return}
+   path+=(gap?'M':'L')+x(i).toFixed(2)+' '+(base-z[j]*h).toFixed(2)+' ';gap=false});
+  return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="3"/>'+
+   (r[j]<0?'':'<circle cx="'+x(n)+'" cy="'+(base-r[j]*h)+'" r="5" fill="'+color+'"/>');
+ }
+ const limit=295-55*r[13];
+ el('chart').innerHTML='<path d="M60 48H767 M60 145H767 M60 185H767 M60 295H767" stroke="#d6dfe6"/>'+
+ '<g fill="#476074"><text x="60" y="34">Command and vehicle speed (m/s)</text>'+
+ '<text x="60" y="174">Static return (m)</text><text x="4" y="54">'+r[11].toFixed(2)+'</text>'+
+ '<text x="4" y="150">0</text><text x="4" y="191">2.0</text><text x="4" y="301">0</text>'+
+ '<text x="4" y="'+(limit+5)+'" fill="#bc4024">'+r[13].toFixed(2)+'</text>'+
+ '<text x="60" y="326">0 s</text><text x="767" y="326" text-anchor="end">'+a.at(-1)[0]+' s</text></g>'+
+ '<path d="M60 '+limit+'H767" stroke="#bc4024" stroke-dasharray="5 4"/>'+
+ '<path d="M'+x(n)+' 45V300" stroke="#254359" stroke-dasharray="4 4"/>'+
+ plot(15,145,97/r[11],'#dc9c33')+plot(12,145,97/r[11],'#047969')+plot(10,295,55,'#425ea7');
+}
+function reset(){
+ const a=data[scene.value];step.max=a.length-1;
+ step.value=scene.value==='pass'?a.reduce((j,r,i)=>r[12]<a[j][12]?i:j,0):step.max;draw();
+}
+scene.value='pass';scene.onchange=reset;step.oninput=draw;reset();
+</script></html>
