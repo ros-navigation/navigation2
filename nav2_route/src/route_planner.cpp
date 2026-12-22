@@ -95,6 +95,7 @@ void RoutePlanner::findShortestGraphTraversal(
   goal_id_ = goal_node->nodeid;
   start_node->search_state.integrated_cost = 0.0;
   addNode(0.0, start_node);
+  edge_scorer_->prepare();
 
   NodePtr neighbor{nullptr};
   EdgePtr edge{nullptr};

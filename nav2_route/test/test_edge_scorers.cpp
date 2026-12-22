@@ -271,6 +271,7 @@ TEST(EdgeScorersTest, test_costmap_scoring)
   // Give it a moment to receive the costmap
   rclcpp::Rate r(10);
   r.sleep();
+  scorer.prepare();
 
   n1.coords.x = 5.0;
   n1.coords.y = 8.0;
@@ -385,6 +386,7 @@ TEST(EdgeScorersTest, test_costmap_scoring_alt_profile)
   // Give it a moment to receive the costmap
   rclcpp::Rate r(1);
   r.sleep();
+  scorer.prepare();
 
   const geometry_msgs::msg::PoseStamped start_pose, goal_pose;
   RouteRequest route_request;
