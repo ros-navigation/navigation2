@@ -72,6 +72,11 @@ public:
     float & score);
 
   /**
+   * @brief Prepare all scoring plugins
+   */
+  void prepare();
+
+  /**
    * @brief Provide the number of plugisn in the scorer loaded
    * @return Number of scoring plugins
    */
