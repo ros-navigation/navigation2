@@ -68,9 +68,9 @@ public:
    * @return Whether collision is imminent
    */
   bool isCollisionImminent(
-    const geometry_msgs::msg::PoseStamped &,
-    const double &, const double &,
-    const double &, const double &,
+    const geometry_msgs::msg::PoseStamped & robot_pose,
+    const double & linear_vel, const double & angular_vel,
+    const double & carrot_dist, const double & dist_to_path_end,
     const std::optional<double> & angle_target = std::nullopt);
 
   /**
@@ -106,7 +106,7 @@ protected:
     const geometry_msgs::msg::PoseStamped & robot_pose,
     const double & angular_vel,
     const std::optional<double> & angle_target,
-    std::unique_ptr<nav_msgs::msg::Path> arc_pts_msg);
+    nav_msgs::msg::Path & arc_pts_msg);
 
   /**
    * @brief Whether collision is imminent for path tracking
@@ -122,7 +122,16 @@ protected:
     const geometry_msgs::msg::PoseStamped & robot_pose,
     const double & linear_vel, const double & angular_vel,
     const double & carrot_dist, const double & dist_to_path_end,
-    std::unique_ptr<nav_msgs::msg::Path> arc_pts_msg);
+    nav_msgs::msg::Path & arc_pts_msg);
+
+  /**
+   * @brief Add projected pose to the visualization
+   * @param pose Projected pose
+   * @param arc_pts_msg Projected poses for visualization
+   */
+  void addProjectedPose(
+    const geometry_msgs::msg::Pose & pose,
+    nav_msgs::msg::Path & arc_pts_msg);
 
   rclcpp::Logger logger_ {rclcpp::get_logger("RPPCollisionChecker")};
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;

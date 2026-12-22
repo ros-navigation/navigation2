@@ -74,27 +74,28 @@ bool CollisionChecker::isCollisionImminent(
     return true;
   }
 
+  bool is_collision_imminent;
   if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
     // rotating to heading at goal or toward path
-    return isRotationCollisionImminent(
-      robot_pose, angular_vel, angle_target, std::move(arc_pts_msg));
+    is_collision_imminent = isRotationCollisionImminent(
+      robot_pose, angular_vel, angle_target, *arc_pts_msg);
+  } else {
+    // Normal path tracking
+    is_collision_imminent = isPathCollisionImminent(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, *arc_pts_msg);
   }
 
-  // Normal path tracking
-  return isPathCollisionImminent(
-    robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, std::move(arc_pts_msg));
+  carrot_arc_pub_->publish(std::move(arc_pts_msg));
+
+  return is_collision_imminent;
 }
 
 bool CollisionChecker::isRotationCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & angular_vel,
   const std::optional<double> & angle_target,
-  std::unique_ptr<nav_msgs::msg::Path> arc_pts_msg)
+  nav_msgs::msg::Path & arc_pts_msg)
 {
-  geometry_msgs::msg::PoseStamped pose_msg;
-  pose_msg.header.frame_id = arc_pts_msg->header.frame_id;
-  pose_msg.header.stamp = arc_pts_msg->header.stamp;
-
   // Equation finds the angular distance required for the largest
   // part of the robot radius to move to another costmap cell:
   // theta_min = 2.0 * sin ((res/2) / r_max)
@@ -115,7 +116,7 @@ bool CollisionChecker::isRotationCollisionImminent(
 
     double theta = tf2::getYaw(curr_pose.orientation);
 
-    // apply velocity at curr_pose over distance
+    // apply angular velocity at curr_pose over a time step
     theta += projection_time * angular_vel;
     curr_pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(theta);
 
@@ -125,20 +126,13 @@ bool CollisionChecker::isRotationCollisionImminent(
     }
 
     // store it for visualization
-    pose_msg.pose.position.x = curr_pose.position.x;
-    pose_msg.pose.position.y = curr_pose.position.y;
-    pose_msg.pose.position.z = 0.01;
-    pose_msg.pose.orientation = curr_pose.orientation;
-    arc_pts_msg->poses.push_back(pose_msg);
+    addProjectedPose(curr_pose, arc_pts_msg);
 
     // check for collision at the projected pose
     if (inCollision(curr_pose.position.x, curr_pose.position.y, theta)) {
-      carrot_arc_pub_->publish(std::move(arc_pts_msg));
       return true;
     }
   }
-
-  carrot_arc_pub_->publish(std::move(arc_pts_msg));
 
   return false;
 }
@@ -147,12 +141,8 @@ bool CollisionChecker::isPathCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & linear_vel, const double & angular_vel,
   const double & carrot_dist, const double & dist_to_path_end,
-  std::unique_ptr<nav_msgs::msg::Path> arc_pts_msg)
+  nav_msgs::msg::Path & arc_pts_msg)
 {
-  geometry_msgs::msg::PoseStamped pose_msg;
-  pose_msg.header.frame_id = arc_pts_msg->header.frame_id;
-  pose_msg.header.stamp = arc_pts_msg->header.stamp;
-
   double projection_time = costmap_->getResolution() / fabs(linear_vel);
 
   const geometry_msgs::msg::Point & robot_xy = robot_pose.pose.position;
@@ -202,22 +192,29 @@ bool CollisionChecker::isPathCollisionImminent(
     }
 
     // store it for visualization
-    pose_msg.pose.position.x = curr_pose.position.x;
-    pose_msg.pose.position.y = curr_pose.position.y;
-    pose_msg.pose.position.z = 0.01;
-    pose_msg.pose.orientation = curr_pose.orientation;
-    arc_pts_msg->poses.push_back(pose_msg);
+    addProjectedPose(curr_pose, arc_pts_msg);
 
     // check for collision at the projected pose
     if (inCollision(curr_pose.position.x, curr_pose.position.y, theta)) {
-      carrot_arc_pub_->publish(std::move(arc_pts_msg));
       return true;
     }
   }
 
-  carrot_arc_pub_->publish(std::move(arc_pts_msg));
-
   return false;
+}
+
+void CollisionChecker::addProjectedPose(
+  const geometry_msgs::msg::Pose & pose,
+  nav_msgs::msg::Path & arc_pts_msg)
+{
+  geometry_msgs::msg::PoseStamped pose_msg;
+  pose_msg.header.frame_id = arc_pts_msg.header.frame_id;
+  pose_msg.header.stamp = arc_pts_msg.header.stamp;
+  pose_msg.pose.position.x = pose.position.x;
+  pose_msg.pose.position.y = pose.position.y;
+  pose_msg.pose.position.z = 0.01;
+  pose_msg.pose.orientation = pose.orientation;
+  arc_pts_msg.poses.push_back(pose_msg);
 }
 
 bool CollisionChecker::inCollision(
