@@ -754,16 +754,17 @@ TEST(RegulatedPurePursuitTest, testRotationCollisionCheck)
   double carrot_dist = 1.0;
   double dist_to_path_end = 5.0;
 
-  // Slow rotation: only checked within max_allowed_time_to_collision_up_to_carrot,
-  // min_distance_to_obstacle does not apply
+  // Slow rotation to a target heading past the wall:
+  // the wall is not reached within the time checked
   double angular_vel = 0.2;
   EXPECT_FALSE(
     ctrl->isCollisionImminentWrapper(
-      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end));
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end,
+      rotation_to_collision + 0.2));
 
-  // Fast rotation: reaches the wall within the time checked
+  // Fast rotation without a target heading: not checked, so no collision is reported
   angular_vel = 1.0;
-  EXPECT_TRUE(
+  EXPECT_FALSE(
     ctrl->isCollisionImminentWrapper(
       robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end));
 

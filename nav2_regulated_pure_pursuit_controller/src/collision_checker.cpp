@@ -58,31 +58,28 @@ bool CollisionChecker::isCollisionImminent(
   auto arc_pts_msg = std::make_unique<nav_msgs::msg::Path>();
   arc_pts_msg->header.frame_id = costmap_ros_->getGlobalFrameID();
   arc_pts_msg->header.stamp = robot_pose.header.stamp;
-  geometry_msgs::msg::PoseStamped pose_msg;
-  pose_msg.header.frame_id = arc_pts_msg->header.frame_id;
-  pose_msg.header.stamp = arc_pts_msg->header.stamp;
 
   // check current point is OK
   if (inCollision(
       robot_pose.pose.position.x, robot_pose.pose.position.y,
       tf2::getYaw(robot_pose.pose.orientation)))
   {
-    pose_msg.pose = robot_pose.pose;
-    pose_msg.pose.position.z = 0.01;
-    arc_pts_msg->poses.push_back(pose_msg);
+    addProjectedPose(robot_pose.pose, *arc_pts_msg);
     carrot_arc_pub_->publish(std::move(arc_pts_msg));
     return true;
   }
 
   bool is_collision_imminent;
-  if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
+  if (angle_target) {
     // rotating to heading at goal or toward path
     is_collision_imminent = isRotationCollisionImminent(
-      robot_pose, angular_vel, angle_target, *arc_pts_msg);
-  } else {
+      robot_pose, angular_vel, *angle_target, *arc_pts_msg);
+  } else if (fabs(linear_vel) >= 0.01) {
     // Normal path tracking
     is_collision_imminent = isPathCollisionImminent(
       robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, *arc_pts_msg);
+  } else {
+    is_collision_imminent = false;
   }
 
   carrot_arc_pub_->publish(std::move(arc_pts_msg));
@@ -93,7 +90,7 @@ bool CollisionChecker::isCollisionImminent(
 bool CollisionChecker::isRotationCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & angular_vel,
-  const std::optional<double> & angle_target,
+  const double & angle_target,
   nav_msgs::msg::Path & arc_pts_msg)
 {
   // Equation finds the angular distance required for the largest
@@ -109,9 +106,8 @@ bool CollisionChecker::isRotationCollisionImminent(
   curr_pose = robot_pose.pose;
 
   // only forward simulate within time requested
-  double max_allowed_time_to_collision_check = params_->max_allowed_time_to_collision_up_to_carrot;
   int i = 1;
-  while (i * projection_time < max_allowed_time_to_collision_check) {
+  while (i * projection_time < params_->max_allowed_time_to_collision_up_to_carrot) {
     i++;
 
     double theta = tf2::getYaw(curr_pose.orientation);
@@ -121,7 +117,7 @@ bool CollisionChecker::isRotationCollisionImminent(
     curr_pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(theta);
 
     // check if past target heading, where the rotation is already done
-    if (angle_target && (i - 1) * projection_time * fabs(angular_vel) > fabs(*angle_target)) {
+    if ((i - 1) * projection_time * fabs(angular_vel) > fabs(angle_target)) {
       break;
     }
 

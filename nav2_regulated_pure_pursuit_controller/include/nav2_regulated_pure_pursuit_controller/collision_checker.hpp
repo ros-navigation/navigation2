@@ -105,7 +105,7 @@ protected:
   bool isRotationCollisionImminent(
     const geometry_msgs::msg::PoseStamped & robot_pose,
     const double & angular_vel,
-    const std::optional<double> & angle_target,
+    const double & angle_target,
     nav_msgs::msg::Path & arc_pts_msg);
 
   /**
