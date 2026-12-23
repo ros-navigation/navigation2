@@ -20,6 +20,7 @@
 #include <memory>
 #include <algorithm>
 #include <mutex>
+#include <optional>
 
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
@@ -63,12 +64,14 @@ public:
    * @param angular_vel angular velocity to forward project
    * @param carrot_dist Distance to the carrot for PP
    * @param dist_to_path_end Distance remaining to the end of the path
+   * @param angle_target Angle left to rotate when rotating to heading
    * @return Whether collision is imminent
    */
   bool isCollisionImminent(
-    const geometry_msgs::msg::PoseStamped &,
-    const double &, const double &,
-    const double &, const double &);
+    const geometry_msgs::msg::PoseStamped & robot_pose,
+    const double & linear_vel, const double & angular_vel,
+    const double & carrot_dist, const double & dist_to_path_end,
+    const std::optional<double> & angle_target = std::nullopt);
 
   /**
    * @brief checks for collision at projected pose
@@ -91,6 +94,45 @@ public:
   double costAtPose(const double & x, const double & y);
 
 protected:
+  /**
+   * @brief Whether collision is imminent for rotation in place
+   * @param robot_pose Pose of robot
+   * @param angular_vel angular velocity to forward project
+   * @param angle_target Angle left to rotate when rotating to heading
+   * @param arc_pts_msg Projected poses for visualization
+   * @return Whether collision is imminent
+   */
+  bool isRotationCollisionImminent(
+    const geometry_msgs::msg::PoseStamped & robot_pose,
+    const double & angular_vel,
+    const double & angle_target,
+    nav_msgs::msg::Path & arc_pts_msg);
+
+  /**
+   * @brief Whether collision is imminent for path tracking
+   * @param robot_pose Pose of robot
+   * @param linear_vel linear velocity to forward project
+   * @param angular_vel angular velocity to forward project
+   * @param carrot_dist Distance to the carrot for PP
+   * @param dist_to_path_end Distance remaining to the end of the path
+   * @param arc_pts_msg Projected poses for visualization
+   * @return Whether collision is imminent
+   */
+  bool isPathCollisionImminent(
+    const geometry_msgs::msg::PoseStamped & robot_pose,
+    const double & linear_vel, const double & angular_vel,
+    const double & carrot_dist, const double & dist_to_path_end,
+    nav_msgs::msg::Path & arc_pts_msg);
+
+  /**
+   * @brief Add projected pose to the visualization
+   * @param pose Projected pose
+   * @param arc_pts_msg Projected poses for visualization
+   */
+  void addProjectedPose(
+    const geometry_msgs::msg::Pose & pose,
+    nav_msgs::msg::Path & arc_pts_msg);
+
   rclcpp::Logger logger_ {rclcpp::get_logger("RPPCollisionChecker")};
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
   nav2_costmap_2d::Costmap2D * costmap_;

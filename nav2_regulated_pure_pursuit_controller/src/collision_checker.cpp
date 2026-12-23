@@ -48,7 +48,8 @@ CollisionChecker::CollisionChecker(
 bool CollisionChecker::isCollisionImminent(
   const geometry_msgs::msg::PoseStamped & robot_pose,
   const double & linear_vel, const double & angular_vel,
-  const double & carrot_dist, const double & dist_to_path_end)
+  const double & carrot_dist, const double & dist_to_path_end,
+  const std::optional<double> & angle_target)
 {
   // Note(stevemacenski): This may be a bit unusual, but the robot_pose is in
   // odom frame and the carrot_pose is in robot base frame. Just how the data comes to us
@@ -57,37 +58,88 @@ bool CollisionChecker::isCollisionImminent(
   auto arc_pts_msg = std::make_unique<nav_msgs::msg::Path>();
   arc_pts_msg->header.frame_id = costmap_ros_->getGlobalFrameID();
   arc_pts_msg->header.stamp = robot_pose.header.stamp;
-  geometry_msgs::msg::PoseStamped pose_msg;
-  pose_msg.header.frame_id = arc_pts_msg->header.frame_id;
-  pose_msg.header.stamp = arc_pts_msg->header.stamp;
 
   // check current point is OK
   if (inCollision(
       robot_pose.pose.position.x, robot_pose.pose.position.y,
       tf2::getYaw(robot_pose.pose.orientation)))
   {
-    pose_msg.pose = robot_pose.pose;
-    pose_msg.pose.position.z = 0.01;
-    arc_pts_msg->poses.push_back(pose_msg);
+    addProjectedPose(robot_pose.pose, *arc_pts_msg);
     carrot_arc_pub_->publish(std::move(arc_pts_msg));
     return true;
   }
 
-  double projection_time = 0.0;
-  if (fabs(linear_vel) < 0.01 && fabs(angular_vel) > 0.01) {
+  bool is_collision_imminent;
+  if (angle_target) {
     // rotating to heading at goal or toward path
-    // Equation finds the angular distance required for the largest
-    // part of the robot radius to move to another costmap cell:
-    // theta_min = 2.0 * sin ((res/2) / r_max)
-    // via isosceles triangle r_max-r_max-resolution,
-    // dividing by angular_velocity gives us a timestep.
-    double max_radius = costmap_ros_->getLayeredCostmap()->getCircumscribedRadius();
-    projection_time =
-      2.0 * sin((costmap_->getResolution() / 2) / max_radius) / fabs(angular_vel);
-  } else {
+    is_collision_imminent = isRotationCollisionImminent(
+      robot_pose, angular_vel, *angle_target, *arc_pts_msg);
+  } else if (fabs(linear_vel) >= 0.01) {
     // Normal path tracking
-    projection_time = costmap_->getResolution() / fabs(linear_vel);
+    is_collision_imminent = isPathCollisionImminent(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, *arc_pts_msg);
+  } else {
+    is_collision_imminent = false;
   }
+
+  carrot_arc_pub_->publish(std::move(arc_pts_msg));
+
+  return is_collision_imminent;
+}
+
+bool CollisionChecker::isRotationCollisionImminent(
+  const geometry_msgs::msg::PoseStamped & robot_pose,
+  const double & angular_vel,
+  const double & angle_target,
+  nav_msgs::msg::Path & arc_pts_msg)
+{
+  // Equation finds the angular distance required for the largest
+  // part of the robot radius to move to another costmap cell:
+  // theta_min = 2.0 * sin ((res/2) / r_max)
+  // via isosceles triangle r_max-r_max-resolution,
+  // dividing by angular_velocity gives us a timestep.
+  double max_radius = costmap_ros_->getLayeredCostmap()->getCircumscribedRadius();
+  double projection_time =
+    2.0 * sin((costmap_->getResolution() / 2) / max_radius) / fabs(angular_vel);
+
+  geometry_msgs::msg::Pose curr_pose;
+  curr_pose = robot_pose.pose;
+
+  // only forward simulate within time requested
+  int i = 1;
+  while (i * projection_time < params_->max_allowed_time_to_collision_up_to_carrot) {
+    i++;
+
+    double theta = tf2::getYaw(curr_pose.orientation);
+
+    // apply angular velocity at curr_pose over a time step
+    theta += projection_time * angular_vel;
+    curr_pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(theta);
+
+    // check if past target heading, where the rotation is already done
+    if ((i - 1) * projection_time * fabs(angular_vel) > fabs(angle_target)) {
+      break;
+    }
+
+    // store it for visualization
+    addProjectedPose(curr_pose, arc_pts_msg);
+
+    // check for collision at the projected pose
+    if (inCollision(curr_pose.position.x, curr_pose.position.y, theta)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool CollisionChecker::isPathCollisionImminent(
+  const geometry_msgs::msg::PoseStamped & robot_pose,
+  const double & linear_vel, const double & angular_vel,
+  const double & carrot_dist, const double & dist_to_path_end,
+  nav_msgs::msg::Path & arc_pts_msg)
+{
+  double projection_time = costmap_->getResolution() / fabs(linear_vel);
 
   const geometry_msgs::msg::Point & robot_xy = robot_pose.pose.position;
   geometry_msgs::msg::Pose curr_pose;
@@ -136,22 +188,29 @@ bool CollisionChecker::isCollisionImminent(
     }
 
     // store it for visualization
-    pose_msg.pose.position.x = curr_pose.position.x;
-    pose_msg.pose.position.y = curr_pose.position.y;
-    pose_msg.pose.position.z = 0.01;
-    pose_msg.pose.orientation = curr_pose.orientation;
-    arc_pts_msg->poses.push_back(pose_msg);
+    addProjectedPose(curr_pose, arc_pts_msg);
 
     // check for collision at the projected pose
     if (inCollision(curr_pose.position.x, curr_pose.position.y, theta)) {
-      carrot_arc_pub_->publish(std::move(arc_pts_msg));
       return true;
     }
   }
 
-  carrot_arc_pub_->publish(std::move(arc_pts_msg));
-
   return false;
+}
+
+void CollisionChecker::addProjectedPose(
+  const geometry_msgs::msg::Pose & pose,
+  nav_msgs::msg::Path & arc_pts_msg)
+{
+  geometry_msgs::msg::PoseStamped pose_msg;
+  pose_msg.header.frame_id = arc_pts_msg.header.frame_id;
+  pose_msg.header.stamp = arc_pts_msg.header.stamp;
+  pose_msg.pose.position.x = pose.position.x;
+  pose_msg.pose.position.y = pose.position.y;
+  pose_msg.pose.position.z = 0.01;
+  pose_msg.pose.orientation = pose.orientation;
+  arc_pts_msg.poses.push_back(pose_msg);
 }
 
 bool CollisionChecker::inCollision(
