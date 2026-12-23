@@ -41,6 +41,7 @@
 #include "nav2_behavior_tree/plugins_list.hpp"
 #include "nav2_behavior_tree/behavior_tree_engine.hpp"
 
+#include "rclcpp/node.hpp"
 #include "rclcpp/utilities.hpp"
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -271,6 +272,10 @@ std::shared_ptr<BehaviorTreeHandler> BehaviorTreeTestFixture::bt_handler = nullp
 
 TEST_F(BehaviorTreeTestFixture, TestBTXMLFiles)
 {
+  // SetParameterBool waits for both costmap parameter services when the route tree loads.
+  rclcpp::Node local_costmap("local_costmap", "local_costmap");
+  rclcpp::Node global_costmap("global_costmap", "global_costmap");
+
   // Get the BT root directory
   const auto root_dir = std::filesystem::path(
     nav2::get_package_share_directory("nav2_bt_navigator")
