@@ -25,6 +25,9 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 #include <memory>
@@ -138,6 +141,20 @@ void voxelCallback(const nav2_msgs::msg::VoxelGrid::ConstSharedPtr grid)
 {
   if (grid->data.empty()) {
     RCLCPP_ERROR(g_node->get_logger(), "Received empty voxel grid");
+    return;
+  }
+
+  const size_t x_size_t = grid->size_x;
+  const size_t y_size_t = grid->size_y;
+  if (
+    grid->size_z > 16 ||
+    (x_size_t != 0 && y_size_t > std::numeric_limits<uint32_t>::max() / x_size_t) ||
+    grid->data.size() < x_size_t * y_size_t)
+  {
+    RCLCPP_ERROR(
+      g_node->get_logger(),
+      "Received malformed voxel grid (%u x %u x %u, data size %zu); rejecting.",
+      grid->size_x, grid->size_y, grid->size_z, grid->data.size());
     return;
   }
 
