@@ -98,9 +98,7 @@ GeofenceLayer::onInitialize()
     throw std::runtime_error{"GeofenceLayer: Failed to lock node"};
   }
   enabled_ = node->declare_or_get_parameter(name_ + ".enabled", true);
-  double transform_tolerance = 0.0;
-  node->get_parameter("transform_tolerance", transform_tolerance);
-  transform_tolerance_ = tf2::durationFromSec(transform_tolerance);
+  node->get_parameter("transform_tolerance", transform_tolerance_);
 
   rcl_interfaces::msg::ParameterDescriptor descriptor;
   descriptor.read_only = true;
@@ -218,15 +216,15 @@ GeofenceLayer::setFenceCallback(
   geometry_msgs::msg::PolygonStamped transformed;
   const auto * polygon = &fence.polygon;
   if (!frame.empty() && frame != global_frame_) {
-    try {
-      const auto transform = tf_->lookupTransform(
-        global_frame_, frame, tf2_ros::fromMsg(fence.header.stamp), transform_tolerance_);
-      tf2::doTransform(fence, transformed, transform);
-      polygon = &transformed.polygon;
-    } catch (const tf2::TransformException & ex) {
-      response->message = std::string("Unable to transform geofence: ") + ex.what();
+    std::string error;
+    const auto transform = transform_manager_->getStampedTransform(
+      global_frame_, frame, rclcpp::Time(fence.header.stamp), transform_tolerance_, &error);
+    if (!transform) {
+      response->message = "Unable to transform geofence: " + error;
       return;
     }
+    tf2::doTransform(fence, transformed, *transform);
+    polygon = &transformed.polygon;
   }
 
   WorldBounds bounds;

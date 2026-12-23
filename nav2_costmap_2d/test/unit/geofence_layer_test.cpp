@@ -30,7 +30,7 @@
 #include "nav2_costmap_2d/geofence_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class TestableGeofenceLayer : public nav2_costmap_2d::GeofenceLayer
 {
@@ -66,10 +66,10 @@ protected:
     node_ = std::make_shared<nav2::LifecycleNode>("geofence_layer_test");
     node_->declare_parameter("transform_tolerance", 0.0);
     layers_.resizeMap(10, 10, 1.0, 0.0, 0.0);
-    tf_ = nav2::create_transform_buffer(node_);
+    transform_manager_ = nav2::create_transform_manager(node_, false);
     geofence_ = std::make_shared<TestableGeofenceLayer>();
     layers_.addPlugin(geofence_);
-    geofence_->initialize(&layers_, "geofence", tf_.get(), node_, nullptr);
+    geofence_->initialize(&layers_, "geofence", transform_manager_.get(), node_, nullptr);
     geofence_->activate();
   }
 
@@ -96,7 +96,7 @@ protected:
   }
 
   std::shared_ptr<nav2::LifecycleNode> node_;
-  nav2::TransformBuffer::SharedPtr tf_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   nav2_costmap_2d::LayeredCostmap layers_;
   std::shared_ptr<TestableGeofenceLayer> geofence_;
 };
@@ -279,14 +279,14 @@ TEST_F(GeofenceLayerTest, UsesGlobalFrameTransform)
   transform.transform.translation.x = 2.0;
   transform.transform.translation.y = 2.0;
   transform.transform.rotation.w = 1.0;
-  ASSERT_TRUE(tf_->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test", false));
 
   auto request = makeFenceRequest("base_link", {{0, 0}, {4, 0}, {4, 4}, {0, 4}});
   auto response = std::make_shared<nav2_msgs::srv::SetFence::Response>();
   request->fence.header.stamp = transform.header.stamp;
   ++transform.header.stamp.sec;
   transform.transform.translation.x = 5.0;
-  ASSERT_TRUE(tf_->setTransform(transform, "test", false));
+  ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test", false));
   geofence_->setFenceCallback(request, response);
   ASSERT_TRUE(response->success) << response->message;
   updateMap();
@@ -468,10 +468,10 @@ TEST_F(GeofenceLayerTest, PreservesUnknownSpaceAndUpdatesFollowingLayer)
   auto sizing = std::make_shared<TestableGeofenceLayer>();
   auto obstacle = std::make_shared<TestCostLayer>();
   layers.addPlugin(sizing);
-  sizing->initialize(&layers, "sizing", tf_.get(), node_, nullptr);
+  sizing->initialize(&layers, "sizing", transform_manager_.get(), node_, nullptr);
   sizing->activate();
   layers.addPlugin(obstacle);
-  obstacle->initialize(&layers, "obstacle", tf_.get(), node_, nullptr);
+  obstacle->initialize(&layers, "obstacle", transform_manager_.get(), node_, nullptr);
   auto response = std::make_shared<nav2_msgs::srv::SetFence::Response>();
   sizing->setFenceCallback(makeFenceRequest("map", {{0, 0}, {8, 0}, {0, 6}}), response);
   ASSERT_TRUE(response->success);
@@ -491,7 +491,8 @@ TEST_F(GeofenceLayerTest, RejectsSizingAfterAnotherPlugin)
   auto layer = std::make_shared<TestableGeofenceLayer>();
   layers_.addPlugin(layer);
   EXPECT_THROW(
-    layer->initialize(&layers_, "second", tf_.get(), node_, nullptr), std::runtime_error);
+    layer->initialize(&layers_, "second", transform_manager_.get(), node_, nullptr),
+    std::runtime_error);
 }
 
 TEST(GeofenceLayerSizeTest, RejectsRollingCostmap)
@@ -499,10 +500,12 @@ TEST(GeofenceLayerSizeTest, RejectsRollingCostmap)
   auto node = std::make_shared<nav2::LifecycleNode>("geofence_rolling_test");
   node->declare_parameter("transform_tolerance", 0.0);
   nav2_costmap_2d::LayeredCostmap layers("map", true, false);
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node, false);
   auto layer = std::make_shared<TestableGeofenceLayer>();
   layers.addPlugin(layer);
-  EXPECT_THROW(layer->initialize(&layers, "geofence", tf.get(), node, nullptr), std::runtime_error);
+  EXPECT_THROW(
+    layer->initialize(&layers, "geofence", transform_manager.get(), node, nullptr),
+    std::runtime_error);
 }
 
 class GeofenceStartupTest : public ::testing::TestWithParam<bool> {};
@@ -516,10 +519,10 @@ TEST_P(GeofenceStartupTest, LoadsFenceWhenEnabledAtStartup)
   node->declare_parameter("geofence.fence_polygon", "[[2,2],[7,2],[7,7],[2,7]]");
   nav2_costmap_2d::LayeredCostmap layers("map", false, false);
   layers.resizeMap(10, 10, 1.0, 0.0, 0.0);
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node, false);
   auto layer = std::make_shared<TestableGeofenceLayer>();
   layers.addPlugin(layer);
-  layer->initialize(&layers, "geofence", tf.get(), node, nullptr);
+  layer->initialize(&layers, "geofence", transform_manager.get(), node, nullptr);
   layer->activate();
   EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("geofence.max_cells", 30)).successful);
   layers.updateMap(0.0, 0.0, 0.0);
@@ -544,7 +547,8 @@ TEST_F(GeofenceLayerTest, RejectsInvalidCellBudget)
   auto layer = std::make_shared<TestableGeofenceLayer>();
   layers.addPlugin(layer);
   EXPECT_THROW(
-    layer->initialize(&layers, "limited", tf_.get(), node_, nullptr), std::runtime_error);
+    layer->initialize(&layers, "limited", transform_manager_.get(), node_, nullptr),
+    std::runtime_error);
 }
 
 TEST(GeofenceLayerStartupTest, ThrowsForInvalidFenceParameter)
@@ -554,11 +558,11 @@ TEST(GeofenceLayerStartupTest, ThrowsForInvalidFenceParameter)
   node->declare_parameter("geofence.fence_polygon", "not_a_valid_polygon");
   nav2_costmap_2d::LayeredCostmap layers("map", false, false);
   layers.resizeMap(10, 10, 1.0, 0.0, 0.0);
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node, false);
   auto layer = std::make_shared<TestableGeofenceLayer>();
   layers.addPlugin(layer);
   EXPECT_THROW(
-    layer->initialize(&layers, "geofence", tf.get(), node, nullptr),
+    layer->initialize(&layers, "geofence", transform_manager.get(), node, nullptr),
     std::runtime_error);
 }
 

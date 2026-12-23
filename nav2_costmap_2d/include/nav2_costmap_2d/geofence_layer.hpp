@@ -28,7 +28,6 @@
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "rclcpp/node_interfaces/node_parameters_interface.hpp"
 #include "rclcpp/parameter.hpp"
-#include "tf2/time.hpp"
 
 namespace nav2_costmap_2d
 {
@@ -113,7 +112,7 @@ private:
   int64_t max_cells_{0};
   std::string configured_polygon_;
   std::string global_frame_;
-  tf2::Duration transform_tolerance_;
+  double transform_tolerance_{0.0};
 
   nav2::ServiceServer<nav2_msgs::srv::SetFence>::SharedPtr set_fence_service_;
 
