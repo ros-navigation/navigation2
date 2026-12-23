@@ -122,7 +122,7 @@ public:
 
 protected:
   std::string topic_;
-  bool is_stamped_;
+  bool is_stamped_{false};
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::Twist>::SharedPtr twist_pub_;
   rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::TwistStamped>::SharedPtr
     twist_stamped_pub_;
