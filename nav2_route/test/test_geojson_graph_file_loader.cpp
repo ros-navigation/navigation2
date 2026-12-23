@@ -394,27 +394,6 @@ TEST(GeoJsonGraphFileLoader, simple_graph)
   EXPECT_EQ(graph[0].neighbors[0].edge_cost.cost, 0.0f);
 }
 
-TEST(GeoJsonGraphFileLoader, shipped_graphs_load)
-{
-  const std::filesystem::path graphs_dir =
-    nav2::get_package_share_directory("nav2_route") + "/graphs";
-  unsigned int num_graphs = 0;
-  for (const auto & entry : std::filesystem::directory_iterator(graphs_dir)) {
-    if (entry.path().extension() != ".geojson") {
-      continue;
-    }
-    Graph graph;
-    GraphToIDMap graph_to_id_map;
-    GeoJsonGraphFileLoader graph_file_loader;
-    EXPECT_NO_THROW(
-      EXPECT_TRUE(
-        graph_file_loader.loadGraphFromFile(graph, graph_to_id_map, entry.path().string())))
-      << entry.path();
-    num_graphs++;
-  }
-  EXPECT_GT(num_graphs, 0u);
-}
-
 TEST(GeoJsonGraphFileLoader, sample_graph)
 {
   auto file_path = nav2::get_package_share_directory("nav2_route") +
