@@ -62,10 +62,13 @@ DockingServer::on_configure(const rclcpp_lifecycle::State & state)
     true);
 
   // Create composed utilities
-  controller_ = std::make_unique<Controller>(node, transform_manager_, params_->base_frame);
+  controller_manager_ = std::make_unique<ControllerManager>(node, transform_manager_,
+    params_->base_frame);
   navigator_ = std::make_unique<Navigator>(node);
   dock_db_ = std::make_unique<DockDatabase>(param_handler_->getMutex());
-  if (!dock_db_->initialize(node, transform_manager_)) {
+  if (!dock_db_->initialize(node, transform_manager_) ||
+    !controller_manager_->initialize(node, get_parameter("dock_plugins").as_string_array()))
+  {
     on_cleanup(state);
     return nav2::CallbackReturn::FAILURE;
   }
@@ -81,6 +84,7 @@ DockingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   auto node = shared_from_this();
 
   dock_db_->activate();
+  controller_manager_->activate();
   navigator_->activate();
   vel_publisher_->on_activate();
   docking_action_server_->activate();
@@ -102,6 +106,7 @@ DockingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   docking_action_server_->deactivate();
   undocking_action_server_->deactivate();
   dock_db_->deactivate();
+  controller_manager_->deactivate();
   navigator_->deactivate();
   vel_publisher_->on_deactivate();
   param_handler_->deactivate();
@@ -122,7 +127,7 @@ DockingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   dock_db_.reset();
   navigator_.reset();
   curr_dock_type_.clear();
-  controller_.reset();
+  controller_manager_.reset();
   vel_publisher_.reset();
   params_->dock_backwards.reset();
   odom_sub_.reset();
@@ -208,6 +213,8 @@ void DockingServer::dockRobot()
         goal->dock_pose.pose.position.x, goal->dock_pose.pose.position.y);
       dock = generateGoalDock(goal);
     }
+
+    controller_manager_->resetController(dock->type);
 
     // Check if robot is docked or charging before proceeding, only applicable to charging docks
     if (dock->plugin->isCharger() && (dock->plugin->isDocked() || dock->plugin->isCharging())) {
@@ -302,7 +309,7 @@ void DockingServer::dockRobot()
           RCLCPP_ERROR(get_logger(), "Failed to dock, all retries have been used");
           if (params_->max_retries > 0) {
             try {  // swallow new exceptions, so as to report original failure
-              resetApproach(staging_pose, dock_backward);
+              resetApproach(dock->type, staging_pose, dock_backward);
             } catch (const std::exception & ex) {
               RCLCPP_ERROR(
                 get_logger(), "Failed to return to staging pose: %s", ex.what());
@@ -314,7 +321,7 @@ void DockingServer::dockRobot()
       }
 
       // Reset to staging pose to try again
-      if (!resetApproach(staging_pose, dock_backward)) {
+      if (!resetApproach(dock->type, staging_pose, dock_backward)) {
         // Cancelled, preempted, or shutting down
         publishZeroVelocity();
         dock->plugin->stopDetectionProcess();
@@ -461,7 +468,7 @@ bool DockingServer::rotateToDock(
 
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header = robot_pose.header;
-    command->twist = controller_->computeRotateToHeadingCommand(
+    command->twist = controller_manager_->computeRotateToHeadingCommand(
       angular_distance_to_heading, current_vel->twist, dt);
 
     vel_publisher_->publish(std::move(command));
@@ -513,34 +520,18 @@ bool DockingServer::approachDock(
     tf2::doTransform(target_pose, target_pose,
         transform_manager_->invertTransform(base_to_fixed_transform));
 
-    geometry_msgs::msg::PoseStamped collision_pose(target_pose);
-
-    // The control law can get jittery when close to the end when atan2's can explode.
-    // Thus, we backward project the controller's target pose a little bit after the
-    // dock so that the robot never gets to the end of the spiral before its in contact
-    // with the dock to stop the docking procedure.
-    const double backward_projection = 0.25;
-    const double yaw = tf2::getYaw(target_pose.pose.orientation);
-    target_pose.pose.position.x += cos(yaw) * backward_projection;
-    target_pose.pose.position.y += sin(yaw) * backward_projection;
-
     // Make sure that the target pose is pointing at the robot when moving backwards
     // This is to ensure that the robot doesn't try to dock from the wrong side
     if (backward) {
       target_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
         tf2::getYaw(target_pose.pose.orientation) + M_PI);
-      collision_pose.pose.orientation = target_pose.pose.orientation;
     }
 
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
-    if (!controller_->computeVelocityCommand(
-        target_pose.pose, collision_pose.pose, command->twist, base_to_fixed_transform, true,
-        backward))
-    {
-      throw nav2_core::FailedToControl("Failed to get control");
-    }
+    command->twist = controller_manager_->computeCommandToPose(
+      dock->type, target_pose.pose, true, backward);
     vel_publisher_->publish(std::move(command));
 
     if (this->now() - start > timeout) {
@@ -586,7 +577,8 @@ bool DockingServer::waitForCharge(Dock * dock)
 }
 
 bool DockingServer::resetApproach(
-  const geometry_msgs::msg::PoseStamped & staging_pose, bool backward)
+  const std::string & dock_type, const geometry_msgs::msg::PoseStamped & staging_pose,
+  bool backward)
 {
   const auto fixed_staging_pose = utils::transformPoseToFrame(
     *transform_manager_, staging_pose, params_->fixed_frame,
@@ -609,7 +601,7 @@ bool DockingServer::resetApproach(
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
     if (getCommandToPose(
-        command->twist, fixed_staging_pose, params_->undock_linear_tolerance,
+        command->twist, dock_type, fixed_staging_pose, params_->undock_linear_tolerance,
         params_->undock_angular_tolerance, false,
         !backward))
     {
@@ -627,8 +619,9 @@ bool DockingServer::resetApproach(
 }
 
 bool DockingServer::getCommandToPose(
-  geometry_msgs::msg::Twist & cmd, const geometry_msgs::msg::PoseStamped & pose,
-  double linear_tolerance, double angular_tolerance, bool is_docking, bool backward)
+  geometry_msgs::msg::Twist & cmd, const std::string & dock_type,
+  const geometry_msgs::msg::PoseStamped & pose, double linear_tolerance,
+  double angular_tolerance, bool is_docking, bool backward)
 {
   // Reset command to zero velocity
   cmd.linear.x = 0;
@@ -656,11 +649,8 @@ bool DockingServer::getCommandToPose(
       transform_manager_->invertTransform(base_to_fixed_transform));
 
   // Compute velocity command
-  if (!controller_->computeVelocityCommand(
-      target_pose.pose, target_pose.pose, cmd, base_to_fixed_transform, is_docking, backward))
-  {
-    throw nav2_core::FailedToControl("Failed to get control");
-  }
+  cmd = controller_manager_->computeCommandToPose(
+    dock_type, target_pose.pose, is_docking, backward);
 
   // Command is valid, but target is not reached
   return false;
@@ -700,6 +690,8 @@ void DockingServer::undockRobot()
     if (!dock) {
       throw nav2_core::DockNotValid("No dock information to undock from!");
     }
+
+    controller_manager_->resetController(dock_type);
     RCLCPP_INFO(
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
@@ -765,7 +757,7 @@ void DockingServer::undockRobot()
       command->header.stamp = now();
 
       if (getCommandToPose(
-          command->twist, staging_pose, params_->undock_linear_tolerance,
+          command->twist, dock_type, staging_pose, params_->undock_linear_tolerance,
           params_->undock_angular_tolerance, false,
           !dock_backward))
       {

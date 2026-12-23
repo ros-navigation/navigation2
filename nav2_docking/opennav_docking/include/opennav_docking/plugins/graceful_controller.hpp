@@ -13,77 +13,70 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef OPENNAV_DOCKING__CONTROLLER_HPP_
-#define OPENNAV_DOCKING__CONTROLLER_HPP_
+#ifndef OPENNAV_DOCKING__PLUGINS__GRACEFUL_CONTROLLER_HPP_
+#define OPENNAV_DOCKING__PLUGINS__GRACEFUL_CONTROLLER_HPP_
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 #include "geometry_msgs/msg/pose.hpp"
-#include "geometry_msgs/msg/transform_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "nav2_costmap_2d/costmap_subscriber.hpp"
-#include "nav2_costmap_2d/footprint_subscriber.hpp"
+#include "nav_msgs/msg/path.hpp"
 #include "nav2_costmap_2d/costmap_topic_collision_checker.hpp"
 #include "nav2_graceful_controller/smooth_control_law.hpp"
-#include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "opennav_docking_core/controller.hpp"
 
 namespace opennav_docking
 {
 /**
- * @class opennav_docking::Controller
+ * @class opennav_docking::GracefulController
  * @brief Default control law for approaching a dock target
  */
-class Controller
+class GracefulController : public opennav_docking_core::Controller
 {
 public:
   /**
-   * @brief Create a controller instance. Configure ROS 2 parameters.
-   *
-   * @param node Lifecycle node
-   * @param transform_manager Transform manager
-   * @param base_frame Robot base frame
+   * @brief A constructor for opennav_docking::GracefulController
    */
-  Controller(
-    const nav2::LifecycleNode::SharedPtr & node,
+  GracefulController() = default;
+
+  /**
+   * @brief A destructor for opennav_docking::GracefulController
+   */
+  ~GracefulController() override;
+
+  /**
+   * @copydoc opennav_docking_core::Controller::configure
+   */
+  void configure(
+    const nav2::LifecycleNode::WeakPtr & parent, const std::string & name,
     nav2::TransformManager::SharedPtr transform_manager,
-    std::string base_frame);
+    std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker) override;
 
   /**
-   * @brief A destructor for opennav_docking::Controller
+   * @brief Method to cleanup resources used on shutdown.
    */
-  ~Controller();
+  void cleanup() override;
 
   /**
-   * @brief Compute a velocity command using control law.
-   * @param pose Target pose, in robot centric coordinates.
-   * @param collision_pose The pose to use for collision checking, if different than target pose.
-   * @param cmd Command velocity.
-   * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
-   * @param is_docking If true, robot is docking. If false, robot is undocking.
-   * @param backward If true, robot will drive backwards to goal.
-   * @returns True if command is valid, false otherwise.
+   * @brief Method to activate behavior.
    */
-  bool computeVelocityCommand(
-    const geometry_msgs::msg::Pose & pose,
-    const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-    bool is_docking, bool backward = false);
+  void activate() override {}
 
   /**
-   * @brief Perform a command for in-place rotation.
-   * @param angular_distance_to_heading Angular distance to goal.
-   * @param current_velocity Current angular velocity.
-   * @param dt Control loop duration [s].
-   * @returns TwistStamped command for in-place rotation.
+   * @brief Method to deactivate behavior.
    */
-  geometry_msgs::msg::Twist computeRotateToHeadingCommand(
-    const double & angular_distance_to_heading,
-    const geometry_msgs::msg::Twist & current_velocity,
-    const double & dt);
+  void deactivate() override {}
+
+  /**
+   * @copydoc opennav_docking_core::Controller::computeCommandToPose
+   */
+  geometry_msgs::msg::Twist computeCommandToPose(
+    const geometry_msgs::msg::Pose & pose, bool is_docking, bool backward) override;
 
 protected:
   /**
@@ -91,15 +84,13 @@ protected:
    *
    * @param target_pose Target pose, in robot centric coordinates.
    * @param collision_pose The pose to use for collision checking, if different than target pose.
-   * @param base_to_fixed_transform Transform from the robot base to the fixed frame.
    * @param is_docking If true, robot is docking. If false, robot is undocking.
    * @param backward If true, robot will drive backwards to goal.
    * @return True if trajectory is collision free.
    */
   bool isTrajectoryCollisionFree(
     const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
-    const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
-    bool is_docking, bool backward = false);
+    bool is_docking, bool backward);
 
   /**
    * @brief Validate incoming parameter updates before applying them.
@@ -120,46 +111,32 @@ protected:
    */
   void updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters);
 
-  /**
-   * @brief Configure the collision checker.
-   *
-   * @param node Lifecycle node
-   * @param costmap_topic Costmap topic
-   * @param footprint_topic Footprint topic
-   * @param transform_tolerance Transform tolerance
-   */
-  void configureCollisionChecker(
-    const nav2::LifecycleNode::SharedPtr & node,
-    std::string costmap_topic, std::string footprint_topic, double transform_tolerance);
-
   // Dynamic parameters handler
   rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr post_set_params_handler_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr on_set_params_handler_;
   std::mutex dynamic_params_lock_;
 
   rclcpp::Logger logger_{rclcpp::get_logger("Controller")};
+  std::string name_;
+  nav2::LifecycleNode::WeakPtr node_;
+  nav2::TransformManager::SharedPtr transform_manager_;
+  std::string base_frame_, fixed_frame_;
+  double transform_staleness_threshold_;
+  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;
+  // The trajectory of the robot while dock / undock for visualization / debug purposes
+  nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;
   // Smooth control law
   std::unique_ptr<nav2_graceful_controller::SmoothControlLaw> control_law_;
   double k_phi_, k_delta_, beta_, lambda_;
   double slowdown_radius_, deceleration_max_, v_linear_min_, v_linear_max_, v_angular_max_;
-  double rotate_to_heading_angular_vel_, rotate_to_heading_max_angular_accel_;
-
-  // The trajectory of the robot while dock / undock for visualization / debug purposes
-  nav2::Publisher<nav_msgs::msg::Path>::SharedPtr trajectory_pub_;
-
-  // Used for collision checking
-  bool use_collision_detection_;
+  // Time window to look ahead for collisions [s]
   double projection_time_;
+  // Time step for projection time window [s]
   double simulation_time_step_;
+  // Distance from the dock pose to ignore collisions [m]
   double dock_collision_threshold_;
-  double transform_tolerance_;
-  nav2::TransformManager::SharedPtr transform_manager_;
-  std::unique_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_sub_;
-  std::unique_ptr<nav2_costmap_2d::FootprintSubscriber> footprint_sub_;
-  std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> collision_checker_;
-  std::string base_frame_;
 };
 
 }  // namespace opennav_docking
 
-#endif  // OPENNAV_DOCKING__CONTROLLER_HPP_
+#endif  // OPENNAV_DOCKING__PLUGINS__GRACEFUL_CONTROLLER_HPP_

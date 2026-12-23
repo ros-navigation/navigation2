@@ -24,7 +24,8 @@
 #include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "geometry_msgs/msg/pose.hpp"
-#include "opennav_docking/controller.hpp"
+#include "opennav_docking/controller_manager.hpp"
+#include "nav2_core/docking_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -36,15 +37,20 @@
 namespace opennav_docking
 {
 
-class ControllerFixture : public opennav_docking::Controller
+class ControllerFixture : public opennav_docking::ControllerManager
 {
 public:
   ControllerFixture(
     const nav2::LifecycleNode::SharedPtr & node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::string fixed_frame, std::string base_frame)
-  : Controller(node, transform_manager, base_frame), fixed_frame_(fixed_frame)
+  : ControllerManager(node, transform_manager, base_frame), node_(node)
   {
+    nav2::declare_parameter_if_not_declared(
+      node, "fixed_frame", rclcpp::ParameterValue(fixed_frame));
+    nav2::declare_parameter_if_not_declared(
+      node, "base_frame", rclcpp::ParameterValue(base_frame));
+    EXPECT_TRUE(initialize(node, {"test_dock"}));
   }
 
   ~ControllerFixture() = default;
@@ -52,21 +58,24 @@ public:
   bool isTrajectoryCollisionFree(
     const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward = false)
   {
-    geometry_msgs::msg::TransformStamped base_to_fixed_transform;
-    base_to_fixed_transform.header.frame_id = fixed_frame_;
-    base_to_fixed_transform.child_frame_id = base_frame_;
-    base_to_fixed_transform.transform.rotation.w = 1.0;
-    return opennav_docking::Controller::isTrajectoryCollisionFree(
-      target_pose, target_pose, base_to_fixed_transform, is_docking, backward);
+    try {
+      computeCommandToPose("test_dock", target_pose, is_docking, backward);
+    } catch (const nav2_core::FailedToControl &) {
+      return false;
+    }
+    return true;
   }
 
   void setCollisionTolerance(double tolerance)
   {
-    dock_collision_threshold_ = tolerance;
+    node_->set_parameter(
+      rclcpp::Parameter(getTestDockControllerName() + ".dock_collision_threshold", tolerance));
   }
 
+  std::string getTestDockControllerName() const {return dock_type_controllers_.at("test_dock");}
+
 private:
-  std::string fixed_frame_;
+  nav2::LifecycleNode::SharedPtr node_;
 };
 
 class TestCollisionChecker : public nav2::LifecycleNode
@@ -213,26 +222,21 @@ TEST(ControllerTests, ObjectLifecycle)
   nav2::declare_parameter_if_not_declared(
     node, "controller.use_collision_detection", rclcpp::ParameterValue(false));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
-    node, transform_manager, "test_base_frame");
+  auto controller = std::make_unique<opennav_docking::ControllerFixture>(
+    node, transform_manager, "test_base_frame", "test_base_frame");
 
   geometry_msgs::msg::Pose pose;
   geometry_msgs::msg::Twist cmd_out, cmd_init;
-  geometry_msgs::msg::TransformStamped base_to_fixed_transform;
-  base_to_fixed_transform.header.frame_id = "test_base_frame";
-  base_to_fixed_transform.header.stamp = node->now();
-  base_to_fixed_transform.child_frame_id = "test_base_frame";
-  base_to_fixed_transform.transform.rotation.w = 1.0;
-  EXPECT_TRUE(
-    controller->computeVelocityCommand(pose, pose, cmd_out, base_to_fixed_transform, true));
+  EXPECT_NO_THROW(cmd_out = controller->computeCommandToPose("test_dock", pose, true));
   EXPECT_NE(cmd_init, cmd_out);
   controller.reset();
 }
 
 TEST(ControllerTests, DynamicParameters) {
   auto node = std::make_shared<nav2::LifecycleNode>("test");
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
+  EXPECT_TRUE(controller->initialize(node, {}));
 
   auto params = std::make_shared<rclcpp::AsyncParametersClient>(
     node->get_node_base_interface(), node->get_node_topics_interface(),
@@ -281,6 +285,64 @@ TEST(ControllerTests, DynamicParameters) {
     {rclcpp::Parameter("controller.k_phi", -1.0)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_EQ(node->get_parameter("controller.k_phi").as_double(), 1.0);
+}
+
+TEST(ControllerTests, InitializeControllersFromParameters) {
+  const std::string graceful_plugin = "opennav_docking::GracefulController";
+  const std::vector<std::pair<std::vector<rclcpp::Parameter>, std::string>> cases{
+    // No controllers list leads to default "controller" with the graceful plugin
+    {{}, "controller"},
+    // One named controller leads to default for the dock type
+    {{rclcpp::Parameter("controllers", std::vector<std::string>{"c1"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin)}, "c1"},
+    // Two named controllers case, the dock type should select one
+    {{rclcpp::Parameter("controllers", std::vector<std::string>{"c1", "c2"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin),
+      rclcpp::Parameter("c2.plugin", graceful_plugin),
+      rclcpp::Parameter("test_dock.controller", "c2")}, "c2"},
+  };
+
+  for (const auto & [parameters, expected_controller] : cases) {
+    auto overrides = parameters;
+    // Disable collision checking which is not required for this test
+    overrides.emplace_back("controller_manager.use_collision_detection", false);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(overrides);
+    auto node = std::make_shared<nav2::LifecycleNode>("test", options);
+
+    auto controller = std::make_unique<opennav_docking::ControllerFixture>(
+      node, nullptr, "test_fixed_frame", "test_base_frame");
+    EXPECT_EQ(controller->getTestDockControllerName(), expected_controller);
+  }
+}
+
+TEST(ControllerTests, InitializeControllersFromInvalidParameters) {
+  const std::string graceful_plugin = "opennav_docking::GracefulController";
+  const std::vector<std::vector<rclcpp::Parameter>> cases{
+    // Controller without a plugin type
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1"})},
+    // Two controllers defined but the dock type does not select one
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1", "c2"}),
+      rclcpp::Parameter("c1.plugin", graceful_plugin),
+      rclcpp::Parameter("c2.plugin", graceful_plugin)},
+    // Dock type selects a controller that is not loaded
+    {rclcpp::Parameter("test_dock.controller", "unknown")},
+    // Plugin type that does not exist
+    {rclcpp::Parameter("controllers", std::vector<std::string>{"c1"}),
+      rclcpp::Parameter("c1.plugin", "opennav_docking::UnknownController")},
+  };
+
+  for (const auto & parameters : cases) {
+    auto overrides = parameters;
+    overrides.emplace_back("controller_manager.use_collision_detection", false);
+    rclcpp::NodeOptions options;
+    options.parameter_overrides(overrides);
+    auto node = std::make_shared<nav2::LifecycleNode>("test", options);
+
+    auto controller = std::make_unique<opennav_docking::ControllerManager>(
+      node, nullptr, "test_base_frame");
+    EXPECT_FALSE(controller->initialize(node, {"test_dock"}));
+  }
 }
 
 TEST(ControllerTests, CollisionCheckerDockForward) {
@@ -570,7 +632,7 @@ TEST(ControllerTests, RotateToHeading) {
     node, "controller.rotate_to_heading_max_angular_accel",
     rclcpp::ParameterValue(rotate_to_heading_max_angular_accel));
 
-  auto controller = std::make_unique<opennav_docking::Controller>(
+  auto controller = std::make_unique<opennav_docking::ControllerManager>(
     node, nullptr, "test_base_frame");
 
   geometry_msgs::msg::Twist current_velocity;
