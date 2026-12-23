@@ -1,5 +1,5 @@
-# Set or update the operational fence polygon for the GeofenceLayer costmap plugin.
-# An empty polygon clears the fence, allowing all cells to pass through.
+# Size the costmap to the polygon's bounding box without marking obstacles.
+# Empty polygons are invalid. Success means the request was accepted for processing.
 
 geometry_msgs/PolygonStamped fence
 ---
