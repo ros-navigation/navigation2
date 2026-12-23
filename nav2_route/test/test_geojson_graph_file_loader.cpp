@@ -160,6 +160,44 @@ TEST(GeoJsonGraphFileLoader, test_duplicate_node_id)
   std::filesystem::remove(file_path);
 }
 
+TEST(GeoJsonGraphFileLoader, test_duplicate_edge_id)
+{
+  Json json_graph = g_simple_graph;
+  // second edge reusing the id of the first one
+  Json edge = json_graph["features"][2];
+  edge["properties"]["startid"] = 1;
+  edge["properties"]["endid"] = 0;
+  json_graph["features"].push_back(edge);
+
+  std::string file_path = "duplicate_edge_id.geojson";
+  writeGraphToFile(json_graph, file_path);
+
+  Graph graph;
+  GraphToIDMap graph_to_id_map;
+  GeoJsonGraphFileLoader graph_file_loader;
+  EXPECT_THROW(
+    graph_file_loader.loadGraphFromFile(graph, graph_to_id_map, file_path),
+    nav2_core::NoValidGraph);
+  std::filesystem::remove(file_path);
+}
+
+TEST(GeoJsonGraphFileLoader, test_edge_id_same_as_node_id)
+{
+  Json json_graph = g_simple_graph;
+  json_graph["features"][2]["properties"]["id"] = 1;
+
+  std::string file_path = "edge_id_same_as_node_id.geojson";
+  writeGraphToFile(json_graph, file_path);
+
+  Graph graph;
+  GraphToIDMap graph_to_id_map;
+  GeoJsonGraphFileLoader graph_file_loader;
+  EXPECT_THROW(
+    graph_file_loader.loadGraphFromFile(graph, graph_to_id_map, file_path),
+    nav2_core::NoValidGraph);
+  std::filesystem::remove(file_path);
+}
+
 TEST(GeoJsonGraphFileLoader, test_invalid_start_id_for_edge)
 {
   Json json_graph = g_simple_graph;

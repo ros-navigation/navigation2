@@ -14,6 +14,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include <fstream>
 
@@ -108,12 +109,18 @@ void GeoJsonGraphFileLoader::addNodesToGraph(
 void GeoJsonGraphFileLoader::addEdgesToGraph(
   Graph & graph, GraphToIDMap & graph_to_id_map, std::vector<Json> & edges)
 {
+  std::unordered_set<unsigned int> edge_ids;
   for (const auto & edge : edges) {
     // Required data
     const auto properties = edge.at("properties");
     unsigned int id = properties.at("id");
     unsigned int start_id = properties.at("startid");
     unsigned int end_id = properties.at("endid");
+
+    if (graph_to_id_map.find(id) != graph_to_id_map.end() || !edge_ids.insert(id).second) {
+      RCLCPP_ERROR(logger_, "Edge id %u is repeated, node and edge ids must be unique", id);
+      throw nav2_core::NoValidGraph("Edge id is not unique");
+    }
 
     if (graph_to_id_map.find(start_id) == graph_to_id_map.end()) {
       RCLCPP_ERROR(logger_, "Start id %u does not exist for edge id %u", start_id, id);
