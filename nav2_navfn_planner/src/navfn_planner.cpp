@@ -32,12 +32,11 @@
 #include <string>
 #include <vector>
 
-#include "builtin_interfaces/msg/duration.hpp"
 #include "nav2_navfn_planner/navfn.hpp"
 #include "nav2_util/costmap.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::chrono;  // NOLINT
@@ -48,7 +47,7 @@ namespace nav2_navfn_planner
 {
 
 NavfnPlanner::NavfnPlanner()
-: tf_(nullptr), costmap_(nullptr)
+: transform_manager_(nullptr), costmap_(nullptr)
 {
 }
 
@@ -62,10 +61,10 @@ NavfnPlanner::~NavfnPlanner()
 void
 NavfnPlanner::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformBuffer::SharedPtr tf,
+  std::string name, nav2::TransformManager::SharedPtr transform_manager,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
-  tf_ = tf;
+  transform_manager_ = transform_manager;
   name_ = name;
   costmap_ = costmap_ros->getCostmap();
   global_frame_ = costmap_ros->getGlobalFrameID();
@@ -240,7 +239,7 @@ NavfnPlanner::makePlan(
   std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(costmap_->getMutex()));
 
   unsigned int mx, my;
-  worldToMap(wx, wy, mx, my);
+  costmap_->worldToMap(wx, wy, mx, my);
 
   // clear the starting cell within the costmap because we know it can't be an obstacle
   clearRobotCell(mx, my);
@@ -259,7 +258,7 @@ NavfnPlanner::makePlan(
   wx = goal.position.x;
   wy = goal.position.y;
 
-  worldToMap(wx, wy, mx, my);
+  costmap_->worldToMap(wx, wy, mx, my);
   int map_goal[2];
   map_goal[0] = mx;
   map_goal[1] = my;
@@ -391,7 +390,7 @@ NavfnPlanner::getPlanFromPotential(
 
   // the potential has already been computed, so we won't update our copy of the costmap
   unsigned int mx, my;
-  worldToMap(wx, wy, mx, my);
+  costmap_->worldToMap(wx, wy, mx, my);
 
   int map_goal[2];
   map_goal[0] = mx;
@@ -443,7 +442,7 @@ double
 NavfnPlanner::getPointPotential(const geometry_msgs::msg::Point & world_point)
 {
   unsigned int mx, my;
-  if (!worldToMap(world_point.x, world_point.y, mx, my)) {
+  if (!costmap_->worldToMap(world_point.x, world_point.y, mx, my)) {
     return std::numeric_limits<double>::max();
   }
 
@@ -488,35 +487,11 @@ NavfnPlanner::getPointPotential(const geometry_msgs::msg::Point & world_point)
 //   return false;
 // }
 
-bool
-NavfnPlanner::worldToMap(double wx, double wy, unsigned int & mx, unsigned int & my)
-{
-  if (wx < costmap_->getOriginX() || wy < costmap_->getOriginY()) {
-    return false;
-  }
-
-  mx = static_cast<int>(
-    std::round((wx - costmap_->getOriginX()) / costmap_->getResolution()));
-  my = static_cast<int>(
-    std::round((wy - costmap_->getOriginY()) / costmap_->getResolution()));
-
-  if (mx < costmap_->getSizeInCellsX() && my < costmap_->getSizeInCellsY()) {
-    return true;
-  }
-
-  RCLCPP_ERROR(
-    logger_,
-    "worldToMap failed: mx,my: %d,%d, size_x,size_y: %d,%d", mx, my,
-    costmap_->getSizeInCellsX(), costmap_->getSizeInCellsY());
-
-  return false;
-}
-
 void
 NavfnPlanner::mapToWorld(double mx, double my, double & wx, double & wy)
 {
-  wx = costmap_->getOriginX() + mx * costmap_->getResolution();
-  wy = costmap_->getOriginY() + my * costmap_->getResolution();
+  wx = costmap_->getOriginX() + (mx + 0.5) * costmap_->getResolution();
+  wy = costmap_->getOriginY() + (my + 0.5) * costmap_->getResolution();
 }
 
 void

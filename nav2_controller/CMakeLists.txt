@@ -106,6 +106,21 @@ target_link_libraries(pose_progress_checker PRIVATE
   pluginlib::pluginlib
 )
 
+add_library(composite_progress_checker SHARED plugins/composite_progress_checker.cpp)
+target_include_directories(composite_progress_checker
+  PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>"
+)
+target_link_libraries(composite_progress_checker PUBLIC
+  geometry_msgs::geometry_msgs
+  nav2_core::nav2_core
+  nav2_ros_common::nav2_ros_common
+  pluginlib::pluginlib
+  rclcpp::rclcpp
+  rclcpp_lifecycle::rclcpp_lifecycle
+)
+
 add_library(simple_goal_checker SHARED plugins/simple_goal_checker.cpp)
 target_include_directories(simple_goal_checker
   PUBLIC
@@ -252,6 +267,7 @@ install(TARGETS
   simple_progress_checker
   position_goal_checker
   pose_progress_checker
+  composite_progress_checker
   simple_goal_checker
   stopped_goal_checker
   adaptive_tolerance_goal_checker
@@ -272,16 +288,6 @@ install(DIRECTORY include/
   DESTINATION include/${PROJECT_NAME}
 )
 
-ament_export_include_directories(include/${PROJECT_NAME})
-ament_export_libraries(simple_progress_checker
-  pose_progress_checker
-  simple_goal_checker
-  stopped_goal_checker
-  adaptive_tolerance_goal_checker
-  position_goal_checker
-  axis_goal_checker
-  feasible_path_handler
-  ${library_name})
 ament_export_dependencies(
   geometry_msgs
   nav2_core

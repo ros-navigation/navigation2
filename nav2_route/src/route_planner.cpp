@@ -20,14 +20,14 @@
 #include <algorithm>
 
 #include "nav2_route/route_planner.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_route
 {
 
 void RoutePlanner::configure(
   nav2::LifecycleNode::SharedPtr node,
-  const nav2::TransformBuffer::SharedPtr tf_buffer,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber)
 {
   max_iterations_ = node->declare_or_get_parameter("max_iterations", 0);
@@ -36,7 +36,7 @@ void RoutePlanner::configure(
     max_iterations_ = std::numeric_limits<int>::max();
   }
 
-  edge_scorer_ = std::make_unique<EdgeScorer>(node, tf_buffer, costmap_subscriber);
+  edge_scorer_ = std::make_unique<EdgeScorer>(node, transform_manager, costmap_subscriber);
 }
 
 Route RoutePlanner::findRoute(
@@ -87,12 +87,15 @@ void RoutePlanner::findShortestGraphTraversal(
   const std::vector<unsigned int> & blocked_ids,
   const RouteRequest & route_request)
 {
+  clearQueue();
+
   // Setup the Dijkstra's search
   resetSearchStates(graph);
   start_id_ = start_node->nodeid;
   goal_id_ = goal_node->nodeid;
   start_node->search_state.integrated_cost = 0.0;
   addNode(0.0, start_node);
+  edge_scorer_->prepare();
 
   NodePtr neighbor{nullptr};
   EdgePtr edge{nullptr};
@@ -111,8 +114,6 @@ void RoutePlanner::findShortestGraphTraversal(
 
     // We have the shortest path
     if (isGoal(node)) {
-      // Reset states
-      clearQueue();
       return;
     }
 
@@ -138,8 +139,6 @@ void RoutePlanner::findShortestGraphTraversal(
   }
 
   if (iterations == max_iterations_) {
-    // Reset states
-    clearQueue();
     throw nav2_core::TimedOut("Maximum iterations was exceeded!");
   }
 }

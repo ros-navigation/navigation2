@@ -16,6 +16,7 @@
 #define NAV2_SMAC_PLANNER__SMAC_PLANNER_LATTICE_IMPL_HPP_
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -25,7 +26,7 @@
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_smac_planner/smac_planner_lattice.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // #define BENCHMARK_TESTING
 
@@ -55,7 +56,7 @@ SmacPlannerLatticeT<NodeT>::~SmacPlannerLatticeT()
 template<typename NodeT>
 void SmacPlannerLatticeT<NodeT>::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformBuffer::SharedPtr/*tf*/,
+  std::string name, nav2::TransformManager::SharedPtr/*transform_manager*/,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
   _node = parent;
@@ -70,7 +71,6 @@ void SmacPlannerLatticeT<NodeT>::configure(
   RCLCPP_INFO(_logger, "Configuring %s of type SmacPlannerLattice", name.c_str());
 
   // General planner params
-  double analytic_expansion_max_length_m;
 
   _tolerance = static_cast<float>(node->declare_or_get_parameter(name + ".tolerance", 0.25));
   _allow_unknown = node->declare_or_get_parameter(name + ".allow_unknown", true);
@@ -92,6 +92,8 @@ void SmacPlannerLatticeT<NodeT>::configure(
     node->declare_or_get_parameter(name + ".reverse_penalty", 2.0);
   _search_info.change_penalty =
     node->declare_or_get_parameter(name + ".change_penalty", 0.05);
+  _search_info.direction_change_penalty =
+    node->declare_or_get_parameter(name + ".direction_change_penalty", 0.0);
   _search_info.non_straight_penalty =
     node->declare_or_get_parameter(name + ".non_straight_penalty", 1.05);
   _search_info.cost_penalty =
@@ -106,14 +108,16 @@ void SmacPlannerLatticeT<NodeT>::configure(
     node->declare_or_get_parameter(name + ".analytic_expansion_max_cost", 200.0);
   _search_info.analytic_expansion_max_cost_override =
     node->declare_or_get_parameter(name + ".analytic_expansion_max_cost_override", false);
-  analytic_expansion_max_length_m =
+  _analytic_expansion_max_length_m =
     node->declare_or_get_parameter(name + ".analytic_expansion_max_length", 3.0);
-  _search_info.analytic_expansion_max_length =
-    analytic_expansion_max_length_m / _costmap->getResolution();
   _search_info.use_quadratic_cost_penalty =
     node->declare_or_get_parameter(name + ".use_quadratic_cost_penalty", false);
   _search_info.downsample_obstacle_heuristic =
     node->declare_or_get_parameter(name + ".downsample_obstacle_heuristic", true);
+  _search_info.max_traversal_cost = static_cast<float>(
+    node->declare_or_get_parameter(name + ".max_traversal_cost", 252));
+  _search_info.max_traversal_cost_relief_radius = static_cast<float>(
+    node->declare_or_get_parameter(name + ".max_traversal_cost_relief_radius", 2.0));
 
   _max_planning_time = node->declare_or_get_parameter(name + ".max_planning_time", 5.0);
   _lookup_table_size = node->declare_or_get_parameter(name + ".lookup_table_size", 20.0);
@@ -135,8 +139,10 @@ void SmacPlannerLatticeT<NodeT>::configure(
   }
 
   _metadata = LatticeMotionTable::getLatticeMetadata(_search_info.lattice_filepath);
+  _search_info.analytic_expansion_max_length =
+    _analytic_expansion_max_length_m / _metadata.grid_resolution;
   _search_info.minimum_turning_radius =
-    _metadata.min_turning_radius / (_costmap->getResolution());
+    _metadata.min_turning_radius / (_metadata.grid_resolution);
   _motion_model = MotionModel::STATE_LATTICE;
 
   if (_metadata.motion_model == "omni" && _search_info.allow_reverse_expansion) {
@@ -176,7 +182,7 @@ void SmacPlannerLatticeT<NodeT>::configure(
 
   float lookup_table_dim =
     static_cast<float>(_lookup_table_size) /
-    static_cast<float>(_costmap->getResolution());
+    static_cast<float>(_metadata.grid_resolution);
 
   // Make sure its a whole number
   lookup_table_dim = static_cast<float>(static_cast<int>(lookup_table_dim));
@@ -202,6 +208,27 @@ void SmacPlannerLatticeT<NodeT>::configure(
     costmap_ros->getRobotFootprint(),
     costmap_ros->getUseRadius(),
     findCircumscribedCost(costmap_ros));
+
+  if (_search_info.max_traversal_cost < 0.0f ||
+    _search_info.max_traversal_cost > MAX_NON_OBSTACLE_COST)
+  {
+    RCLCPP_WARN(
+      _logger, "max_traversal_cost must be in [0, 252], setting to 252.");
+    _search_info.max_traversal_cost = MAX_NON_OBSTACLE_COST;
+  }
+
+  if (_search_info.max_traversal_cost_relief_radius < 0.0f) {
+    RCLCPP_WARN(
+      _logger, "max_traversal_cost_relief_radius must be >= 0, setting to 0.0.");
+    _search_info.max_traversal_cost_relief_radius = 0.0f;
+  }
+
+  if (cachedHeuristicConflicts(_search_info)) {
+    RCLCPP_WARN(
+      _logger, "cache_obstacle_heuristic cannot be used with max_traversal_cost and a "
+      "max_traversal_cost_relief_radius > 0, disabling the relief radius.");
+    _search_info.max_traversal_cost_relief_radius = 0.0f;
+  }
 
   // Initialize A* template
   _a_star = std::make_unique<AStarAlgorithm<NodeT>>(_motion_model, _search_info);
@@ -325,6 +352,13 @@ nav_msgs::msg::Path SmacPlannerLatticeT<NodeT>::createPlan(
   steady_clock::time_point a = steady_clock::now();
 
   std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(_costmap->getMutex()));
+
+  if (std::abs(_costmap->getResolution() - _metadata.grid_resolution) > 1e-6) {
+    throw nav2_core::PlannerException(
+            "Costmap resolution " + std::to_string(_costmap->getResolution()) +
+            " does not match lattice resolution " + std::to_string(_metadata.grid_resolution) +
+            ". Use primitives generated for the actual costmap resolution.");
+  }
 
   // Set collision checker and costmap information
   _collision_checker.setFootprint(
@@ -514,7 +548,8 @@ nav_msgs::msg::Path SmacPlannerLatticeT<NodeT>::createPlan(
       _costmap,
       time_remaining,
       _costmap_ros->getUseRadius() ? std::vector<geometry_msgs::msg::Point>() :
-      _costmap_ros->getRobotFootprint());
+      _costmap_ros->getRobotFootprint(),
+      &_collision_checker);
   }
 
 #ifdef BENCHMARK_TESTING
@@ -570,7 +605,15 @@ SmacPlannerLatticeT<NodeT>::validateParameterUpdatesCallback(
         result.successful = false;
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
-      if (param_name == _name + ".coarse_search_resolution" && _metadata.number_of_headings %
+      if (param_name == _name + ".max_traversal_cost") {
+        if (parameter.as_int() < 0 || parameter.as_int() > MAX_NON_OBSTACLE_COST) {
+          RCLCPP_WARN(
+            _logger, "The value of parameter max_traversal_cost is incorrectly set to %ld, "
+            "it should be in [0, 252]. Ignoring parameter update.",
+            parameter.as_int());
+          result.successful = false;
+        }
+      } else if (param_name == _name + ".coarse_search_resolution" && _metadata.number_of_headings %  // NOLINT
         parameter.as_int() != 0)
       {
         RCLCPP_WARN(
@@ -613,6 +656,32 @@ SmacPlannerLatticeT<NodeT>::validateParameterUpdatesCallback(
       }
     }
   }
+
+  // The cached obstacle heuristic and max traversal cost relief zone are mutually exclusive
+  SearchInfo search_info = _search_info;
+  for (const auto & parameter : parameters) {
+    const auto & param_type = parameter.get_type();
+    const auto & param_name = parameter.get_name();
+    if (param_type == ParameterType::PARAMETER_BOOL &&
+      param_name == _name + ".cache_obstacle_heuristic")
+    {
+      search_info.cache_obstacle_heuristic = parameter.as_bool();
+    } else if (param_type == ParameterType::PARAMETER_INTEGER &&  // NOLINT
+      param_name == _name + ".max_traversal_cost")
+    {
+      search_info.max_traversal_cost = static_cast<float>(parameter.as_int());
+    } else if (param_type == ParameterType::PARAMETER_DOUBLE &&  // NOLINT
+      param_name == _name + ".max_traversal_cost_relief_radius")
+    {
+      search_info.max_traversal_cost_relief_radius = static_cast<float>(parameter.as_double());
+    }
+  }
+  if (cachedHeuristicConflicts(search_info)) {
+    RCLCPP_WARN(
+      _logger, "cache_obstacle_heuristic cannot be used with max_traversal_cost and a "
+      "max_traversal_cost_relief_radius > 0. Ignoring parameter update.");
+    result.successful = false;
+  }
   return result;
 }
 
@@ -649,6 +718,9 @@ SmacPlannerLatticeT<NodeT>::updateParametersCallback(
       } else if (param_name == _name + ".change_penalty") {
         reinit_a_star = true;
         _search_info.change_penalty = static_cast<float>(parameter.as_double());
+      } else if (param_name == _name + ".direction_change_penalty") {
+        reinit_a_star = true;
+        _search_info.direction_change_penalty = static_cast<float>(parameter.as_double());
       } else if (param_name == _name + ".non_straight_penalty") {
         reinit_a_star = true;
         _search_info.non_straight_penalty = static_cast<float>(parameter.as_double());
@@ -663,15 +735,19 @@ SmacPlannerLatticeT<NodeT>::updateParametersCallback(
         _search_info.analytic_expansion_ratio = static_cast<float>(parameter.as_double());
       } else if (param_name == _name + ".analytic_expansion_max_length") {
         reinit_a_star = true;
-        _search_info.analytic_expansion_max_length =
-          static_cast<float>(parameter.as_double()) / _costmap->getResolution();
+        _analytic_expansion_max_length_m = parameter.as_double();
       } else if (param_name == _name + ".analytic_expansion_max_cost") {
         reinit_a_star = true;
         _search_info.analytic_expansion_max_cost = static_cast<float>(parameter.as_double());
+      } else if (param_name == _name + ".max_traversal_cost_relief_radius") {
+        reinit_a_star = true;
+        reinit_lookup_table = true;
+        _search_info.max_traversal_cost_relief_radius = static_cast<float>(parameter.as_double());
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == _name + ".allow_unknown") {
         reinit_a_star = true;
+        reinit_lookup_table = true;
         _allow_unknown = parameter.as_bool();
       } else if (param_name == _name + ".cache_obstacle_heuristic") {
         reinit_a_star = true;
@@ -691,7 +767,11 @@ SmacPlannerLatticeT<NodeT>::updateParametersCallback(
         reinit_a_star = true;
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
-      if (param_name == _name + ".max_iterations") {
+      if (param_name == _name + ".max_traversal_cost") {
+        reinit_a_star = true;
+        reinit_lookup_table = true;
+        _search_info.max_traversal_cost = static_cast<float>(parameter.as_int());
+      } else if (param_name == _name + ".max_iterations") {
         reinit_a_star = true;
         _max_iterations = parameter.as_int();
         if (_max_iterations <= 0) {
@@ -725,7 +805,7 @@ SmacPlannerLatticeT<NodeT>::updateParametersCallback(
         _search_info.lattice_filepath = parameter.as_string();
         _metadata = LatticeMotionTable::getLatticeMetadata(_search_info.lattice_filepath);
         _search_info.minimum_turning_radius =
-          _metadata.min_turning_radius / (_costmap->getResolution());
+          _metadata.min_turning_radius / (_metadata.grid_resolution);
       } else if (param_name == _name + ".goal_heading_mode") {
         std::string goal_heading_type = parameter.as_string();
         RCLCPP_INFO(
@@ -739,12 +819,14 @@ SmacPlannerLatticeT<NodeT>::updateParametersCallback(
 
   // Re-init if needed with mutex lock (to avoid re-init while creating a plan)
   if (reinit_a_star || reinit_smoother) {
-    // convert to grid coordinates
+    // Convert using the fixed resolution of the lattice primitives.
+    _search_info.analytic_expansion_max_length =
+      _analytic_expansion_max_length_m / _metadata.grid_resolution;
     _search_info.minimum_turning_radius =
-      _metadata.min_turning_radius / (_costmap->getResolution());
+      _metadata.min_turning_radius / (_metadata.grid_resolution);
     float lookup_table_dim =
       static_cast<float>(_lookup_table_size) /
-      static_cast<float>(_costmap->getResolution());
+      static_cast<float>(_metadata.grid_resolution);
 
     // Make sure its a whole number
     lookup_table_dim = static_cast<float>(static_cast<int>(lookup_table_dim));

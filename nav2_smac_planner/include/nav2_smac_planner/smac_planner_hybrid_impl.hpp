@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "nav2_smac_planner/smac_planner_hybrid.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // #define BENCHMARK_TESTING
 
@@ -58,7 +58,7 @@ SmacPlannerHybridT<NodeT>::~SmacPlannerHybridT()
 template<typename NodeT>
 void SmacPlannerHybridT<NodeT>::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  std::string name, nav2::TransformBuffer::SharedPtr/*tf*/,
+  std::string name, nav2::TransformManager::SharedPtr/*transform_manager*/,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros)
 {
   _node = parent;
@@ -102,6 +102,8 @@ void SmacPlannerHybridT<NodeT>::configure(
     node->declare_or_get_parameter(name + ".reverse_penalty", 2.0);
   _search_info.change_penalty =
     node->declare_or_get_parameter(name + ".change_penalty", 0.0);
+  _search_info.direction_change_penalty =
+    node->declare_or_get_parameter(name + ".direction_change_penalty", 0.0);
   _search_info.non_straight_penalty =
     node->declare_or_get_parameter(name + ".non_straight_penalty", 1.2);
   _search_info.cost_penalty =
@@ -118,6 +120,10 @@ void SmacPlannerHybridT<NodeT>::configure(
     node->declare_or_get_parameter(name + ".use_quadratic_cost_penalty", false);
   _search_info.downsample_obstacle_heuristic =
     node->declare_or_get_parameter(name + ".downsample_obstacle_heuristic", true);
+  _search_info.max_traversal_cost = static_cast<float>(
+    node->declare_or_get_parameter(name + ".max_traversal_cost", 252));
+  _search_info.max_traversal_cost_relief_radius = static_cast<float>(
+    node->declare_or_get_parameter(name + ".max_traversal_cost_relief_radius", 2.0));
 
   _analytic_expansion_max_length_m =
     node->declare_or_get_parameter(name + ".analytic_expansion_max_length", 3.0);
@@ -176,9 +182,26 @@ void SmacPlannerHybridT<NodeT>::configure(
     _coarse_search_resolution = 1;
   }
 
+  if (angle_quantizations <= 0 || angle_quantizations > 1024) {
+    std::string error_msg = "angle_quantization_bins must be in [1, 1024]";
+    throw nav2_core::PlannerException(error_msg);
+  }
+
   if (_angle_quantizations % _coarse_search_resolution != 0) {
     std::string error_msg = "coarse iteration should be an increment"
       " of the number of angular bins configured";
+    throw nav2_core::PlannerException(error_msg);
+  }
+
+  if (_analytic_expansion_max_length_m < 0.0 ||
+    _analytic_expansion_max_length_m > 1000.0)
+  {
+    std::string error_msg = "analytic_expansion_max_length must be in [0.0, 1000.0]";
+    throw nav2_core::PlannerException(error_msg);
+  }
+
+  if (_lookup_table_size < 0.0 || _lookup_table_size > 20.0) {
+    std::string error_msg = "lookup_table_size must be in [0.0, 20.0]";
     throw nav2_core::PlannerException(error_msg);
   }
 
@@ -200,6 +223,27 @@ void SmacPlannerHybridT<NodeT>::configure(
     _costmap_ros->getRobotFootprint(),
     _costmap_ros->getUseRadius(),
     findCircumscribedCost(_costmap_ros));
+
+  if (_search_info.max_traversal_cost < 0.0f ||
+    _search_info.max_traversal_cost > MAX_NON_OBSTACLE_COST)
+  {
+    RCLCPP_WARN(
+      _logger, "max_traversal_cost must be in [0, 252], setting to 252.");
+    _search_info.max_traversal_cost = MAX_NON_OBSTACLE_COST;
+  }
+
+  if (_search_info.max_traversal_cost_relief_radius < 0.0f) {
+    RCLCPP_WARN(
+      _logger, "max_traversal_cost_relief_radius must be >= 0, setting to 0.0.");
+    _search_info.max_traversal_cost_relief_radius = 0.0f;
+  }
+
+  if (cachedHeuristicConflicts(_search_info)) {
+    RCLCPP_WARN(
+      _logger, "cache_obstacle_heuristic cannot be used with max_traversal_cost and a "
+      "max_traversal_cost_relief_radius > 0, disabling the relief radius.");
+    _search_info.max_traversal_cost_relief_radius = 0.0f;
+  }
 
   // Initialize A* template
   _a_star = std::make_unique<AStarAlgorithm<NodeT>>(_motion_model, _search_info);
@@ -571,7 +615,8 @@ nav_msgs::msg::Path SmacPlannerHybridT<NodeT>::createPlan(
       costmap,
       time_remaining,
       _costmap_ros->getUseRadius() ? std::vector<geometry_msgs::msg::Point>() :
-      _costmap_ros->getRobotFootprint());
+      _costmap_ros->getRobotFootprint(),
+      &_collision_checker);
   }
 
 #ifdef BENCHMARK_TESTING
@@ -625,6 +670,22 @@ SmacPlannerHybridT<NodeT>::validateParameterUpdatesCallback(
         "it should be >=0. Ignoring parameter update.",
         param_name.c_str(), parameter.as_double());
         result.successful = false;
+      } else if (param_name == _name + ".lookup_table_size" && // NOLINT
+        parameter.as_double() > 20.0)
+      {
+        RCLCPP_WARN(
+          _logger, "The value of parameter lookup_table_size is incorrectly set to %f, "
+          "it should be in [0.0, 20.0]. Ignoring parameter update.",
+          parameter.as_double());
+        result.successful = false;
+      } else if (param_name == _name + ".analytic_expansion_max_length" && // NOLINT
+        parameter.as_double() > 1000.0)
+      {
+        RCLCPP_WARN(
+          _logger, "The value of parameter analytic_expansion_max_length is incorrectly set "
+          "to %f, it should be <= 1000.0. Ignoring parameter update.",
+          parameter.as_double());
+        result.successful = false;
       } else if (param_name == _name + ".minimum_turning_radius" && // NOLINT
         parameter.as_double() < _costmap->getResolution() * _downsampling_factor)
       {
@@ -637,7 +698,15 @@ SmacPlannerHybridT<NodeT>::validateParameterUpdatesCallback(
         result.successful = false;
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
-      if (parameter.as_int() <= 0 && (param_name != _name + ".max_on_approach_iterations" && // NOLINT
+      if (param_name == _name + ".max_traversal_cost") {
+        if (parameter.as_int() < 0 || parameter.as_int() > MAX_NON_OBSTACLE_COST) {
+          RCLCPP_WARN(
+            _logger, "The value of parameter max_traversal_cost is incorrectly set to %ld, "
+            "it should be in [0, 252]. Ignoring parameter update.",
+            parameter.as_int());
+          result.successful = false;
+        }
+      } else if (parameter.as_int() <= 0 && (param_name != _name + ".max_on_approach_iterations" && // NOLINT
         param_name != _name + ".max_iterations"))
       {
         RCLCPP_WARN(
@@ -647,7 +716,14 @@ SmacPlannerHybridT<NodeT>::validateParameterUpdatesCallback(
         result.successful = false;
       } else if (param_name == _name + ".angle_quantization_bins") {
         unsigned int angle_quantizations = static_cast<unsigned int>(parameter.as_int());
-        if (angle_quantizations % _coarse_search_resolution != 0) {
+        if (angle_quantizations > 1024) {
+          RCLCPP_WARN(
+            _logger,
+            "The value of parameter angle_quantization_bins is incorrectly set to %u, "
+            "it should be <= 1024. Ignoring parameter update.",
+            angle_quantizations);
+          result.successful = false;
+        } else if (angle_quantizations % _coarse_search_resolution != 0) {
           RCLCPP_WARN(
             _logger,
             "The value of parameter angle_quantization_bins is incorrectly set to %u, "
@@ -694,6 +770,32 @@ SmacPlannerHybridT<NodeT>::validateParameterUpdatesCallback(
       }
     }
   }
+
+  // The cached obstacle heuristic and max traversal cost relief zone are mutually exclusive
+  SearchInfo search_info = _search_info;
+  for (const auto & parameter : parameters) {
+    const auto & param_type = parameter.get_type();
+    const auto & param_name = parameter.get_name();
+    if (param_type == ParameterType::PARAMETER_BOOL &&
+      param_name == _name + ".cache_obstacle_heuristic")
+    {
+      search_info.cache_obstacle_heuristic = parameter.as_bool();
+    } else if (param_type == ParameterType::PARAMETER_INTEGER &&  // NOLINT
+      param_name == _name + ".max_traversal_cost")
+    {
+      search_info.max_traversal_cost = static_cast<float>(parameter.as_int());
+    } else if (param_type == ParameterType::PARAMETER_DOUBLE &&  // NOLINT
+      param_name == _name + ".max_traversal_cost_relief_radius")
+    {
+      search_info.max_traversal_cost_relief_radius = static_cast<float>(parameter.as_double());
+    }
+  }
+  if (cachedHeuristicConflicts(search_info)) {
+    RCLCPP_WARN(
+      _logger, "cache_obstacle_heuristic cannot be used with max_traversal_cost and a "
+      "max_traversal_cost_relief_radius > 0. Ignoring parameter update.");
+    result.successful = false;
+  }
   return result;
 }
 
@@ -739,6 +841,9 @@ SmacPlannerHybridT<NodeT>::updateParametersCallback(
       } else if (param_name == _name + ".change_penalty") {
         reinit_a_star = true;
         _search_info.change_penalty = static_cast<float>(parameter.as_double());
+      } else if (param_name == _name + ".direction_change_penalty") {
+        reinit_a_star = true;
+        _search_info.direction_change_penalty = static_cast<float>(parameter.as_double());
       } else if (param_name == _name + ".non_straight_penalty") {
         reinit_a_star = true;
         _search_info.non_straight_penalty = static_cast<float>(parameter.as_double());
@@ -754,6 +859,10 @@ SmacPlannerHybridT<NodeT>::updateParametersCallback(
       } else if (param_name == _name + ".analytic_expansion_max_cost") {
         reinit_a_star = true;
         _search_info.analytic_expansion_max_cost = static_cast<float>(parameter.as_double());
+      } else if (param_name == _name + ".max_traversal_cost_relief_radius") {
+        reinit_a_star = true;
+        reinit_lookup_table = true;
+        _search_info.max_traversal_cost_relief_radius = static_cast<float>(parameter.as_double());
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == _name + ".downsample_costmap") {
@@ -761,6 +870,7 @@ SmacPlannerHybridT<NodeT>::updateParametersCallback(
         _downsample_costmap = parameter.as_bool();
       } else if (param_name == _name + ".allow_unknown") {
         reinit_a_star = true;
+        reinit_lookup_table = true;
         _allow_unknown = parameter.as_bool();
       } else if (param_name == _name + ".cache_obstacle_heuristic") {
         reinit_a_star = true;
@@ -779,7 +889,11 @@ SmacPlannerHybridT<NodeT>::updateParametersCallback(
         reinit_a_star = true;
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
-      if (param_name == _name + ".downsampling_factor") {
+      if (param_name == _name + ".max_traversal_cost") {
+        reinit_a_star = true;
+        reinit_lookup_table = true;
+        _search_info.max_traversal_cost = static_cast<float>(parameter.as_int());
+      } else if (param_name == _name + ".downsampling_factor") {
         reinit_a_star = true;
         reinit_lookup_table = true;
         reinit_downsampler = true;

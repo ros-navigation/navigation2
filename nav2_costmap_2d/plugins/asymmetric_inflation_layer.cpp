@@ -26,7 +26,9 @@
 #include <omp.h>
 #endif
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -52,8 +54,6 @@ void
 AsymmetricInflationLayer::onInitialize()
 {
   {
-    double temp_tf_tol = 0.0;
-
     auto node = node_.lock();
     if (!node) {
       throw std::runtime_error{"Failed to lock node"};
@@ -75,10 +75,8 @@ AsymmetricInflationLayer::onInitialize()
       name_ + "." + "plan_topic", "plan");
     goal_distance_threshold_ = node->declare_or_get_parameter(
       name_ + "." + "goal_distance_threshold", 1.5);
-
-    // Get costmap2d-level parameter
-    node->get_parameter("transform_tolerance", temp_tf_tol);
-    transform_tolerance_ = tf2::durationFromSec(temp_tf_tol);
+    transform_staleness_threshold_ = node->declare_or_get_parameter(
+      name_ + "." + "transform_staleness_threshold", 0.0);
 
     if (inflation_radius_ < 0.0) {
       throw std::runtime_error(
@@ -99,10 +97,6 @@ AsymmetricInflationLayer::onInitialize()
     if (num_threads_ < -1) {
       throw std::runtime_error(
         "AsymmetricInflationLayer: num_threads must be -1 (auto) or > 0");
-    }
-    if (temp_tf_tol < 0.0) {
-      throw std::runtime_error(
-        "AsymmetricInflationLayer: transform_tolerance must be >= 0");
     }
 
     cost_scaling_factor_ =
@@ -158,6 +152,11 @@ AsymmetricInflationLayer::deactivate()
 void
 AsymmetricInflationLayer::globalPathCallback(const nav_msgs::msg::Path::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received global path message is malformed. Rejecting.");
+    return;
+  }
+
   if (latest_global_path_ && *latest_global_path_ == *msg) {return;}
 
   // Cache the path
@@ -224,17 +223,18 @@ AsymmetricInflationLayer::extractLocalPathSegments(
   // Look up the current path frame -> costmap frame transform
   geometry_msgs::msg::TransformStamped transform;
   if (need_transform) {
-    try {
-      transform = tf_->lookupTransform(
-        global_frame, path_frame, tf2::TimePointZero, transform_tolerance_);
-    } catch (const tf2::TransformException & ex) {
+    std::string tf_error;
+    const auto transform_result = transform_manager_->getLatestTransform(
+      global_frame, path_frame, transform_staleness_threshold_, &tf_error);
+    if (!transform_result) {
       RCLCPP_WARN_THROTTLE(
         logger_, *clock_, 1000,
-        "AsymmetricInflationLayer: TF lookup failed (%s -> %s): %s. "
-        "Falling back to symmetric inflation.",
-        path_frame.c_str(), global_frame.c_str(), ex.what());
+        "AsymmetricInflationLayer: TF lookup failed or returned stale data (%s -> %s). "
+        "Falling back to symmetric inflation: %s",
+        path_frame.c_str(), global_frame.c_str(), tf_error.c_str());
       return local_path_segments;
     }
+    transform = *transform_result;
   }
 
   // Transform the goal pose from the path frame to the costmap frame (e.g., map -> odom)
@@ -712,6 +712,10 @@ AsymmetricInflationLayer::updateParametersCallback(
         goal_distance_threshold_ != parameter.as_double())
       {
         goal_distance_threshold_ = parameter.as_double();
+        need_reinflation_ = true;
+        setCurrent(false);
+      } else if (param_name == name_ + ".transform_staleness_threshold") {  // NOLINT
+        transform_staleness_threshold_ = parameter.as_double();
         need_reinflation_ = true;
         setCurrent(false);
       }

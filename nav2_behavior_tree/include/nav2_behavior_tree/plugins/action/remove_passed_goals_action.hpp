@@ -26,9 +26,9 @@
 #include "nav2_behavior_tree/json_utils.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -86,9 +86,9 @@ private:
   BT::NodeStatus tick() override;
 
   double viapoint_achieved_radius_;
-  double transform_tolerance_;
+  double transform_staleness_threshold_;
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformBuffer::SharedPtr tf_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::string robot_base_frame_;
 };
 

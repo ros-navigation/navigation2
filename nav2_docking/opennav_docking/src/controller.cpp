@@ -15,12 +15,13 @@
 
 #include <memory>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/parameter.hpp"
 #include "opennav_docking/controller.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using rcl_interfaces::msg::ParameterType;
 
@@ -28,12 +29,11 @@ namespace opennav_docking
 {
 
 Controller::Controller(
-  const nav2::LifecycleNode::SharedPtr & node, nav2::TransformBuffer::SharedPtr tf,
-  std::string fixed_frame, std::string base_frame)
-: tf2_buffer_(tf), fixed_frame_(fixed_frame), base_frame_(base_frame)
+  const nav2::LifecycleNode::SharedPtr & node, nav2::TransformManager::SharedPtr transform_manager,
+  std::string base_frame)
+: transform_manager_(transform_manager), base_frame_(base_frame)
 {
   logger_ = node->get_logger();
-  clock_ = node->get_clock();
 
   std::string costmap_topic, footprint_topic;
   k_phi_ = node->declare_or_get_parameter("controller.k_phi", 3.0);
@@ -96,12 +96,15 @@ Controller::~Controller()
 }
 
 bool Controller::computeVelocityCommand(
-  const geometry_msgs::msg::Pose & pose, geometry_msgs::msg::Twist & cmd, bool is_docking,
-  bool backward)
+  const geometry_msgs::msg::Pose & pose,
+  const geometry_msgs::msg::Pose & collision_pose, geometry_msgs::msg::Twist & cmd,
+  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
+  bool is_docking, bool backward)
 {
   std::lock_guard<std::mutex> lock(dynamic_params_lock_);
   cmd = control_law_->calculateRegularVelocity(pose, backward);
-  return isTrajectoryCollisionFree(pose, is_docking, backward);
+  return isTrajectoryCollisionFree(pose, collision_pose, base_to_fixed_transform, is_docking,
+    backward);
 }
 
 geometry_msgs::msg::Twist Controller::computeRotateToHeadingCommand(
@@ -130,30 +133,19 @@ geometry_msgs::msg::Twist Controller::computeRotateToHeadingCommand(
 }
 
 bool Controller::isTrajectoryCollisionFree(
-  const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward)
+  const geometry_msgs::msg::Pose & target_pose, const geometry_msgs::msg::Pose & collision_pose,
+  const geometry_msgs::msg::TransformStamped & base_to_fixed_transform,
+  bool is_docking, bool backward)
 {
   // Visualization of the trajectory
   auto trajectory = std::make_unique<nav_msgs::msg::Path>();
   trajectory->header.frame_id = base_frame_;
-  trajectory->header.stamp = clock_->now();
+  trajectory->header.stamp = base_to_fixed_transform.header.stamp;
 
   // First pose
   geometry_msgs::msg::PoseStamped next_pose;
   next_pose.header.frame_id = base_frame_;
   trajectory->poses.push_back(next_pose);
-
-  // Get the transform from base_frame to fixed_frame
-  geometry_msgs::msg::TransformStamped base_to_fixed_transform;
-  try {
-    base_to_fixed_transform = tf2_buffer_->lookupTransform(
-      fixed_frame_, base_frame_, trajectory->header.stamp,
-      tf2::durationFromSec(transform_tolerance_));
-  } catch (tf2::TransformException & ex) {
-    RCLCPP_ERROR(
-      logger_, "Could not get transform from %s to %s: %s",
-      base_frame_.c_str(), fixed_frame_.c_str(), ex.what());
-    return false;
-  }
 
   // Generate path
   double distance = std::numeric_limits<double>::max();
@@ -176,8 +168,8 @@ bool Controller::isTrajectoryCollisionFree(
     // Skip the final segment of the trajectory for docking
     // and the initial segment for undocking
     // This avoids false positives when the robot is at the dock
-    double dock_collision_distance = is_docking ?
-      nav2_util::geometry_utils::euclidean_distance(target_pose, next_pose.pose) :
+    distance = nav2_util::geometry_utils::euclidean_distance(collision_pose, next_pose.pose);
+    double dock_collision_distance = is_docking ? distance :
       std::hypot(next_pose.pose.position.x, next_pose.pose.position.y);
 
     // If this distance is greater than the dock_collision_threshold, check for collisions
@@ -192,9 +184,6 @@ bool Controller::isTrajectoryCollisionFree(
       trajectory_pub_->publish(std::move(trajectory));
       return false;
     }
-
-    // Check if we reach the goal
-    distance = nav2_util::geometry_utils::euclidean_distance(target_pose, next_pose.pose);
   }while(distance > 1e-2 && trajectory->poses.size() < max_iter);
 
   trajectory_pub_->publish(std::move(trajectory));
@@ -208,7 +197,7 @@ void Controller::configureCollisionChecker(
 {
   costmap_sub_ = std::make_unique<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
   footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
-    node, footprint_topic, *tf2_buffer_, base_frame_, transform_tolerance);
+    node, footprint_topic, *transform_manager_, base_frame_, transform_tolerance);
   collision_checker_ = std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_, *footprint_sub_, node->get_name());
 }

@@ -42,8 +42,10 @@
 #include <vector>
 #include <unordered_set>
 
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/callback_group.hpp"
+#include "rclcpp/clock.hpp"
+#include "rclcpp/logger.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -74,7 +76,7 @@ public:
   void initialize(
     LayeredCostmap * parent,
     std::string name,
-    nav2::TransformBuffer * tf,
+    nav2::TransformManager * transform_manager,
     const nav2::LifecycleNode::WeakPtr & node,
     rclcpp::CallbackGroup::SharedPtr callback_group);
   /** @brief Stop publishers. */
@@ -156,7 +158,7 @@ public:
   }
 
   /** @brief Convenience function for layered_costmap_->getFootprint(). */
-  const std::vector<geometry_msgs::msg::Point> & getFootprint() const;
+  std::vector<geometry_msgs::msg::Point> getFootprint() const;
   /** @brief Convenience functions for declaring ROS parameters */
   std::string getFullName(const std::string & param_name);
 
@@ -181,7 +183,7 @@ public:
 protected:
   LayeredCostmap * layered_costmap_;
   std::string name_;
-  nav2::TransformBuffer * tf_;
+  nav2::TransformManager * transform_manager_;
   rclcpp::CallbackGroup::SharedPtr callback_group_;
   nav2::LifecycleNode::WeakPtr node_;
   rclcpp::Clock::SharedPtr clock_;
@@ -190,7 +192,7 @@ protected:
   /** @brief This is called at the end of initialize().  Override to
    * implement subclass-specific initialization.
    *
-   * tf_, name_, and layered_costmap_ will all be set already when this is called.
+   * transform_manager_, name_, and layered_costmap_ will all be set already when this is called.
    */
   virtual void onInitialize() {}
 

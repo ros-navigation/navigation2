@@ -14,8 +14,7 @@
  *  Lesser General Public License for more details.
  *
  *  You should have received a copy of the GNU Lesser General Public
- *  License along with this library; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *  License along with this library; if not, see <https://www.gnu.org/licenses/>.
  *
  */
 /**************************************************************************
@@ -507,8 +506,7 @@ void pf_cluster_stats(pf_t * pf, pf_sample_set_t * set)
 
     // Get the cluster label for this sample
     cidx = pf_kdtree_get_cluster(set->kdtree, sample->pose);
-    assert(cidx >= 0);
-    if (cidx >= set->cluster_max_count) {
+    if (cidx < 0 || cidx >= set->cluster_max_count) {
       continue;
     }
     if (cidx + 1 > set->cluster_count) {

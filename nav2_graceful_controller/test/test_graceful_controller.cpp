@@ -12,9 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cmath>
+
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_client.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
+#include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_controller/plugins/simple_goal_checker.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
@@ -23,7 +30,7 @@
 #include "nav2_graceful_controller/smooth_control_law.hpp"
 #include "nav2_graceful_controller/graceful_controller.hpp"
 #include "nav2_util/path_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class SCLFixture : public nav2_graceful_controller::SmoothControlLaw
 {
@@ -77,6 +84,26 @@ public:
   }
 
   double getSpeedLinearMax() {return params_->v_linear_max;}
+
+  double getSpeedAngularMax() {return params_->v_angular_max;}
+
+  bool validateTargetPoseOnApproach(
+    geometry_msgs::msg::PoseStamped & target_pose, double dist_to_target, double dist_to_goal,
+    nav_msgs::msg::Path & trajectory, geometry_msgs::msg::TransformStamped & costmap_transform,
+    geometry_msgs::msg::TwistStamped & cmd_vel)
+  {
+    return nav2_graceful_controller::GracefulController::validateTargetPoseOnApproach(
+      target_pose, dist_to_target, dist_to_goal, trajectory, costmap_transform, cmd_vel);
+  }
+
+  bool simulateTrajectory(
+    const geometry_msgs::msg::PoseStamped & motion_target,
+    const geometry_msgs::msg::TransformStamped & costmap_transform,
+    nav_msgs::msg::Path & trajectory, geometry_msgs::msg::TwistStamped & cmd_vel)
+  {
+    return nav2_graceful_controller::GracefulController::simulateTrajectory(
+      motion_target, costmap_transform, trajectory, cmd_vel, false);
+  }
 };
 
 TEST(SmoothControlLawTest, setCurvatureConstants) {
@@ -212,7 +239,7 @@ TEST(SmoothControlLawTest, calculateNextPose) {
 
 TEST(GracefulControllerTest, dynamicParameters) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
 
   // Set initial rotation and allow backward to true so it warns and allow backward is false
@@ -226,7 +253,7 @@ TEST(GracefulControllerTest, dynamicParameters) {
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
   costmap_ros->on_configure(rclcpp_lifecycle::State());
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
 
   // Check first allowed backward is false
@@ -334,13 +361,13 @@ TEST(GracefulControllerTest, dynamicParameters) {
 
 TEST(GracefulControllerTest, createSlowdownMsg) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
   costmap_ros->on_configure(rclcpp_lifecycle::State());
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
 
   // Create motion target
@@ -386,13 +413,13 @@ TEST(GracefulControllerTest, createSlowdownMsg) {
 
 TEST(GracefulControllerTest, rotateToTarget) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
   costmap_ros->on_configure(rclcpp_lifecycle::State());
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
 
   // Set max velocity
@@ -433,17 +460,39 @@ TEST(GracefulControllerTest, rotateToTarget) {
   // Check results: positive velocity, at least as high as min_in_place
   EXPECT_EQ(cmd_vel.linear.x, 0.0);
   EXPECT_EQ(cmd_vel.angular.z, 1.0);
+
+  // Restore a low in-place minimum so the upper bound is the operative limit
+  results = params->set_parameters_atomically(
+    {rclcpp::Parameter("test.v_angular_min_in_place", 0.25),
+      rclcpp::Parameter("test.rotation_scaling_factor", 1.0)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+
+  // Set an angle to target whose unscaled command would be well above v_angular_max
+  angle_to_target = 3.0;
+  cmd_vel = controller->rotateToTarget(angle_to_target);
+
+  // Check results: it must be capped at v_angular_max, not 3.0
+  EXPECT_EQ(cmd_vel.linear.x, 0.0);
+  EXPECT_EQ(cmd_vel.angular.z, 1.0);
+
+  // Set the same angle in the opposite direction
+  angle_to_target = -3.0;
+  cmd_vel = controller->rotateToTarget(angle_to_target);
+
+  // Check results: it must be capped at -v_angular_max
+  EXPECT_EQ(cmd_vel.linear.x, 0.0);
+  EXPECT_EQ(cmd_vel.angular.z, -1.0);
 }
 
 TEST(GracefulControllerTest, setSpeedLimit) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
   costmap_ros->on_configure(rclcpp_lifecycle::State());
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
 
   // Set max velocity
@@ -479,9 +528,47 @@ TEST(GracefulControllerTest, setSpeedLimit) {
   EXPECT_EQ(speed_limit, 2.0);
 }
 
+// [AI generated] This test and the getSpeedAngularMax() accessor
+// were generated by AI and reviewed by the author
+TEST(GracefulControllerTest, setSpeedLimitWithConfiguredParameters) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+
+  // Configure the velocity limits only at startup, they are never changed
+  // through the dynamic parameter callback in this test
+  nav2::declare_parameter_if_not_declared(
+    node, "test.v_linear_min", rclcpp::ParameterValue(0.05));
+  nav2::declare_parameter_if_not_declared(
+    node, "test.v_linear_max", rclcpp::ParameterValue(0.4));
+  nav2::declare_parameter_if_not_declared(
+    node, "test.v_angular_max", rclcpp::ParameterValue(0.8));
+
+  // Create controller
+  auto controller = std::make_shared<GMControllerFixture>();
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Relative speed limit is a percentage of the configured maximums
+  controller->setSpeedLimit(30.0, true);
+  EXPECT_NEAR(controller->getSpeedLinearMax(), 0.12, 1e-9);
+  EXPECT_NEAR(controller->getSpeedAngularMax(), 0.24, 1e-9);
+
+  // Absolute speed limit scales the angular maximum with the linear one
+  controller->setSpeedLimit(0.2, false);
+  EXPECT_NEAR(controller->getSpeedLinearMax(), 0.2, 1e-9);
+  EXPECT_NEAR(controller->getSpeedAngularMax(), 0.4, 1e-9);
+
+  // Removing the speed limit restores the configured maximums
+  controller->setSpeedLimit(nav2_costmap_2d::NO_SPEED_LIMIT, true);
+  EXPECT_NEAR(controller->getSpeedLinearMax(), 0.4, 1e-9);
+  EXPECT_NEAR(controller->getSpeedAngularMax(), 0.8, 1e-9);
+}
+
 TEST(GracefulControllerTest, computeVelocityCommandRotate) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   nav2::declare_parameter_if_not_declared(
     node, "test.v_angular_max", rclcpp::ParameterValue(1.0));
@@ -499,10 +586,10 @@ TEST(GracefulControllerTest, computeVelocityCommandRotate) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
@@ -520,7 +607,7 @@ TEST(GracefulControllerTest, computeVelocityCommandRotate) {
   global_to_robot.transform.translation.x = robot_pose.pose.position.x;
   global_to_robot.transform.translation.y = robot_pose.pose.position.y;
   global_to_robot.transform.translation.z = robot_pose.pose.position.z;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan
   nav_msgs::msg::Path plan;
@@ -568,7 +655,7 @@ TEST(GracefulControllerTest, computeVelocityCommandRotate) {
 
 TEST(GracefulControllerTest, computeVelocityCommandRegular) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   // Create a costmap of 10x10 meters
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
@@ -581,10 +668,10 @@ TEST(GracefulControllerTest, computeVelocityCommandRegular) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
@@ -602,7 +689,7 @@ TEST(GracefulControllerTest, computeVelocityCommandRegular) {
   global_to_robot.transform.translation.x = robot_pose.pose.position.x;
   global_to_robot.transform.translation.y = robot_pose.pose.position.y;
   global_to_robot.transform.translation.z = robot_pose.pose.position.z;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan in a straight line from the robot
   nav_msgs::msg::Path plan;
@@ -644,10 +731,250 @@ TEST(GracefulControllerTest, computeVelocityCommandRegular) {
   EXPECT_EQ(cmd_vel.twist.angular.z, 0.0);
 }
 
+TEST(GracefulControllerTest, computeVelocityCommandReusesProvidedPoseForCollisionChecking) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulPoseTransform");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.1));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.header.stamp = rclcpp::Time(10, 0);
+  robot_pose.pose.orientation.w = 1.0;
+
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.header.stamp = robot_pose.header.stamp;
+  transformed_global_plan.poses.resize(3);
+  for (size_t i = 0; i < transformed_global_plan.poses.size(); ++i) {
+    transformed_global_plan.poses[i].header = transformed_global_plan.header;
+    transformed_global_plan.poses[i].pose.position.x = static_cast<double>(i);
+    transformed_global_plan.poses[i].pose.orientation.w = 1.0;
+  }
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 2.0;
+  goal.pose.orientation.w = 1.0;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  // No transform is installed in the buffer. Collision checking must use robot_pose instead of
+  // independently looking up the latest global-to-base transform.
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  EXPECT_NO_THROW(
+    cmd_vel = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+}
+
+TEST(GracefulControllerTest, computeVelocityCommandMinLookahead) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulMinLookahead");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.1));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  // Create controller
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Place a wall 0.4 m in front of the robot, so only targets closer than that are valid
+  auto costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  for (double y = 4.5; y <= 5.5; y += 0.1) {
+    ASSERT_TRUE(costmap->worldToMap(5.45, y, mx, my));
+    costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+
+  // Robot in the middle of the costmap
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  // Straight plan of 2 m in the robot frame, longer than max_lookahead (not approaching goal)
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.poses.resize(21);
+  for (size_t i = 0; i < transformed_global_plan.poses.size(); ++i) {
+    transformed_global_plan.poses[i].header = transformed_global_plan.header;
+    transformed_global_plan.poses[i].pose.position.x = 0.1 * static_cast<double>(i);
+    transformed_global_plan.poses[i].pose.orientation.w = 1.0;
+  }
+  controller->newPathReceived(transformed_global_plan);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 7.0;
+  goal.pose.position.y = 5.0;
+  goal.pose.orientation.w = 1.0;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  auto params = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(), node->get_node_services_interface());
+
+  // Small slowdown radius so the simulated trajectories reach their targets and
+  // the wall is found by every target beyond it.
+  // The only collision free targets are closer than min_lookahead: no valid control
+  auto fut = params->set_parameters_atomically(
+    {rclcpp::Parameter("test.slowdown_radius", 0.1),
+      rclcpp::Parameter("test.min_lookahead", 0.45)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), fut);
+  EXPECT_THROW(
+    controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal),
+    nav2_core::NoValidControl);
+
+  // A collision free target is now beyond min_lookahead: the robot moves towards it
+  fut = params->set_parameters_atomically({rclcpp::Parameter("test.min_lookahead", 0.25)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), fut);
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  EXPECT_NO_THROW(
+    cmd_vel = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+}
+
+TEST(GracefulControllerTest, computeVelocityCommandMinLookaheadNearGoal) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulMinLookaheadNearGoal");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.1));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  // Create controller
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Robot in the middle of the costmap
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  // Straight plan of 0.2 m in the robot frame, shorter than min_lookahead (approaching goal)
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.poses.resize(3);
+  for (size_t i = 0; i < transformed_global_plan.poses.size(); ++i) {
+    transformed_global_plan.poses[i].header = transformed_global_plan.header;
+    transformed_global_plan.poses[i].pose.position.x = 0.1 * static_cast<double>(i);
+    transformed_global_plan.poses[i].pose.orientation.w = 1.0;
+  }
+  controller->newPathReceived(transformed_global_plan);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 7.0;
+  goal.pose.position.y = 5.0;
+  goal.pose.orientation.w = 1.0;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  auto params = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(), node->get_node_services_interface());
+
+  // Every target is closer than min_lookahead, but min_lookahead must not apply while
+  // approaching the goal: the robot keeps moving towards it
+  auto fut = params->set_parameters_atomically({rclcpp::Parameter("test.min_lookahead", 0.25)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), fut);
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  EXPECT_NO_THROW(
+    cmd_vel = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+}
+
+TEST(GracefulControllerTest, simulateTrajectoryReachesTarget) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulSimulation");
+  auto tf = nav2::create_transform_manager(node);
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.05));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  // Create controller with default parameters
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", tf, costmap_ros);
+  controller->activate();
+  controller->newPathReceived(nav_msgs::msg::Path());
+
+  // Robot in the middle of the costmap
+  geometry_msgs::msg::TransformStamped costmap_transform;
+  costmap_transform.header.frame_id = "test_global_frame";
+  costmap_transform.child_frame_id = "test_robot_frame";
+  costmap_transform.transform.translation.x = 5.0;
+  costmap_transform.transform.translation.y = 5.0;
+  costmap_transform.transform.rotation.w = 1.0;
+
+  geometry_msgs::msg::PoseStamped motion_target;
+  motion_target.header.frame_id = "test_robot_frame";
+  motion_target.pose.orientation.w = 1.0;
+  nav_msgs::msg::Path trajectory;
+  geometry_msgs::msg::TwistStamped cmd_vel;
+
+  // The robot slows down near the target, but the simulation must still reach it
+  motion_target.pose.position.x = 1.0;
+  EXPECT_TRUE(controller->simulateTrajectory(motion_target, costmap_transform, trajectory,
+    cmd_vel));
+  ASSERT_FALSE(trajectory.poses.empty());
+  EXPECT_LE(
+    nav2_util::geometry_utils::euclidean_distance(
+      trajectory.poses.back().pose, motion_target.pose), 0.05);
+
+  // A wall between the robot and the target must invalidate the trajectory
+  auto costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  for (double y = 4.5; y <= 5.5; y += 0.05) {
+    ASSERT_TRUE(costmap->worldToMap(5.45, y, mx, my));
+    costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+  motion_target.pose.position.x = 0.5;
+  EXPECT_FALSE(
+    controller->simulateTrajectory(motion_target, costmap_transform, trajectory, cmd_vel));
+}
+
 TEST(GracefulControllerTest, computeVelocityCommandRegularBackwards) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
-  tf->setUsingDedicatedThread(true);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   // Set initial rotation false and allow backward to true
   nav2::declare_parameter_if_not_declared(
@@ -666,10 +993,10 @@ TEST(GracefulControllerTest, computeVelocityCommandRegularBackwards) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
@@ -687,7 +1014,7 @@ TEST(GracefulControllerTest, computeVelocityCommandRegularBackwards) {
   global_to_robot.transform.translation.x = robot_pose.pose.position.x;
   global_to_robot.transform.translation.y = robot_pose.pose.position.y;
   global_to_robot.transform.translation.z = robot_pose.pose.position.z;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan in a straight line from the robot
   nav_msgs::msg::Path plan;
@@ -733,7 +1060,7 @@ TEST(GracefulControllerTest, computeVelocityCommandRegularBackwards) {
 
 TEST(GracefulControllerTest, computeVelocityCommandFinal) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   // Create a costmap of 10x10 meters
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
@@ -746,10 +1073,10 @@ TEST(GracefulControllerTest, computeVelocityCommandFinal) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
@@ -767,7 +1094,7 @@ TEST(GracefulControllerTest, computeVelocityCommandFinal) {
   global_to_robot.transform.translation.x = robot_pose.pose.position.x;
   global_to_robot.transform.translation.y = robot_pose.pose.position.y;
   global_to_robot.transform.translation.z = robot_pose.pose.position.z;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan in a straight line from the robot
   nav_msgs::msg::Path plan;
@@ -821,7 +1148,7 @@ TEST(GracefulControllerTest, computeVelocityCommandFinal) {
 
 TEST(GracefulControllerTest, slowDownForObstacle) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   // Create a costmap of 10x10 meters
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
@@ -836,10 +1163,10 @@ TEST(GracefulControllerTest, slowDownForObstacle) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
 
   // Place an obstacle near the path
   auto costmap = costmap_ros->getCostmap();
@@ -863,9 +1190,9 @@ TEST(GracefulControllerTest, slowDownForObstacle) {
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
-  robot_pose.header.frame_id = "test_robot_frame";
-  robot_pose.pose.position.x = 0.0;
-  robot_pose.pose.position.y = 0.0;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
   robot_pose.pose.position.z = 0.0;
   robot_pose.pose.orientation = tf2::toMsg(tf2::Quaternion({0, 0, 1}, 0.0));
 
@@ -877,7 +1204,7 @@ TEST(GracefulControllerTest, slowDownForObstacle) {
   global_to_robot.transform.translation.x = 5.0;
   global_to_robot.transform.translation.y = 5.0;
   global_to_robot.transform.translation.z = 0.0;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan in a straight line from the robot
   nav_msgs::msg::Path plan;
@@ -928,7 +1255,7 @@ TEST(GracefulControllerTest, slowDownForObstacle) {
 
 TEST(GracefulControllerTest, computeVelocityCommandObstacleMargin) {
   auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
 
   // Create a costmap of 10x10 meters
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
@@ -943,10 +1270,10 @@ TEST(GracefulControllerTest, computeVelocityCommandObstacleMargin) {
 
   // Create controller
   auto controller = std::make_shared<GMControllerFixture>();
-  controller->configure(node, "test", tf, costmap_ros);
+  controller->configure(node, "test", transform_manager, costmap_ros);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap_ros, transform_manager);
   nav2_controller::SimpleGoalChecker checker;
   checker.initialize(node, "checker", costmap_ros);
 
@@ -967,9 +1294,9 @@ TEST(GracefulControllerTest, computeVelocityCommandObstacleMargin) {
 
   // Create the robot pose
   geometry_msgs::msg::PoseStamped robot_pose;
-  robot_pose.header.frame_id = "test_robot_frame";
-  robot_pose.pose.position.x = 0.0;
-  robot_pose.pose.position.y = 0.0;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
   robot_pose.pose.position.z = 0.0;
   robot_pose.pose.orientation = tf2::toMsg(tf2::Quaternion({0, 0, 1}, 0.0));
 
@@ -981,7 +1308,7 @@ TEST(GracefulControllerTest, computeVelocityCommandObstacleMargin) {
   global_to_robot.transform.translation.x = 5.0;
   global_to_robot.transform.translation.y = 5.0;
   global_to_robot.transform.translation.z = 0.0;
-  tf->setTransform(global_to_robot, "test", false);
+  transform_manager->getRawBuffer()->setTransform(global_to_robot, "test", false);
 
   // Set a plan in a straight line from the robot
   nav_msgs::msg::Path plan;
@@ -1067,6 +1394,343 @@ TEST(GracefulControllerTest, computeVelocityCommandObstacleMargin) {
 
   // It is likely to turn, so angular z should be non-zero (or larger than safe case)
   EXPECT_GT(std::abs(cmd_vel_risky.twist.angular.z), 1e-3);
+}
+
+TEST(GracefulControllerTest, computeVelocityCommandCollisionDetectionDisabled) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulCollisionDetectionDisabled");
+  auto tf = nav2::create_transform_manager(node);
+
+  nav2::declare_parameter_if_not_declared(
+    node, "test.use_collision_detection", rclcpp::ParameterValue(false));
+  nav2::declare_parameter_if_not_declared(
+    node, "test.slowdown_radius", rclcpp::ParameterValue(0.1));
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.05));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", tf, costmap_ros);
+  controller->activate();
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  // The goal is within max_lookahead, but outside the XY goal tolerance
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.poses.resize(1);
+  transformed_global_plan.poses[0].header = transformed_global_plan.header;
+  transformed_global_plan.poses[0].pose.position.x = 0.8;
+  transformed_global_plan.poses[0].pose.orientation.w = 1.0;
+  controller->newPathReceived(transformed_global_plan);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 5.8;
+  goal.pose.position.y = 5.0;
+  goal.pose.orientation.w = 1.0;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  // Approach validation must work when collision detection is disabled at startup
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  ASSERT_NO_THROW(
+    cmd_vel = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_TRUE(std::isfinite(cmd_vel.twist.linear.x));
+  EXPECT_TRUE(std::isfinite(cmd_vel.twist.angular.z));
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+  EXPECT_NEAR(cmd_vel.twist.angular.z, 0.0, 1e-6);
+
+  // A high-cost cell must not change the approach when collision detection is disabled
+  auto costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  ASSERT_TRUE(costmap->worldToMap(5.4, 5.0, mx, my));
+  costmap->setCost(mx, my, nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE);
+  controller->newPathReceived(transformed_global_plan);
+  geometry_msgs::msg::TwistStamped cmd_vel_high_cost;
+  ASSERT_NO_THROW(
+    cmd_vel_high_cost = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_DOUBLE_EQ(cmd_vel_high_cost.twist.linear.x, cmd_vel.twist.linear.x);
+  EXPECT_DOUBLE_EQ(cmd_vel_high_cost.twist.angular.z, cmd_vel.twist.angular.z);
+  costmap->setCost(mx, my, nav2_costmap_2d::FREE_SPACE);
+
+  // Enabling collision detection dynamically must also detect obstacles
+  auto params = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(), node->get_node_services_interface());
+  auto fut = params->set_parameters_atomically(
+    {rclcpp::Parameter("test.use_collision_detection", true)});
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node->get_node_base_interface(), fut),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_TRUE(fut.get().successful);
+
+  // Place a lethal cell at the first simulated pose
+  ASSERT_TRUE(costmap->worldToMap(5.05, 5.0, mx, my));
+  costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_THROW(
+    controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal),
+    nav2_core::NoValidControl);
+}
+
+TEST(GracefulControllerTest, computeVelocityCommandApproachFallbackUsesPlanHeading) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulApproachFallback");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  nav2::declare_parameter_if_not_declared(
+    node, "test.initial_rotation", rclcpp::ParameterValue(false));
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.05));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Small obstacle on the straight line to the goal: it blocks the approach shortcut, which
+  // ends facing the goal, but not the curve needed to end with the plan's heading
+  auto costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  for (double x = 5.2; x <= 5.3; x += 0.05) {
+    for (double y = 5.1; y <= 5.2; y += 0.05) {
+      ASSERT_TRUE(costmap->worldToMap(x, y, mx, my));
+      costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
+  }
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  // The goal is close, so the approach shortcut is tried first. The heading of the plan
+  // (1.5 rad) differs a lot from the heading towards the goal (atan2(0.3, 0.5))
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.poses.resize(1);
+  transformed_global_plan.poses[0].header = transformed_global_plan.header;
+  transformed_global_plan.poses[0].pose.position.x = 0.5;
+  transformed_global_plan.poses[0].pose.position.y = 0.3;
+  transformed_global_plan.poses[0].pose.orientation = tf2::toMsg(tf2::Quaternion({0, 0, 1}, 1.5));
+  controller->newPathReceived(transformed_global_plan);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 5.5;
+  goal.pose.position.y = 5.3;
+  goal.pose.orientation = transformed_global_plan.poses[0].pose.orientation;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  // The fallback must try the plan's own heading instead of repeating the blocked shortcut
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  EXPECT_NO_THROW(
+    cmd_vel = controller->computeVelocityCommands(
+      robot_pose, robot_velocity, &checker, transformed_global_plan, goal));
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+}
+
+/**
+ * @brief Outcome of one call to validateTargetPoseOnApproach.
+ */
+struct ApproachOutcome
+{
+  /** @brief Return value of validateTargetPoseOnApproach. */
+  bool valid;
+  /** @brief Yaw of the target pose before the call. */
+  double yaw_before;
+  /** @brief Yaw of the target pose after the call. */
+  double yaw_after;
+};
+
+/**
+ * @brief Call validateTargetPoseOnApproach on a target close to the goal.
+ *
+ * @param target_x X of the target in the robot frame.
+ * @param target_y Y of the target in the robot frame.
+ * @param allow_backward Whether the controller may drive backwards.
+ * @param blocked Whether a lethal wall is placed between the robot and the target.
+ * @return The return value and the yaw of the target pose before and after the call.
+ */
+ApproachOutcome runApproachValidation(
+  double target_x, double target_y, bool allow_backward, bool blocked)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("testGraceful");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  nav2::declare_parameter_if_not_declared(
+    node, "test.initial_rotation", rclcpp::ParameterValue(false));
+  nav2::declare_parameter_if_not_declared(
+    node, "test.prefer_final_rotation", rclcpp::ParameterValue(true));
+  nav2::declare_parameter_if_not_declared(
+    node, "test.allow_backward", rclcpp::ParameterValue(allow_backward));
+
+  // Create a costmap of 10x10 meters
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.1));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Robot at (5, 5) facing +x in the costmap frame
+  geometry_msgs::msg::TransformStamped costmap_transform;
+  costmap_transform.header.frame_id = "test_global_frame";
+  costmap_transform.child_frame_id = "test_robot_frame";
+  costmap_transform.transform.translation.x = 5.0;
+  costmap_transform.transform.translation.y = 5.0;
+  costmap_transform.transform.rotation.w = 1.0;
+
+  if (blocked) {
+    // Wall across the way to the target, wide enough to stop any heading
+    auto costmap = costmap_ros->getCostmap();
+    unsigned int mx, my;
+    double wall_x = 5.0 + 0.6 * target_x;
+    for (double wall_y = 4.0; wall_y <= 6.5; wall_y += 0.05) {
+      costmap->worldToMap(wall_x, wall_y, mx, my);
+      costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
+  }
+
+  // The plan's own heading (0.2 rad) differs from the heading towards the target
+  geometry_msgs::msg::PoseStamped target_pose;
+  target_pose.header.frame_id = "test_robot_frame";
+  target_pose.pose.position.x = target_x;
+  target_pose.pose.position.y = target_y;
+  target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion({0, 0, 1}, 0.2));
+
+  ApproachOutcome outcome;
+  outcome.yaw_before = tf2::getYaw(target_pose.pose.orientation);
+
+  nav_msgs::msg::Path trajectory;
+  geometry_msgs::msg::TwistStamped cmd_vel;
+  double dist_to_target = std::hypot(target_x, target_y);
+  outcome.valid = controller->validateTargetPoseOnApproach(
+    target_pose, dist_to_target, dist_to_target, trajectory, costmap_transform, cmd_vel);
+  outcome.yaw_after = tf2::getYaw(target_pose.pose.orientation);
+  return outcome;
+}
+
+TEST(GracefulControllerTest, validateTargetPoseOnApproachKeepsPoseWhenBlocked) {
+  auto outcome = runApproachValidation(0.5, 0.3, false, true);
+
+  // The target is blocked, so the approach check fails and the caller falls back to the
+  // original heading of the plan: the pose must not carry the shortcut heading
+  EXPECT_FALSE(outcome.valid);
+  EXPECT_NEAR(outcome.yaw_after, outcome.yaw_before, 1e-6);
+}
+
+TEST(GracefulControllerTest, validateTargetPoseOnApproachKeepsPoseWhenBlockedBackwards) {
+  auto outcome = runApproachValidation(-0.5, 0.3, true, true);
+
+  // A failed attempt must not leave the heading flipped by PI for the reversing fallback
+  EXPECT_FALSE(outcome.valid);
+  EXPECT_NEAR(outcome.yaw_after, outcome.yaw_before, 1e-6);
+}
+
+TEST(GracefulControllerTest, validateTargetPoseOnApproachWritesHeadingOnSuccess) {
+  auto outcome = runApproachValidation(0.5, 0.3, false, false);
+
+  // On success the pose carries the shortcut heading, pointing at the target
+  EXPECT_TRUE(outcome.valid);
+  EXPECT_NEAR(outcome.yaw_after, std::atan2(0.3, 0.5), 1e-6);
+}
+
+TEST(GracefulControllerTest, computeVelocityCommandUnsafeApproachDoesNotHideSafeOnes) {
+  auto node = std::make_shared<nav2::LifecycleNode>("testGracefulUnsafeApproach");
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  // Create a costmap of 10x10 meters with a polygonal footprint
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("test_costmap");
+  costmap_ros->declare_parameter("global_frame", rclcpp::ParameterValue("test_global_frame"));
+  costmap_ros->declare_parameter("robot_base_frame", rclcpp::ParameterValue("test_robot_frame"));
+  costmap_ros->declare_parameter("width", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("height", rclcpp::ParameterValue(10));
+  costmap_ros->declare_parameter("resolution", rclcpp::ParameterValue(0.05));
+  costmap_ros->declare_parameter(
+    "footprint", rclcpp::ParameterValue("[[-0.2, -0.2], [0.2, -0.2], [0.2, 0.2], [-0.2, 0.2]]"));
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+
+  // Create controller
+  auto controller = std::make_shared<GMControllerFixture>();
+  controller->configure(node, "test", transform_manager, costmap_ros);
+  controller->activate();
+
+  // Small slowdown radius so the simulated trajectories reach their targets
+  auto params = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(), node->get_node_services_interface());
+  auto fut = params->set_parameters_atomically(
+    {rclcpp::Parameter("test.prefer_final_rotation", true),
+      rclcpp::Parameter("test.slowdown_radius", 0.1)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), fut);
+
+  // A single inscribed cell in the straight approach: valid for a polygonal footprint,
+  // but unsafe. It makes the straight approach (the fastest one) risky and unsafe.
+  auto costmap = costmap_ros->getCostmap();
+  unsigned int mx, my;
+  ASSERT_TRUE(costmap->worldToMap(5.4, 5.0, mx, my));
+  costmap->setCost(mx, my, nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE);
+
+  // Robot in the middle of the costmap
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "test_global_frame";
+  robot_pose.pose.position.x = 5.0;
+  robot_pose.pose.position.y = 5.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  // Straight plan of 0.8 m in the robot frame, shorter than max_lookahead (approaching goal)
+  nav_msgs::msg::Path transformed_global_plan;
+  transformed_global_plan.header.frame_id = "test_robot_frame";
+  transformed_global_plan.poses.resize(9);
+  for (size_t i = 0; i < transformed_global_plan.poses.size(); ++i) {
+    transformed_global_plan.poses[i].header = transformed_global_plan.header;
+    transformed_global_plan.poses[i].pose.position.x = 0.1 * static_cast<double>(i);
+    transformed_global_plan.poses[i].pose.orientation.w = 1.0;
+  }
+  controller->newPathReceived(transformed_global_plan);
+
+  geometry_msgs::msg::PoseStamped goal;
+  goal.header = robot_pose.header;
+  goal.pose.position.x = 5.8;
+  goal.pose.position.y = 5.0;
+  goal.pose.orientation.w = 1.0;
+  geometry_msgs::msg::Twist robot_velocity;
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap_ros);
+
+  auto cmd_vel = controller->computeVelocityCommands(
+    robot_pose, robot_velocity, &checker, transformed_global_plan, goal);
+
+  // The straight approach is discarded and a safe curved one is selected
+  EXPECT_GT(cmd_vel.twist.linear.x, 0.0);
+  EXPECT_GT(std::abs(cmd_vel.twist.angular.z), 1e-3);
 }
 
 int main(int argc, char ** argv)

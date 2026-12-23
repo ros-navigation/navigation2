@@ -12,25 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <memory>
 #include <cmath>
-#include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_util/robot_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "geometry_msgs/msg/pose_stamped.hpp"
-#include "gtest/gtest.h"
 
-TEST(RobotUtils, LookupExceptionError)
-{
-  rclcpp::init(0, nullptr);
-  auto node = std::make_shared<nav2::LifecycleNode>("name");
-  geometry_msgs::msg::PoseStamped global_pose;
-  nav2::TransformBuffer tf(node->get_clock());
-  ASSERT_FALSE(nav2_util::getCurrentPose(global_pose, tf, "map", "base_link", 0.1));
-  global_pose.header.frame_id = "base_link";
-  ASSERT_FALSE(nav2_util::transformPoseInTargetFrame(global_pose, global_pose, tf, "map", 0.1));
-  rclcpp::shutdown();
-}
+#include "nav2_util/robot_utils.hpp"
+#include "gtest/gtest.h"
 
 TEST(RobotUtils, validateTwist)
 {

@@ -22,12 +22,12 @@
 #include "nav_msgs/msg/path.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_behavior_tree/bt_utils.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "behaviortree_cpp/action_node.h"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
 
 namespace nav2_behavior_tree
 {
@@ -78,8 +78,8 @@ private:
   BT::NodeStatus tick() override;
 
   std::string global_frame_, robot_base_frame_;
-  nav2::TransformBuffer::SharedPtr tf_;
-  double transform_tolerance_{0.1};
+  nav2::TransformManager::SharedPtr transform_manager_;
+  double transform_staleness_threshold_{0.0};
 };
 
 }  // namespace nav2_behavior_tree

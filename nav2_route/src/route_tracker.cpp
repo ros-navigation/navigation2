@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_route/route_tracker.hpp"
 
 #include "nav2_ros_common/rate.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
 
 namespace nav2_route
 {
 
 void RouteTracker::configure(
   nav2::LifecycleNode::SharedPtr node,
-  nav2::TransformBuffer::SharedPtr tf_buffer,
+  nav2::TransformManager::SharedPtr transform_manager,
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
   std::shared_ptr<ActionServerTrack> action_server,
   const std::string & route_frame,
@@ -34,12 +34,14 @@ void RouteTracker::configure(
   route_frame_ = route_frame;
   base_frame_ = base_frame;
   action_server_ = action_server;
-  tf_buffer_ = tf_buffer;
+  transform_manager_ = transform_manager;
 
   radius_threshold_ = node->declare_or_get_parameter("radius_to_achieve_node", 2.0);
   boundary_radius_threshold_ = node->declare_or_get_parameter(
     "boundary_radius_to_achieve_node", 1.0);
   tracker_update_rate_ = node->declare_or_get_parameter("tracker_update_rate", 50.0);
+  transform_staleness_threshold_ = node->declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   aggregate_blocked_ids_ = node->declare_or_get_parameter(
     "aggregate_blocked_ids", false);
 
@@ -48,11 +50,14 @@ void RouteTracker::configure(
 
 geometry_msgs::msg::PoseStamped RouteTracker::getRobotPose()
 {
-  geometry_msgs::msg::PoseStamped pose;
-  if (!nav2_util::getCurrentPose(pose, *tf_buffer_, route_frame_, base_frame_)) {
-    throw nav2_core::RouteTFError("Unable to get robot pose in route frame: " + route_frame_);
+  std::string pose_result_error;
+  const auto pose_result = transform_manager_->getLatestPose(
+    route_frame_, base_frame_, transform_staleness_threshold_, &pose_result_error);
+  if (!pose_result) {
+    throw nav2_core::RouteTFError("Unable to get robot pose in route frame: " + route_frame_ +
+        ": " + pose_result_error);
   }
-  return pose;
+  return *pose_result;
 }
 
 bool RouteTracker::nodeAchieved(
@@ -142,6 +147,11 @@ void RouteTracker::publishFeedback(
   action_server_->publish_feedback(std::move(feedback));
 }
 
+void RouteTracker::reset()
+{
+  operations_manager_->reset();
+}
+
 TrackerResult RouteTracker::trackRoute(
   const Route & route, const nav_msgs::msg::Path & path,
   ReroutingState & rerouting_info)
@@ -210,11 +220,13 @@ TrackerResult RouteTracker::trackRoute(
       return TrackerResult::COMPLETED;
     }
 
-    if ((status_change || !ops_result.operations_triggered.empty()) && state.current_edge) {
+    if (status_change || !ops_result.operations_triggered.empty()) {
       publishFeedback(
         false,  // No rerouting occurred
-        state.next_node->nodeid, state.last_node->nodeid,
-        state.current_edge->edgeid, ops_result.operations_triggered);
+        state.next_node->nodeid,
+        state.last_node ? state.last_node->nodeid : 0,
+        state.current_edge ? state.current_edge->edgeid : 0,
+        ops_result.operations_triggered);
     }
 
     if (ops_result.reroute) {

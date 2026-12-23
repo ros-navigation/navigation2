@@ -39,6 +39,7 @@
 #include <memory>
 #include <iostream>
 #include <fstream>
+#include <cstdint>
 
 #include "yaml-cpp/yaml.h"
 #include "nav2_map_server/map_io.hpp"
@@ -86,6 +87,29 @@ protected:
     save_parameters.mode = MapMode::Trinary;
   }
 
+  // Write a single-row binary PGM holding the given gray levels
+  // Input: file_name, grays
+  // Output: full path of the written file
+  std::string writeGrayPgm(const std::string & file_name, const std::vector<uint8_t> & grays)
+  {
+    const std::string file_path = path(g_tmp_dir) / path(file_name);
+    std::ofstream out(file_path, std::ios::binary);
+    out << "P5\n" << grays.size() << " 1\n255\n";
+    out.write(reinterpret_cast<const char *>(grays.data()), grays.size());
+    out.close();
+    return file_path;
+  }
+
+  // Build a map holding every gray level once, in ascending order
+  std::vector<uint8_t> grayGradient()
+  {
+    std::vector<uint8_t> grays(256);
+    for (unsigned int i = 0; i < grays.size(); i++) {
+      grays[i] = static_cast<uint8_t>(i);
+    }
+    return grays;
+  }
+
   // Check that map_msg corresponds to reference pattern
   // Input: map_msg
   void verifyMapMsg(const nav_msgs::msg::OccupancyGrid & map_msg)
@@ -126,6 +150,27 @@ TEST_F(MapIOTester, loadSaveValidPGM)
   ASSERT_EQ(status, LOAD_MAP_SUCCESS);
 
   verifyMapMsg(map_msg);
+}
+
+// Save a map whose resolution needs more than 3 decimals and check that loading
+// it back gives the same resolution
+TEST_F(MapIOTester, saveKeepsFineResolution)
+{
+  LoadParameters loadParameters;
+  fillLoadParameters(path(TEST_DIR) / path(g_valid_pgm_file), loadParameters);
+
+  nav_msgs::msg::OccupancyGrid map_msg;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+  map_msg.info.resolution = 0.0125;
+
+  SaveParameters saveParameters;
+  fillSaveParameters(path(g_tmp_dir) / path(g_valid_map_name), "pgm", saveParameters);
+  ASSERT_TRUE(saveMapToFile(map_msg, saveParameters));
+
+  LoadParameters savedParameters;
+  ASSERT_NO_THROW(
+    savedParameters = loadMapYaml(path(g_tmp_dir) / path(g_valid_yaml_file)));
+  EXPECT_FLOAT_EQ(savedParameters.resolution, 0.0125);
 }
 
 // Load a valid reference PNG file. Check obtained OccupancyGrid message for consistency:
@@ -223,6 +268,128 @@ TEST_F(MapIOTester, loadSaveMapModes)
   verifyMapMsg(map_msg);
 }
 
+// Saving in Scale mode must invert the loader's threshold scaling, otherwise
+// in-between occupancy values are silently rescaled on every round trip.
+TEST_F(MapIOTester, saveScaleModeRoundTripsIntermediateValues)
+{
+  nav_msgs::msg::OccupancyGrid map_msg;
+  map_msg.header.frame_id = "map";
+  map_msg.info.width = 101;
+  map_msg.info.height = 1;
+  map_msg.info.resolution = g_valid_image_res;
+  map_msg.info.origin.position.x = 0.0;
+  map_msg.info.origin.position.y = 0.0;
+  map_msg.info.origin.orientation.w = 1.0;
+  map_msg.data.resize(101);
+  for (int i = 0; i < 101; i++) {
+    map_msg.data[i] = static_cast<int8_t>(i);
+  }
+
+  SaveParameters save_parameters;
+  fillSaveParameters(path(g_tmp_dir) / path("scale_roundtrip"), "png", save_parameters);
+  save_parameters.mode = MapMode::Scale;
+  ASSERT_TRUE(saveMapToFile(map_msg, save_parameters));
+
+  nav_msgs::msg::OccupancyGrid loaded;
+  ASSERT_EQ(
+    loadMapFromYaml(path(g_tmp_dir) / path("scale_roundtrip.yaml"), loaded),
+    LOAD_MAP_SUCCESS);
+  ASSERT_EQ(loaded.info.width, 101u);
+  for (int i = 0; i < 101; i++) {
+    EXPECT_EQ(static_cast<int>(loaded.data[i]), i);
+  }
+}
+
+// Load a map holding every gray level in Scale mode. Gray levels between the two
+// thresholds must be interpolated onto [0, 100] rather than collapsed onto the
+// extremes, and the thresholds themselves must land on an exact gray level.
+TEST_F(MapIOTester, loadScaleModeInterpolatesInBetweenValues)
+{
+  const std::vector<uint8_t> grays = grayGradient();
+  const std::string gradient_file = writeGrayPgm("gradient_map.pgm", grays);
+
+  // 1. Load the gradient in Scale mode
+  LoadParameters loadParameters;
+  fillLoadParameters(gradient_file, loadParameters);
+  loadParameters.mode = MapMode::Scale;
+
+  nav_msgs::msg::OccupancyGrid map_msg;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+  ASSERT_EQ(static_cast<size_t>(map_msg.info.width), grays.size());
+  ASSERT_EQ(static_cast<size_t>(map_msg.info.height), 1u);
+
+  // 2. Both extremes, the gray level each threshold falls on, and the midpoint
+  EXPECT_EQ(static_cast<int>(map_msg.data[0]), 100);
+  EXPECT_EQ(static_cast<int>(map_msg.data[89]), 100);
+  EXPECT_EQ(static_cast<int>(map_msg.data[90]), 99);
+  EXPECT_EQ(static_cast<int>(map_msg.data[147]), 50);
+  EXPECT_EQ(static_cast<int>(map_msg.data[204]), 1);
+  EXPECT_EQ(static_cast<int>(map_msg.data[205]), 0);
+  EXPECT_EQ(static_cast<int>(map_msg.data[255]), 0);
+
+  // 3. The scaled values decrease monotonically and stay inside [0, 100]
+  unsigned int in_between_count = 0;
+  for (unsigned int i = 0; i < grays.size(); i++) {
+    EXPECT_GE(static_cast<int>(map_msg.data[i]), 0) << "at gray level " << i;
+    EXPECT_LE(static_cast<int>(map_msg.data[i]), 100) << "at gray level " << i;
+    if (i > 0) {
+      EXPECT_LE(map_msg.data[i], map_msg.data[i - 1]) << "at gray level " << i;
+    }
+    if (map_msg.data[i] > 0 && map_msg.data[i] < 100) {
+      in_between_count++;
+    }
+  }
+  EXPECT_EQ(in_between_count, 115u);
+
+  // 4. Negating the image classifies the same gradient from the opposite end
+  loadParameters.negate = true;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+
+  EXPECT_EQ(static_cast<int>(map_msg.data[0]), 0);
+  EXPECT_EQ(static_cast<int>(map_msg.data[108]), 50);
+  EXPECT_EQ(static_cast<int>(map_msg.data[165]), 99);
+  EXPECT_EQ(static_cast<int>(map_msg.data[166]), 100);
+  EXPECT_EQ(static_cast<int>(map_msg.data[255]), 100);
+}
+
+// Trinary mode shares the classification of Scale mode but has no in-between band:
+// every gray level between the thresholds must come back as UNKNOWN.
+TEST_F(MapIOTester, loadTrinaryModeMarksInBetweenUnknown)
+{
+  const std::string gradient_file = writeGrayPgm("gradient_map.pgm", grayGradient());
+
+  LoadParameters loadParameters;
+  fillLoadParameters(gradient_file, loadParameters);
+
+  nav_msgs::msg::OccupancyGrid map_msg;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+
+  EXPECT_EQ(static_cast<int>(map_msg.data[89]), 100);
+  EXPECT_EQ(static_cast<int>(map_msg.data[90]), -1);
+  EXPECT_EQ(static_cast<int>(map_msg.data[147]), -1);
+  EXPECT_EQ(static_cast<int>(map_msg.data[205]), -1);
+  EXPECT_EQ(static_cast<int>(map_msg.data[206]), 0);
+}
+
+// The thresholds are compared in float against (1 - gray/255). Rewriting that
+// comparison to work on raw gray values instead is equivalent in real arithmetic
+// but rounds differently, which flips the classification of the pixel sitting on
+// the threshold. Pin that pixel so such a rewrite cannot slip through.
+TEST_F(MapIOTester, loadClassifiesThresholdBoundaryExactly)
+{
+  const std::string boundary_file = writeGrayPgm("boundary_map.pgm", {126, 127});
+
+  LoadParameters loadParameters;
+  fillLoadParameters(boundary_file, loadParameters);
+  loadParameters.occupied_thresh = 129.0 / 255.0;
+
+  nav_msgs::msg::OccupancyGrid map_msg;
+  ASSERT_NO_THROW(loadMapFromFile(loadParameters, map_msg));
+
+  EXPECT_EQ(static_cast<int>(map_msg.data[0]), 100);
+  EXPECT_EQ(static_cast<int>(map_msg.data[1]), -1);
+}
+
 // Try to load an invalid file with different ways.
 // Succeeds if all cases are got expected fail behaviours.
 TEST_F(MapIOTester, loadInvalidFile)
@@ -301,6 +468,26 @@ TEST_F(MapIOTester, loadInvalidYAML)
 {
   LoadParameters loadParameters;
   ASSERT_ANY_THROW(loadParameters = loadMapYaml(path(TEST_DIR) / path("invalid_file.yaml")));
+}
+
+TEST_F(MapIOTester, loadTildeYAMLWithRelativeImage)
+{
+  const char * current_home = std::getenv("HOME");
+  const std::string saved_home = current_home == nullptr ? "" : current_home;
+  ASSERT_EQ(setenv("HOME", TEST_DIR, 1), 0);
+
+  LoadParameters load_parameters;
+  EXPECT_NO_THROW(load_parameters = loadMapYaml("~/testmap.yaml"));
+
+  if (current_home == nullptr) {
+    unsetenv("HOME");
+  } else {
+    setenv("HOME", saved_home.c_str(), 1);
+  }
+
+  EXPECT_EQ(
+    load_parameters.image_file_name,
+    (path(TEST_DIR) / path(g_valid_png_file)).string());
 }
 
 TEST(HomeUserExpanderTestSuite, homeUserExpanderShouldNotChangeInputStringWhenShorterThanTwo)

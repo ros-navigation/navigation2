@@ -18,7 +18,7 @@
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_msgs/srv/is_path_valid.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/utilities.hpp"
 #include "planner_tester.hpp"
 
 using nav2_system_tests::PlannerTester;
@@ -31,6 +31,7 @@ TEST(testIsPathValid, testIsPathValid)
   planner_tester->loadSimpleCostmap(TestCostmap::top_left_obstacle);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -96,6 +97,7 @@ TEST(testIsPathValid, testInvalidPoseIndices)
   planner_tester->loadSimpleCostmap(TestCostmap::top_left_obstacle);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -125,6 +127,7 @@ TEST(testIsPathValid, testCustomFootprint)
   planner_tester->loadSimpleCostmap(TestCostmap::open_space);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -153,6 +156,7 @@ TEST(testIsPathValid, testInvalidFootprint)
   planner_tester->loadSimpleCostmap(TestCostmap::open_space);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -179,6 +183,7 @@ TEST(testIsPathValid, testLayerName)
   planner_tester->loadSimpleCostmap(TestCostmap::open_space);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -206,6 +211,7 @@ TEST(testIsPathValid, testEmptyLayerName)
   planner_tester->loadSimpleCostmap(TestCostmap::open_space);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -233,6 +239,7 @@ TEST(testIsPathValid, testFootprintCollisionChecking)
   planner_tester->loadSimpleCostmap(TestCostmap::top_left_obstacle);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -264,6 +271,7 @@ TEST(testIsPathValid, testStopAtFirstCollision)
   planner_tester->loadSimpleCostmap(TestCostmap::top_left_obstacle);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -301,6 +309,7 @@ TEST(testIsPathValid, testMaxLookaheadDistance)
   planner_tester->loadSimpleCostmap(TestCostmap::top_left_obstacle);
 
   nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
   unsigned int max_cost = 253;
   bool consider_unknown_as_obstacle = false;
 
@@ -328,6 +337,7 @@ TEST(testIsPathValid, testMaxLookaheadDistance)
 
   // Now create a path that goes through the obstacle area
   nav_msgs::msg::Path obstacle_path;
+  obstacle_path.header.frame_id = "map";
   for (float i = 0; i < 10; i += 1.0) {
     for (float j = 0; j < 10; j += 1.0) {
       geometry_msgs::msg::PoseStamped pose;

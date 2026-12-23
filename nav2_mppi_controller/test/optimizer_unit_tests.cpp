@@ -17,10 +17,12 @@
 #include <thread>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_mppi_controller/optimizer.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Tests main optimizer functions
 
@@ -264,6 +266,28 @@ public:
   }
 };
 
+TEST(OptimizerTests, DefaultInvalidInitialSize)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("mppic.batch_size", rclcpp::ParameterValue(100001));
+  node->declare_parameter("mppic.time_steps", rclcpp::ParameterValue(1001));
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "test";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto transform_manager = nav2::create_transform_manager(node);
+
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+  EXPECT_EQ(optimizer_tester.grabSettings().batch_size, 1000u);
+  EXPECT_EQ(optimizer_tester.grabSettings().time_steps, 56u);
+}
+
 TEST(OptimizerTests, BasicInitializedFunctions)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("my_node");
@@ -280,12 +304,22 @@ TEST(OptimizerTests, BasicInitializedFunctions)
     "mppic.omni.plugin", rclcpp::ParameterValue("mppi::OmniMotionModel"));
   auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
     "dummy_costmap", "", true);
-  std::string name = "test";
+  std::string name = "mppic";
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+  param_handler.start();
+
+  auto result = node->set_parameter(rclcpp::Parameter("mppic.batch_size", 0));
+  EXPECT_FALSE(result.successful);
+  result = node->set_parameter(rclcpp::Parameter("mppic.batch_size", 100001));
+  EXPECT_FALSE(result.successful);
+  result = node->set_parameter(rclcpp::Parameter("mppic.time_steps", 0));
+  EXPECT_FALSE(result.successful);
+  result = node->set_parameter(rclcpp::Parameter("mppic.time_steps", 1001));
+  EXPECT_FALSE(result.successful);
 
   // Test value of ax_min, ay_min it should be negative
   auto & constraints = optimizer_tester.getControlConstraints();
@@ -330,8 +364,8 @@ TEST(OptimizerTests, TestOptimizerMotionModels)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Diff Drive should be non-holonomic
   optimizer_tester.resetMotionModel();
@@ -370,8 +404,8 @@ TEST(OptimizerTests, setOffsetTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test offsets are properly set based on relationship of model_dt and controller period
   // Also tests getting set model_dt parameter.
@@ -397,8 +431,8 @@ TEST(OptimizerTests, resetTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Tests resetting the full state of all the functions after filling with garbage
   optimizer_tester.fillOptimizerWithGarbage();
@@ -421,14 +455,17 @@ TEST(OptimizerTests, FallbackTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test fallback logic, also tests getting set param retry_attempt_limit
   // Because retry set to 2, it should attempt soft resets 2x before throwing exception
-  // for hard reset
+  // for hard reset.
+  // A successful cycle on another optimizer must not reset this one.
   EXPECT_FALSE(optimizer_tester.fallbackWrapper(false));
   EXPECT_TRUE(optimizer_tester.fallbackWrapper(true));
+  OptimizerTester other_optimizer;
+  EXPECT_FALSE(other_optimizer.fallbackWrapper(false));
   EXPECT_TRUE(optimizer_tester.fallbackWrapper(true));
   EXPECT_THROW(optimizer_tester.fallbackWrapper(true), std::runtime_error);
 }
@@ -449,8 +486,8 @@ TEST(OptimizerTests, PrepareTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test Prepare function to set the state of the robot pose/speed on new cycle
   // Populate the contents with things easily identifiable if correct
@@ -487,8 +524,8 @@ TEST_P(OptimizerIterationTests, CostsOnlyIncludeLatestRollouts)
   std::string name = "test";
   ParametersHandler param_handler(node, name);
   costmap_ros->on_configure(rclcpp_lifecycle::State{});
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   geometry_msgs::msg::PoseStamped pose;
   pose.pose.orientation.w = 1.0;
@@ -536,8 +573,8 @@ TEST(OptimizerTests, shiftControlSequenceTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test shiftControlSequence by setting the 2nd value to something unique to neighbors
   auto & sequence = optimizer_tester.grabControlSequence();
@@ -583,8 +620,8 @@ TEST(OptimizerTests, SpeedLimitTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test Speed limits API
   auto [v_min, v_max] = optimizer_tester.getVelLimits();
@@ -608,6 +645,98 @@ TEST(OptimizerTests, SpeedLimitTests)
   EXPECT_NEAR(v_min5, -0.5249, 1e-2);
 }
 
+TEST(OptimizerTests, SpeedLimitReverseOnlyTests)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter("mppic.batch_size", rclcpp::ParameterValue(1000));
+  node->declare_parameter("mppic.time_steps", rclcpp::ParameterValue(50));
+  node->declare_parameter("mppic.vx_max", rclcpp::ParameterValue(0.0));
+  node->declare_parameter("mppic.vx_min", rclcpp::ParameterValue(-0.30));
+  node->declare_parameter("mppic.wz_max", rclcpp::ParameterValue(1.9));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "test";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+
+  const auto base = optimizer_tester.getBaseConstraints();
+  EXPECT_EQ(base.vx_max, 0.0f);
+  EXPECT_EQ(base.vx_min, -0.30f);
+
+  // Absolute limit on a reverse-only base is relative to |vx_min|
+  optimizer_tester.setSpeedLimit(0.2, false);
+  const auto & c = optimizer_tester.getControlConstraints();
+  const double ratio = 0.2 / 0.30;
+  EXPECT_TRUE(std::isfinite(c.vx_max));
+  EXPECT_TRUE(std::isfinite(c.vx_min));
+  EXPECT_TRUE(std::isfinite(c.vy));
+  EXPECT_TRUE(std::isfinite(c.wz));
+  EXPECT_EQ(c.vx_max, 0.0f);
+  EXPECT_NEAR(c.vx_min, -0.2, 1e-4);
+  EXPECT_NEAR(c.vy, base.vy * ratio, 1e-4);
+  EXPECT_NEAR(c.wz, 1.9 * ratio, 1e-4);
+  EXPECT_TRUE(optimizer_tester.isSpeedLimitActiveWrapper());
+
+  // Clearing the limit restores the base constraints
+  optimizer_tester.setSpeedLimit(nav2_costmap_2d::NO_SPEED_LIMIT, false);
+  EXPECT_EQ(c.vx_max, 0.0f);
+  EXPECT_EQ(c.vx_min, -0.30f);
+  EXPECT_EQ(c.wz, 1.9f);
+  EXPECT_FALSE(optimizer_tester.isSpeedLimitActiveWrapper());
+}
+
+TEST(OptimizerTests, SpeedLimitZeroLinearVelocityTests)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter("mppic.batch_size", rclcpp::ParameterValue(1000));
+  node->declare_parameter("mppic.time_steps", rclcpp::ParameterValue(50));
+  node->declare_parameter("mppic.vx_max", rclcpp::ParameterValue(0.0));
+  node->declare_parameter("mppic.vx_min", rclcpp::ParameterValue(0.0));
+  node->declare_parameter("mppic.wz_max", rclcpp::ParameterValue(1.9));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "test";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+
+  const auto base = optimizer_tester.getBaseConstraints();
+  const auto & c = optimizer_tester.getControlConstraints();
+
+  // An absolute limit cannot be applied when vx_max and vx_min are both zero:
+  // the update is rejected and the constraints are left untouched
+  optimizer_tester.setSpeedLimit(0.2, false);
+  EXPECT_EQ(c.vx_max, 0.0f);
+  EXPECT_EQ(c.vx_min, 0.0f);
+  EXPECT_EQ(c.vy, base.vy);
+  EXPECT_EQ(c.wz, base.wz);
+  EXPECT_FALSE(optimizer_tester.isSpeedLimitActiveWrapper());
+
+  // A rejected update keeps the previously applied limit instead of resetting it
+  optimizer_tester.setSpeedLimit(50.0, true);
+  EXPECT_NEAR(c.wz, base.wz * 0.5, 1e-4);
+  optimizer_tester.setSpeedLimit(0.2, false);
+  EXPECT_EQ(c.vx_max, 0.0f);
+  EXPECT_EQ(c.vx_min, 0.0f);
+  EXPECT_NEAR(c.vy, base.vy * 0.5, 1e-4);
+  EXPECT_NEAR(c.wz, base.wz * 0.5, 1e-4);
+  EXPECT_TRUE(std::isfinite(c.vy));
+  EXPECT_TRUE(std::isfinite(c.wz));
+}
+
 TEST(OptimizerTests, applyControlSequenceConstraintsTests)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("my_node");
@@ -629,8 +758,8 @@ TEST(OptimizerTests, applyControlSequenceConstraintsTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test constraints being applied to ensure feasibility of trajectories
   // Also tests param get of set vx/vy/wz min/maxes
@@ -707,8 +836,8 @@ TEST(OptimizerTests, updateStateVelocitiesTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test settings of the state to the initial robot speed to start rollout
   // Set model to omni to consider holonomic vy elements
@@ -738,8 +867,8 @@ TEST(OptimizerTests, getControlFromSequenceAsTwistTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Test conversion of control sequence into a Twist command to execute
   auto & sequence = optimizer_tester.grabControlSequence();
@@ -779,8 +908,8 @@ TEST(OptimizerTests, integrateStateVelocitiesTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
   optimizer_tester.resetMotionModel();
   optimizer_tester.testSetOmniModel();
 
@@ -849,8 +978,8 @@ TEST(OptimizerTests, TestGetters)
   ParametersHandler param_handler(node, test);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
   EXPECT_EQ(optimizer_tester.getSettings().model_dt, 0.05f);
 }
 
@@ -876,8 +1005,8 @@ TEST(OptimizerTests, Omni_openLoopMppiTest)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
   optimizer_tester.resetMotionModel();
   optimizer_tester.testSetOmniModel();
 
@@ -950,8 +1079,8 @@ TEST(OptimizerTests, SpeedLimitDynamicParameterGuard)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
 
   // Start the parameter handler to enable dynamic parameter callbacks
   param_handler.start();
@@ -1018,8 +1147,8 @@ TEST(OptimizerTests, InterIterationConstraintsTests)
   ParametersHandler param_handler(node, name);
   rclcpp_lifecycle::State lstate;
   costmap_ros->on_configure(lstate);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  optimizer_tester.initialize(node, "mppic", costmap_ros, tf_buffer, &param_handler);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
   optimizer_tester.resetMotionModel();
   optimizer_tester.testSetOmniModel();
 

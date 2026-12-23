@@ -13,12 +13,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "nav2_ros_common/rate.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/following_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
 
@@ -45,7 +46,7 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   params_ = param_handler_->getParams();
 
   vel_publisher_ = std::make_unique<nav2_util::TwistPublisher>(node, "cmd_vel");
-  tf2_buffer_ = nav2::create_transform_buffer(node);
+  transform_manager_ = nav2::create_transform_manager(node);
 
   // Create odom subscriber for backward blind docking
   odom_sub_ = std::make_unique<nav2_util::OdomSmoother>(node, params_->odom_duration,
@@ -55,26 +56,14 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   following_action_server_ = node->create_action_server<FollowObject>(
     "follow_object",
     std::bind(&FollowingServer::followObject, this),
-    nullptr, nullptr, std::chrono::milliseconds(500),
+    nullptr, std::chrono::milliseconds(500),
     true);
 
   // Create the controller
-  // Note: Collision detection is not supported in following server so we force it off
-  // and warn if the user has it enabled (from launch file or parameter file)
-  controller_ =
-    std::make_unique<opennav_docking::Controller>(node, tf2_buffer_, params_->fixed_frame,
-      params_->base_frame);
-
-  if (params_->use_collision_detection) {
-    RCLCPP_ERROR(
-      get_logger(),
-      "Collision detection is not supported in the following server. Please disable "
-      "the controller.use_collision_detection parameter.");
-    return nav2::CallbackReturn::FAILURE;
-  }
+  controller_ = std::make_unique<Controller>(node);
 
   // Setup filter
-  filter_ = std::make_unique<opennav_docking::PoseFilter>(params_->filter_coef,
+  filter_ = std::make_unique<nav2_util::PoseFilter>(params_->filter_coef,
     params_->detection_timeout);
 
   // And publish the filtered pose
@@ -93,7 +82,6 @@ FollowingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Activating %s", get_name());
 
-  tf2_listener_ = nav2::create_transform_listener(*tf2_buffer_, this, true);
   vel_publisher_->on_activate();
   filtered_dynamic_pose_pub_->on_activate();
   following_action_server_->activate();
@@ -115,8 +103,6 @@ FollowingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   filtered_dynamic_pose_pub_->on_deactivate();
   param_handler_->deactivate();
 
-  tf2_listener_.reset();
-
   // Destroy bond connection
   destroyBond();
 
@@ -127,7 +113,7 @@ nav2::CallbackReturn
 FollowingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Cleaning up %s", get_name());
-  tf2_buffer_.reset();
+  transform_manager_.reset();
   following_action_server_.reset();
   controller_.reset();
   vel_publisher_.reset();
@@ -146,7 +132,7 @@ FollowingServer::on_shutdown(const rclcpp_lifecycle::State &)
 
 template<typename ActionT>
 void FollowingServer::getPreemptedGoalIfRequested(
-  typename std::shared_ptr<const typename ActionT::Goal> goal,
+  typename std::shared_ptr<const typename ActionT::Goal> & goal,
   const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server)
 {
   if (action_server->is_preempt_requested()) {
@@ -222,6 +208,10 @@ void FollowingServer::followObject()
         dynamic_pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
           pose_topic,
           [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+            if (!nav2::validateMsg(*pose)) {
+              RCLCPP_ERROR(get_logger(), "Received detected pose message is malformed. Rejecting.");
+              return;
+            }
             detected_dynamic_pose_ = *pose;
           },
           nav2::qos::StandardTopicQoS(1));  // Only want the most recent pose
@@ -279,7 +269,7 @@ void FollowingServer::followObject()
             }
           }
         } else {
-          // Cancelled, preempted, or shutting down (recoverable errors throw DockingException)
+          // Cancelled, preempted, or shutting down (recoverable errors throw FollowingException)
           static_timer_initialized_ = false;
           result->total_elapsed_time = this->now() - action_start_time_;
           publishZeroVelocity();
@@ -287,7 +277,7 @@ void FollowingServer::followObject()
           dynamic_pose_sub_.reset();
           return;
         }
-      } catch (opennav_docking_core::DockingException & e) {
+      } catch (nav2_core::FollowingException & e) {
         if (++num_retries_ > params_->max_retries) {
           RCLCPP_ERROR(get_logger(), "Failed to follow, all retries have been used");
           throw;
@@ -309,19 +299,23 @@ void FollowingServer::followObject()
       }
       loop_rate.sleep();
     }
+  } catch (const nav2_core::FollowingTFError & e) {
+    result->error_msg = std::string("Transform error: ") + e.what();
+    RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
+    result->error_code = FollowObject::Result::TF_ERROR;
   } catch (const tf2::TransformException & e) {
     result->error_msg = std::string("Transform error: ") + e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = FollowObject::Result::TF_ERROR;
-  } catch (opennav_docking_core::FailedToDetectDock & e) {
+  } catch (nav2_core::FailedToDetectObject & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = FollowObject::Result::FAILED_TO_DETECT_OBJECT;
-  } catch (opennav_docking_core::FailedToControl & e) {
+  } catch (nav2_core::FailedToControl & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = FollowObject::Result::FAILED_TO_CONTROL;
-  } catch (opennav_docking_core::DockingException & e) {
+  } catch (nav2_core::FollowingException & e) {
     result->error_msg = e.what();
     RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
     result->error_code = FollowObject::Result::UNKNOWN;
@@ -344,11 +338,6 @@ bool FollowingServer::approachObject(
 {
   rclcpp::Rate loop_rate(params_->controller_frequency);
   while (rclcpp::ok()) {
-    // Update the iteration start time, used for get robot position, transformation and control
-    iteration_start_time_ = this->now();
-
-    publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
-
     // Stop if cancelled/preempted
     if (checkAndWarnIfCancelled<FollowObject>(following_action_server_, "follow_object") ||
       checkAndWarnIfPreempted<FollowObject>(following_action_server_, "follow_object"))
@@ -356,13 +345,21 @@ bool FollowingServer::approachObject(
       return false;
     }
 
+    // Use one robot pose and timestamp for all geometry and control in this iteration.
+    const auto robot_pose = getRobotPose();
+    iteration_start_time_ = robot_pose.header.stamp;
+    const auto base_to_fixed_transform = transform_manager_->poseToTransformStamped(
+      robot_pose, params_->base_frame);
+
+    publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
+
     // Get the tracking pose from topic or frame
-    getTrackingPose(object_pose, target_frame);
+    getTrackingPose(object_pose, target_frame, robot_pose);
 
     // Get the pose at the distance we want to maintain from the object
     // Stop and report success if goal is reached
-    auto target_pose = getPoseAtDistance(object_pose, params_->desired_distance);
-    if (isGoalReached(target_pose)) {
+    auto target_pose = getPoseAtDistance(robot_pose, object_pose, params_->desired_distance);
+    if (isGoalReached(robot_pose, target_pose)) {
       return true;
     }
 
@@ -372,24 +369,16 @@ bool FollowingServer::approachObject(
     // following procedure.
     const double backward_projection = 0.25;
     const double effective_distance = params_->desired_distance - backward_projection;
-    target_pose = getPoseAtDistance(object_pose, effective_distance);
+    target_pose = getPoseAtDistance(robot_pose, object_pose, effective_distance);
 
-    // ... and transform the target_pose into base_frame
-    try {
-      tf2_buffer_->transform(
-        target_pose, target_pose, params_->base_frame,
-          tf2::durationFromSec(params_->transform_tolerance));
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(get_logger(), "Failed to transform target pose: %s", ex.what());
-      return false;
-    }
+    // ... and transform the target_pose into base_frame using the same transform
+    tf2::doTransform(
+      target_pose, target_pose, transform_manager_->invertTransform(base_to_fixed_transform));
 
     // Compute and publish controls
     auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
     command->header.stamp = now();
-    if (!controller_->computeVelocityCommand(target_pose.pose, command->twist, true, false)) {
-      throw opennav_docking_core::FailedToControl("Failed to get control");
-    }
+    command->twist = controller_->computeVelocityCommand(target_pose.pose);
     vel_publisher_->publish(std::move(command));
 
     loop_rate.sleep();
@@ -402,24 +391,8 @@ bool FollowingServer::rotateToObject(
 {
   const double dt = 1.0 / params_->controller_frequency;
 
-  // object_pose is still default-constructed (empty frame_id) if no detection has
-  // ever arrived for this goal, fall back to the fixed frame and let the robot search.
-  const std::string reference_frame =
-    object_pose.header.frame_id.empty() ? params_->fixed_frame : object_pose.header.frame_id;
-
-  // Refresh start time before transforming.
-  iteration_start_time_ = this->now();
-
   // Compute initial robot heading
-  geometry_msgs::msg::PoseStamped robot_pose;
-  if (!nav2_util::getCurrentPose(
-      robot_pose, *tf2_buffer_, reference_frame, params_->base_frame,
-      params_->transform_tolerance,
-      iteration_start_time_))
-  {
-    RCLCPP_WARN(get_logger(), "Failed to get current robot pose");
-    return false;
-  }
+  auto robot_pose = getRobotPose();
   double initial_yaw = tf2::getYaw(robot_pose.pose.orientation);
 
   // Search angles: left offset, then right offset from initial heading
@@ -438,8 +411,9 @@ bool FollowingServer::rotateToObject(
 
     // Rotate towards target_angle while checking for detection
     while (rclcpp::ok()) {
-      // Update the iteration start time, used for get robot position, transformation and control
-      iteration_start_time_ = this->now();
+      // Obtain one pose for all geometry and control in this rotation iteration.
+      robot_pose = getRobotPose();
+      iteration_start_time_ = robot_pose.header.stamp;
 
       publishFollowingFeedback(FollowObject::Feedback::RETRY);
 
@@ -447,16 +421,6 @@ bool FollowingServer::rotateToObject(
       if (checkAndWarnIfCancelled<FollowObject>(following_action_server_, "follow_object") ||
         checkAndWarnIfPreempted<FollowObject>(following_action_server_, "follow_object"))
       {
-        return false;
-      }
-
-      // Get current robot pose
-      if (!nav2_util::getCurrentPose(
-          robot_pose, *tf2_buffer_, reference_frame, params_->base_frame,
-          params_->transform_tolerance,
-          iteration_start_time_))
-      {
-        RCLCPP_WARN(get_logger(), "Failed to get current robot pose");
         return false;
       }
 
@@ -470,15 +434,15 @@ bool FollowingServer::rotateToObject(
 
       // While rotating, check if we can get the tracking pose (object detected)
       try {
-        if (getTrackingPose(object_pose, target_frame)) {
+        if (getTrackingPose(object_pose, target_frame, robot_pose)) {
           return true;
         }
-      } catch (opennav_docking_core::FailedToDetectDock & e) {
+      } catch (nav2_core::FailedToDetectObject & e) {
         // No detection yet, continue rotating
       }
 
       geometry_msgs::msg::Twist current_vel;
-      current_vel.angular.z = odom_sub_->getRawTwist().angular.z;
+      current_vel.angular.z = odom_sub_->getTwist().angular.z;
 
       auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
       command->header = robot_pose.header;
@@ -488,7 +452,7 @@ bool FollowingServer::rotateToObject(
       vel_publisher_->publish(std::move(command));
 
       if (this->now() - start > timeout) {
-        throw opennav_docking_core::FailedToControl("Timed out rotating to object");
+        throw nav2_core::FailedToControl("Timed out rotating to object");
       }
 
       loop_rate.sleep();
@@ -496,7 +460,7 @@ bool FollowingServer::rotateToObject(
   }
 
   // If we exhausted all search angles and did not detect the object, fail
-  throw opennav_docking_core::FailedToControl("Failed to rotate to object");
+  throw nav2_core::FailedToControl("Failed to rotate to object");
 }
 
 void FollowingServer::publishZeroVelocity()
@@ -511,12 +475,14 @@ void FollowingServer::publishFollowingFeedback(uint16_t state)
 {
   auto feedback = std::make_shared<FollowObject::Feedback>();
   feedback->state = state;
-  feedback->following_time = iteration_start_time_ - action_start_time_;
+  feedback->following_time = this->now() - action_start_time_;
   feedback->num_retries = num_retries_;
   following_action_server_->publish_feedback(feedback);
 }
 
-bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+bool FollowingServer::getRefinedPose(
+  geometry_msgs::msg::PoseStamped & pose,
+  const geometry_msgs::msg::PoseStamped & robot_pose)
 {
   // Get current detections and transform to frame
   geometry_msgs::msg::PoseStamped detected = detected_dynamic_pose_;
@@ -549,14 +515,16 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
 
   // Transform detected pose into fixed frame
   if (detected.header.frame_id != params_->fixed_frame) {
-    try {
-      tf2_buffer_->transform(
-        detected, detected, params_->fixed_frame,
-          tf2::durationFromSec(params_->transform_tolerance));
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(this->get_logger(), "Failed to transform detected object pose");
+    std::string tf_error;
+    const auto detected_result = transform_manager_->transformStampedPose(
+      params_->fixed_frame, detected,
+      params_->transform_tolerance, &tf_error);
+    if (!detected_result) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+        "Failed to transform detected object pose: %s", tf_error.c_str());
       return false;
     }
+    detected = *detected_result;
   }
 
   // The control law can oscillate if the orientation in the perception
@@ -564,15 +532,6 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
   // Then, we skip the target orientation by pointing it
   // in the same orientation than the vector from the robot to the object.
   if (params_->skip_orientation) {
-    geometry_msgs::msg::PoseStamped robot_pose;
-    if (!nav2_util::getCurrentPose(
-        robot_pose, *tf2_buffer_, detected.header.frame_id, params_->base_frame,
-        params_->transform_tolerance,
-        iteration_start_time_))
-    {
-      RCLCPP_WARN(get_logger(), "Failed to get current robot pose");
-      return false;
-    }
     double dx = detected.pose.position.x - robot_pose.pose.position.x;
     double dy = detected.pose.position.y - robot_pose.pose.position.y;
     double angle_to_target = std::atan2(dy, dx);
@@ -590,25 +549,19 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
 bool FollowingServer::getFramePose(
   geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id)
 {
-  try {
-    // Get the transform from the target frame to the fixed frame
-    auto transform = tf2_buffer_->lookupTransform(
-      params_->fixed_frame, frame_id, iteration_start_time_,
-        tf2::durationFromSec(params_->transform_tolerance));
-
-    // Convert transform to pose
-    pose.header.frame_id = params_->fixed_frame;
-    pose.header.stamp = transform.header.stamp;
-    pose.pose.position.x = transform.transform.translation.x;
-    pose.pose.position.y = transform.transform.translation.y;
-    pose.pose.position.z = transform.transform.translation.z;
-    pose.pose.orientation = transform.transform.rotation;
-  } catch (const tf2::TransformException & ex) {
+  // Matching the target to the staleness-checked robot snapshot used by this control
+  // iteration.
+  std::string tf_error_details;
+  const auto pose_result = transform_manager_->getStampedPose(
+    params_->fixed_frame, frame_id, rclcpp::Time(iteration_start_time_),
+    params_->transform_tolerance, &tf_error_details);
+  if (!pose_result) {
     RCLCPP_WARN(
       get_logger(),
-      "Failed to get transform for frame %s: %s", frame_id.c_str(), ex.what());
+      "Failed to get transform for frame %s: %s", frame_id.c_str(), tf_error_details.c_str());
     return false;
   }
+  pose = *pose_result;
 
   // Filter the detected pose
   auto filtered_pose = filter_->update(pose);
@@ -619,36 +572,41 @@ bool FollowingServer::getFramePose(
 }
 
 bool FollowingServer::getTrackingPose(
-  geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id)
+  geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id,
+  const geometry_msgs::msg::PoseStamped & robot_pose)
 {
   // Use frame tracking if we have a target frame, otherwise use topic tracking
   if (!frame_id.empty()) {
     if (!getFramePose(pose, frame_id)) {
-      throw opennav_docking_core::FailedToDetectDock(
+      throw nav2_core::FailedToDetectObject(
               "Failed to get pose in target frame: " + frame_id);
     }
   } else {
     // Use the traditional pose detection from topic
-    if (!getRefinedPose(pose)) {
-      throw opennav_docking_core::FailedToDetectDock("Failed object detection");
+    if (!getRefinedPose(pose, robot_pose)) {
+      throw nav2_core::FailedToDetectObject("Failed object detection");
     }
   }
   return true;
 }
 
+geometry_msgs::msg::PoseStamped FollowingServer::getRobotPose()
+{
+  std::string robot_pose_error;
+  const auto robot_pose = transform_manager_->getLatestPose(
+    params_->fixed_frame, params_->base_frame, params_->transform_staleness_threshold,
+      &robot_pose_error);
+  if (!robot_pose) {
+    throw nav2_core::FollowingTFError("Failed to get a fresh robot pose: " +
+        robot_pose_error);
+  }
+  return *robot_pose;
+}
+
 geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
+  const geometry_msgs::msg::PoseStamped & robot_pose,
   const geometry_msgs::msg::PoseStamped & pose, double distance)
 {
-  geometry_msgs::msg::PoseStamped robot_pose;
-  if (!nav2_util::getCurrentPose(
-      robot_pose, *tf2_buffer_, pose.header.frame_id, params_->base_frame,
-      params_->transform_tolerance,
-      iteration_start_time_))
-  {
-    RCLCPP_WARN(get_logger(), "Failed to get current robot pose");
-    // Return original pose as fallback
-    return pose;
-  }
   double dx = pose.pose.position.x - robot_pose.pose.position.x;
   double dy = pose.pose.position.y - robot_pose.pose.position.y;
   const double dist = std::hypot(dx, dy);
@@ -661,17 +619,10 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
   return forward_pose;
 }
 
-bool FollowingServer::isGoalReached(const geometry_msgs::msg::PoseStamped & goal_pose)
+bool FollowingServer::isGoalReached(
+  const geometry_msgs::msg::PoseStamped & robot_pose,
+  const geometry_msgs::msg::PoseStamped & goal_pose)
 {
-  geometry_msgs::msg::PoseStamped robot_pose;
-  if (!nav2_util::getCurrentPose(
-      robot_pose, *tf2_buffer_, goal_pose.header.frame_id, params_->base_frame,
-      params_->transform_tolerance,
-      iteration_start_time_))
-  {
-    RCLCPP_WARN(get_logger(), "Failed to get current robot pose");
-    return false;
-  }
   const double dist = std::hypot(
     robot_pose.pose.position.x - goal_pose.pose.position.x,
     robot_pose.pose.position.y - goal_pose.pose.position.y);

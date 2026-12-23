@@ -15,20 +15,23 @@
 #include "nav2_collision_monitor/polygon.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
+#include <iterator>
+#include <limits>
 #include <utility>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/point.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "tf2/transform_datatypes.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 
 #include "nav2_collision_monitor/kinematics.hpp"
 #include "nav2_collision_monitor/polygon_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -36,12 +39,12 @@ namespace nav2_collision_monitor
 Polygon::Polygon(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & polygon_name,
-  const nav2::TransformBuffer::SharedPtr tf_buffer,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
-  const tf2::Duration & transform_tolerance)
+  double transform_tolerance)
 : node_(node), polygon_name_(polygon_name), action_type_(DO_NOTHING),
   slowdown_ratio_(0.0), linear_limit_(0.0), angular_limit_(0.0),
-  footprint_sub_(nullptr), tf_buffer_(tf_buffer),
+  footprint_sub_(nullptr), transform_manager_(transform_manager),
   base_frame_id_(base_frame_id), transform_tolerance_(transform_tolerance),
   node_clock_(nullptr)
 {
@@ -88,8 +91,8 @@ bool Polygon::configure()
       "[%s]: Making footprint subscriber on %s topic",
       polygon_name_.c_str(), footprint_topic.c_str());
     footprint_sub_ = std::make_unique<nav2_costmap_2d::FootprintSubscriber>(
-      node, footprint_topic, *tf_buffer_,
-      base_frame_id_, tf2::durationToSec(transform_tolerance_));
+      node, footprint_topic, *transform_manager_,
+      base_frame_id_, transform_tolerance_);
   }
 
   if (visualize_) {
@@ -163,7 +166,8 @@ bool Polygon::isTriggered(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
   std::vector<Point> & out_triggering_points)
 {
-  const int points_inside = getPointsInside(sources_collision_points_map, out_triggering_points);
+  const int points_inside =
+    getPointsInside(sources_collision_points_map, {0.0, 0.0, 0.0}, out_triggering_points);
   return isTriggeredInternal(points_inside);
 }
 
@@ -249,7 +253,12 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
     // Get latest robot footprint from footprint subscriber
     std::vector<geometry_msgs::msg::Point> footprint_vec;
     std_msgs::msg::Header footprint_header;
-    footprint_sub_->getFootprintInRobotFrame(footprint_vec, footprint_header);
+    if (!footprint_sub_->getFootprintInRobotFrame(footprint_vec, footprint_header)) {
+      // footprint_vec may hold untransformed points on TF failure: treat shape as not set
+      poly_.clear();
+      polygon_.polygon.points.clear();
+      return;
+    }
 
     std::size_t new_size = footprint_vec.size();
     poly_.resize(new_size);
@@ -269,13 +278,15 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
 
     // Get the transform from PolygonStamped frame to base_frame_id_
     tf2::Stamped<tf2::Transform> tf_transform;
-    if (
-      !nav2_util::getTransform(
-        polygon_.header.frame_id, base_frame_id_,
-        transform_tolerance_, tf_buffer_, tf_transform))
-    {
+    std::string transform_error;
+    const auto transform = transform_manager_->getLatestTransform(
+      base_frame_id_, polygon_.header.frame_id, transform_staleness_threshold_, &transform_error);
+    if (!transform) {
+      RCLCPP_ERROR(logger_, "Failed to transform collision monitor polygon into base frame: %s",
+        transform_error.c_str());
       return;
     }
+    tf2::fromMsg(*transform, tf_transform);
 
     // Correct main poly_ vertices
     poly_.resize(new_size);
@@ -292,11 +303,39 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
 
 int Polygon::getPointsInside(
   const std::vector<Point> & points,
+  const Pose & pose,
   std::vector<Point> & out_triggering_points) const
 {
+  // Transform the polygon into the frame of the data, more efficient than transforming each point
+  const double cos_theta = std::cos(pose.theta);
+  const double sin_theta = std::sin(pose.theta);
+  std::vector<Point> poly_at_pose;
+  poly_at_pose.reserve(poly_.size());
+  // Bounding box of the moved polygon: most points are out of it and need no further check
+  double min_x = std::numeric_limits<double>::max();
+  double min_y = std::numeric_limits<double>::max();
+  double max_x = std::numeric_limits<double>::lowest();
+  double max_y = std::numeric_limits<double>::lowest();
+  for (const Point & vertex : poly_) {
+    const Point moved{
+      vertex.x * cos_theta - vertex.y * sin_theta + pose.x,
+      vertex.x * sin_theta + vertex.y * cos_theta + pose.y};
+    poly_at_pose.push_back(moved);
+    min_x = std::min(min_x, moved.x);
+    min_y = std::min(min_y, moved.y);
+    max_x = std::max(max_x, moved.x);
+    max_y = std::max(max_y, moved.y);
+  }
+
   int num = 0;
   for (const Point & point : points) {
-    if (nav2_util::geometry_utils::isPointInsidePolygon(point.x, point.y, poly_)) {
+    // Bitwise AND on purpose: one predictable branch per point instead of four
+    const bool in_bounding_box =
+      (point.x >= min_x) & (point.x <= max_x) & (point.y >= min_y) & (point.y <= max_y);
+    if (
+      in_bounding_box &&
+      nav2_util::geometry_utils::isPointInsidePolygon(point.x, point.y, poly_at_pose))
+    {
       out_triggering_points.push_back(point);
       num++;
     }
@@ -305,31 +344,17 @@ int Polygon::getPointsInside(
 }
 
 int Polygon::getPointsInside(
-  const std::vector<Point> & points,
-  std::vector<std::size_t> & out_triggering_indices) const
-{
-  int num = 0;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (nav2_util::geometry_utils::isPointInsidePolygon(points[i].x, points[i].y, poly_)) {
-      out_triggering_indices.push_back(i);
-      num++;
-    }
-  }
-  return num;
-}
-
-int Polygon::getPointsInside(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  const Pose & pose,
   std::vector<Point> & out_triggering_points) const
 {
   int num = 0;
-  std::vector<std::string> polygon_sources_names = getSourcesNames();
 
   // Sum the number of points from all sources associated with current polygon
-  for (const auto & source_name : polygon_sources_names) {
-    const auto & iter = sources_collision_points_map.find(source_name);
+  for (const auto & source_name : sources_names_) {
+    const auto iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
-      num += getPointsInside(iter->second, out_triggering_points);
+      num += getPointsInside(iter->second, pose, out_triggering_points);
     }
   }
 
@@ -344,23 +369,15 @@ double Polygon::getCollisionTime(
   // Initial robot pose is {0,0} in base_footprint coordinates
   Pose pose = {0.0, 0.0, 0.0};
   Velocity vel = velocity;
-
-  std::vector<std::string> polygon_sources_names = getSourcesNames();
-  std::vector<Point> collision_points;
-
-  // Save all points coming from the sources associated with current polygon
-  for (const auto & source_name : polygon_sources_names) {
-    const auto & iter = sources_collision_points_map.find(source_name);
-    if (iter != sources_collision_points_map.end()) {
-      collision_points.insert(collision_points.end(), iter->second.begin(), iter->second.end());
-    }
-  }
-
-  // Array of points transformed to the frame concerned with pose on each simulation step
-  std::vector<Point> points_transformed = collision_points;
+  // Points inside the polygon on the current simulation step
+  std::vector<Point> step_points;
 
   // Check static polygon
-  if (getPointsInside(collision_points, out_triggering_points) >= min_points_) {
+  if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
+    out_triggering_points.insert(
+      out_triggering_points.end(),
+      std::make_move_iterator(step_points.begin()),
+      std::make_move_iterator(step_points.end()));
     return 0.0;
   }
 
@@ -369,16 +386,14 @@ double Polygon::getCollisionTime(
     // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
     projectState(simulation_time_step_, pose, vel);
-    // Transform collision_points to the frame concerned with current robot pose
-    points_transformed = collision_points;
-    transformPoints(pose, points_transformed);
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
-    std::vector<std::size_t> triggering_indices;
-    if (getPointsInside(points_transformed, triggering_indices) >= min_points_) {
-      for (std::size_t i : triggering_indices) {
-        out_triggering_points.push_back(collision_points[i]);
-      }
+    step_points.clear();
+    if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
+      out_triggering_points.insert(
+        out_triggering_points.end(),
+        std::make_move_iterator(step_points.begin()),
+        std::make_move_iterator(step_points.end()));
       return time;
     }
   }
@@ -435,6 +450,8 @@ bool Polygon::getCommonParameters(
       return false;
     }
 
+    transform_staleness_threshold_ = node->declare_or_get_parameter(
+      "transform_staleness_threshold", 0.0);
     enabled_ = node->declare_or_get_parameter(polygon_name_ + ".enabled", true);
     min_points_ = node->declare_or_get_parameter(polygon_name_ + ".min_points", 4);
     trigger_consecutive_points_ = node->declare_or_get_parameter(
@@ -613,13 +630,15 @@ void Polygon::updatePolygon(geometry_msgs::msg::PolygonStamped::ConstSharedPtr m
 
   // Get the transform from PolygonStamped frame to base_frame_id_
   tf2::Stamped<tf2::Transform> tf_transform;
-  if (
-    !nav2_util::getTransform(
-      msg->header.frame_id, base_frame_id_,
-      transform_tolerance_, tf_buffer_, tf_transform))
-  {
+  std::string transform_error;
+  const auto transform = transform_manager_->getLatestTransform(
+    base_frame_id_, msg->header.frame_id, transform_staleness_threshold_, &transform_error);
+  if (!transform) {
+    RCLCPP_ERROR(logger_, "Failed to transform collision monitor polygon into base frame: %s",
+      transform_error.c_str());
     return;
   }
+  tf2::fromMsg(*transform, tf_transform);
 
   // Set main poly_ vertices first time
   poly_.resize(new_size);
@@ -692,6 +711,12 @@ void Polygon::updateParametersCallback(
 
 void Polygon::polygonCallback(geometry_msgs::msg::PolygonStamped::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(
+      logger_, "[%s]: Received polygon message is malformed. Rejecting.", polygon_name_.c_str());
+    return;
+  }
+
   RCLCPP_INFO_THROTTLE(
     logger_,
     *node_clock_,

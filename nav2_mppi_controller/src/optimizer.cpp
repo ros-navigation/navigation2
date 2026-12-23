@@ -26,7 +26,7 @@
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace mppi
 {
@@ -34,7 +34,7 @@ namespace mppi
 void Optimizer::initialize(
   nav2::LifecycleNode::WeakPtr parent, const std::string & name,
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros,
-  nav2::TransformBuffer::SharedPtr tf_buffer,
+  nav2::TransformManager::SharedPtr transform_manager,
   ParametersHandler * param_handler)
 {
   parent_ = parent;
@@ -42,7 +42,7 @@ void Optimizer::initialize(
   costmap_ros_ = costmap_ros;
   costmap_ = costmap_ros_->getCostmap();
   parameters_handler_ = param_handler;
-  tf_buffer_ = tf_buffer;
+  transform_manager_ = transform_manager;
 
   auto node = parent_.lock();
   logger_ = node->get_logger();
@@ -63,7 +63,7 @@ void Optimizer::initialize(
   trajectory_validator_ = validator_loader_->createUniqueInstance(validator_plugin_type);
   trajectory_validator_->initialize(
     parent_, name_ + ".TrajectoryValidator",
-    costmap_ros_, parameters_handler_, tf_buffer, settings_);
+    costmap_ros_, parameters_handler_, transform_manager, settings_);
   RCLCPP_INFO(logger_, "Loaded trajectory validator plugin: %s", validator_plugin_type.c_str());
 
   reset();
@@ -72,6 +72,8 @@ void Optimizer::initialize(
 void Optimizer::shutdown()
 {
   noise_generator_.shutdown();
+  critics_data_.motion_model.reset();
+  motion_model_.reset();
 }
 
 void Optimizer::getParams()
@@ -101,6 +103,44 @@ void Optimizer::getParams()
   for (const auto & p : kinematic_params) {
     parameters_handler_->addPreCallback(name_ + "." + p, kinematic_guard);
   }
+
+  auto batch_size_guard = [](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      const auto value = param.as_int();
+      if (value <= 0 || value > 100000) {
+        result.successful = false;
+        if (!result.reason.empty()) {
+          result.reason += "\n";
+        }
+        result.reason += "MPPI batch_size must be in [1, 100000]";
+        if (value > 100000) {
+          result.reason += ". If you need a larger value, contact the maintainers to discuss "
+            "extending this limit";
+        }
+      }
+    };
+  parameters_handler_->addPreCallback(name_ + ".batch_size", batch_size_guard);
+
+  auto time_steps_guard = [](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      const auto value = param.as_int();
+      if (value <= 0 || value > 1000) {
+        result.successful = false;
+        if (!result.reason.empty()) {
+          result.reason += "\n";
+        }
+        result.reason += "MPPI time_steps must be in [1, 1000]";
+        if (value > 1000) {
+          result.reason += ". If you need a larger value, contact the maintainers to discuss "
+            "extending this limit";
+        }
+      }
+    };
+  parameters_handler_->addPreCallback(name_ + ".time_steps", time_steps_guard);
 
   getParam(s.model_dt, "model_dt", 0.05f);
   getParam(s.model_delay_vx, "model_delay_vx", 0.0f);
@@ -147,7 +187,20 @@ void Optimizer::getParams()
       "Sign of the parameter ay_min is incorrect, consider setting it negative.");
   }
 
-  getParam(motion_model_name, "motion_model", std::string("diff_drive"));
+  getParam(motion_model_name, "motion_model", std::string("diff_drive"), ParameterType::Static);
+
+  if (s.batch_size == 0u || s.batch_size > 100000u) {
+    RCLCPP_WARN(
+      logger_, "batch_size must be in [1, 100000], defaulting to 1000. "
+      "If you need a larger value, contact the maintainers to discuss extending this limit");
+    s.batch_size = 1000u;
+  }
+  if (s.time_steps == 0u || s.time_steps > 1000u) {
+    RCLCPP_WARN(
+      logger_, "time_steps must be in [1, 1000], defaulting to 56. "
+      "If you need a larger value, contact the maintainers to discuss extending this limit");
+    s.time_steps = 56u;
+  }
 
   s.constraints = s.base_constraints;
 
@@ -205,7 +258,7 @@ void Optimizer::reset(bool reset_dynamic_speed_limits)
   motion_model_->clearCommandHistory();
   trajectory_validator_->initialize(
     parent_, name_ + ".TrajectoryValidator",
-    costmap_ros_, parameters_handler_, tf_buffer_, settings_);
+    costmap_ros_, parameters_handler_, transform_manager_, settings_);
 
   RCLCPP_INFO(logger_, "Optimizer reset");
 }
@@ -239,6 +292,7 @@ std::tuple<geometry_msgs::msg::TwistStamped, Eigen::ArrayXXf> Optimizer::evalCon
   bool trajectory_valid = true;
 
   do {
+    critics_data_.fail_flag = false;
     optimize();
     optimal_trajectory = getOptimizedTrajectory();
     switch (trajectory_validator_->validateTrajectory(
@@ -281,17 +335,16 @@ void Optimizer::optimize()
 
 bool Optimizer::fallback(bool fail)
 {
-  static size_t counter = 0;
-
+  // Keep retry history scoped to this optimizer instance.
   if (!fail) {
-    counter = 0;
+    fallback_count_ = 0;
     return false;
   }
 
   reset(false /*Don't reset zone-based speed limits after fallback*/);
 
-  if (++counter > settings_.retry_attempt_limit) {
-    counter = 0;
+  if (++fallback_count_ > settings_.retry_attempt_limit) {
+    fallback_count_ = 0;
     throw nav2_core::NoValidControl("Optimizer fail to compute path");
   }
 
@@ -628,7 +681,8 @@ void Optimizer::updateControlSequence()
 
   auto costs_normalized = costs_ - costs_.minCoeff();
   const float inv_temp = 1.0f / s.temperature;
-  auto softmaxes = (-inv_temp * costs_normalized).exp().eval();
+  constexpr float kMaxExponent = 80.0f;
+  auto softmaxes = ((-inv_temp * costs_normalized).cwiseMax(-kMaxExponent)).exp().eval();
   softmaxes /= softmaxes.sum();
 
   auto softmax_mat = softmaxes.matrix();
@@ -668,6 +722,8 @@ void Optimizer::setMotionModel(const std::string & motion_model_name)
   auto node = parent_.lock();
   const std::string plugin_ns = name_ + "." + motion_model_name;
   std::string plugin_type;
+  critics_data_.motion_model.reset();
+  motion_model_.reset();
   motion_model_loader_ =
     std::make_unique<pluginlib::ClassLoader<MotionModel>>(
     "nav2_mppi_controller", "mppi::MotionModel");
@@ -705,8 +761,19 @@ void Optimizer::setSpeedLimit(double speed_limit, bool percentage)
       s.constraints.vy = s.base_constraints.vy * ratio;
       s.constraints.wz = s.base_constraints.wz * ratio;
     } else {
-      // Speed limit is expressed in absolute value
-      double ratio = speed_limit / s.base_constraints.vx_max;
+      // Speed limit is expressed in absolute value. It is relative to vx_max,
+      // or to |vx_min| for reverse-only configurations (vx_max == 0).
+      const float v_ref = s.base_constraints.vx_max != 0.0f ?
+        s.base_constraints.vx_max : std::fabs(s.base_constraints.vx_min);
+      if (v_ref == 0.0f) {
+        RCLCPP_ERROR(
+          logger_,
+          "Rejected absolute speed limit of %f m/s: vx_max and vx_min are both zero, "
+          "so there is no reference speed to scale against. Keeping current constraints.",
+          speed_limit);
+        return;
+      }
+      double ratio = speed_limit / v_ref;
       s.constraints.vx_max = s.base_constraints.vx_max * ratio;
       s.constraints.vx_min = s.base_constraints.vx_min * ratio;
       s.constraints.vy = s.base_constraints.vy * ratio;

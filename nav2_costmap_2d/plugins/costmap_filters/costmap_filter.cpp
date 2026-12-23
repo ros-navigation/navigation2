@@ -42,8 +42,9 @@
 
 #include <exception>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "geometry_msgs/msg/point_stamped.hpp"
+#include "geometry_msgs/msg/point.hpp"
 
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_util/occ_grid_values.hpp"
@@ -74,9 +75,10 @@ void CostmapFilter::onInitialize()
     enabled_ = node->declare_or_get_parameter(name_ + "." + "enabled", true);
     filter_info_topic_ = node->declare_or_get_parameter<std::string>(name_ + "." +
       "filter_info_topic");
-    double transform_tolerance = node->declare_or_get_parameter(name_ + "." + "transform_tolerance",
+    transform_tolerance_ = node->declare_or_get_parameter(name_ + "." + "transform_tolerance",
       0.1);
-    transform_tolerance_ = tf2::durationFromSec(transform_tolerance);
+    transform_staleness_threshold_ = node->declare_or_get_parameter(
+      name_ + ".transform_staleness_threshold", 0.0);
 
     // Costmap Filter enabling service
     enable_service_ = node->create_service<std_srvs::srv::SetBool>(
@@ -157,28 +159,26 @@ bool CostmapFilter::transformPose(
     // Filter mask and current layer are in different frames:
     // Transform (global_pose.position.x, global_pose.position.y) point from current layer frame
     // to mask_pose in mask_frame
-    geometry_msgs::msg::TransformStamped transform;
-    geometry_msgs::msg::PointStamped in, out;
-    in.header.stamp = clock_->now();
-    in.header.frame_id = global_frame;
-    in.point.x = global_pose.position.x;
-    in.point.y = global_pose.position.y;
-    in.point.z = 0.0;
 
-    try {
-      tf_->transform(in, out, mask_frame, transform_tolerance_);
-    } catch (tf2::TransformException & ex) {
-      RCLCPP_ERROR_THROTTLE(
-        logger_, *(clock_), 2000,
-        "CostmapFilter: failed to get costmap frame (%s) "
-        "transformation to mask frame (%s) with error: %s",
-        global_frame.c_str(), mask_frame.c_str(), ex.what());
+    geometry_msgs::msg::Point in, out;
+    in.x = global_pose.position.x;
+    in.y = global_pose.position.y;
+    in.z = 0.0;
+
+    std::string tf_error_details;
+    const auto global_to_mask_transform = transform_manager_->getLatestTransform(
+      mask_frame, global_frame, transform_staleness_threshold_, &tf_error_details);
+    if (!global_to_mask_transform) {
+      RCLCPP_ERROR(logger_, "Failed to transform pose into costmap filter mask frame: %s",
+        tf_error_details.c_str());
       return false;
     }
 
+    tf2::doTransform(in, out, *global_to_mask_transform);
+
     mask_pose = global_pose;
-    mask_pose.position.x = out.point.x;
-    mask_pose.position.y = out.point.y;
+    mask_pose.position.x = out.x;
+    mask_pose.position.y = out.y;
     // mask_pose.position.z is kept as-is (0 or original)
     // orientation is preserved
   } else {

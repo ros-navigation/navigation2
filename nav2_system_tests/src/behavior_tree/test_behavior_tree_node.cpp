@@ -31,7 +31,7 @@
 #include "behaviortree_cpp/bt_factory.h"
 #include "behaviortree_cpp/utils/shared_library.h"
 
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_util/odometry_utils.hpp"
 #include "nav2_util/string_utils.hpp"
@@ -41,7 +41,7 @@
 #include "nav2_behavior_tree/plugins_list.hpp"
 #include "nav2_behavior_tree/behavior_tree_engine.hpp"
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/utilities.hpp"
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 
@@ -59,9 +59,7 @@ public:
   {
     node_ = std::make_shared<nav2::LifecycleNode>("behavior_tree_handler");
 
-    tf_ = nav2::create_transform_buffer(node_);
-    tf_->setUsingDedicatedThread(true);
-    tf_listener_ = nav2::create_transform_listener(*tf_, node_, false);
+    transform_manager_ = nav2::create_transform_manager(node_);
 
     odom_smoother_ = std::make_shared<nav2_util::OdomSmoother>(node_);
 
@@ -83,7 +81,7 @@ public:
     blackboard->set<std::chrono::milliseconds>(
       "wait_for_service_timeout",
       std::chrono::milliseconds(1000));
-    blackboard->set("tf_buffer", tf_);
+    blackboard->set("transform_manager", transform_manager_);
     blackboard->set("initial_pose_received", false);
     blackboard->set("number_recoveries", 0);
     blackboard->set("odom_smoother", odom_smoother_);
@@ -220,8 +218,7 @@ public:
 private:
   nav2::LifecycleNode::SharedPtr node_;
 
-  nav2::TransformBuffer::SharedPtr tf_;
-  nav2::TransformListener::SharedPtr tf_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   std::shared_ptr<nav2_util::OdomSmoother> odom_smoother_;
 
@@ -282,7 +279,8 @@ TEST_F(BehaviorTreeTestFixture, TestBTXMLFiles)
   ASSERT_TRUE(std::filesystem::exists(root_dir));
   ASSERT_TRUE(std::filesystem::is_directory(root_dir));
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   for (auto const & entry : std::filesystem::recursive_directory_iterator(root_dir)) {
     if (entry.is_regular_file() && entry.path().extension() == ".xml") {
@@ -748,7 +746,8 @@ TEST_F(BehaviorTreeTestFixture, TestAllSuccess)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 
@@ -785,10 +784,8 @@ TEST_F(BehaviorTreeTestFixture, TestAllSuccess)
  * ComputePathToPose returns FAILURE and ClearGlobalCostmap-Context returns FAILURE
  * PipelineSequence returns FAILURE and NavigateRecovery triggers RecoveryFallback
  * GoalUpdated returns FAILURE and RoundRobin is triggered
- * RoundRobin triggers ClearingActions Sequence which returns FAILURE
- * RoundRobin triggers Spin, Wait, and BackUp which return FAILURE
- * RoundRobin returns FAILURE hence RecoveryCallbackk returns FAILURE
- * Finally NavigateRecovery returns FAILURE
+ * RoundRobin repeatedly triggers each recovery action because wrap_around is enabled
+ * All recovery actions return FAILURE until NavigateRecovery exhausts its retries
  * The behavior tree should return FAILURE
  */
 TEST_F(BehaviorTreeTestFixture, TestAllFailure)
@@ -799,7 +796,8 @@ TEST_F(BehaviorTreeTestFixture, TestAllFailure)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 
@@ -822,8 +820,7 @@ TEST_F(BehaviorTreeTestFixture, TestAllFailure)
   // The final result should be failure
   EXPECT_EQ(result, BT::NodeStatus::FAILURE);
 
-  // Goal count should be 2 since only two goals are sent to ComputePathToPose
-  EXPECT_EQ(server_handler->compute_path_to_pose_server->getGoalCount(), 4);
+  EXPECT_EQ(server_handler->compute_path_to_pose_server->getGoalCount(), 14);
   EXPECT_EQ(server_handler->compute_path_to_pose_server->getResult()->error_code, 207);
   EXPECT_EQ(server_handler->compute_path_to_pose_server->getResult()->error_msg, "Timeout");
 
@@ -832,14 +829,13 @@ TEST_F(BehaviorTreeTestFixture, TestAllFailure)
   EXPECT_EQ(server_handler->follow_path_server->getResult()->error_code, 0);
   EXPECT_EQ(server_handler->follow_path_server->getResult()->error_msg, "");
 
-  EXPECT_EQ(server_handler->spin_server->getGoalCount(), 1);
-  EXPECT_EQ(server_handler->wait_server->getGoalCount(), 1);
-  EXPECT_EQ(server_handler->backup_server->getGoalCount(), 1);
+  EXPECT_EQ(server_handler->spin_server->getGoalCount(), 5);
+  EXPECT_EQ(server_handler->wait_server->getGoalCount(), 5);
+  EXPECT_EQ(server_handler->backup_server->getGoalCount(), 5);
 
-  // Service count is 1 to try and resolve global planner error
-  EXPECT_EQ(server_handler->clear_global_costmap_server->getRequestCount(), 3);
+  EXPECT_EQ(server_handler->clear_global_costmap_server->getRequestCount(), 13);
 
-  EXPECT_EQ(server_handler->clear_local_costmap_server->getRequestCount(), 1);
+  EXPECT_EQ(server_handler->clear_local_costmap_server->getRequestCount(), 6);
 }
 
 /**
@@ -859,7 +855,8 @@ TEST_F(BehaviorTreeTestFixture, TestNavigateSubtreeRecoveries)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 
@@ -922,7 +919,8 @@ TEST_F(BehaviorTreeTestFixture, TestNavigateRecoverySimple)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 
@@ -1024,7 +1022,8 @@ TEST_F(BehaviorTreeTestFixture, TestNavigateRecoveryComplex)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 
@@ -1045,28 +1044,23 @@ TEST_F(BehaviorTreeTestFixture, TestNavigateRecoveryComplex)
     std::this_thread::sleep_for(10ms);
   }
 
-  // The final result should be success
+  // The final result should be failure
   EXPECT_EQ(result, BT::NodeStatus::FAILURE);
 
-  // ComputePathToPose is called 12 times
-  EXPECT_EQ(server_handler->compute_path_to_pose_server->getGoalCount(), 3);
+  EXPECT_EQ(server_handler->compute_path_to_pose_server->getGoalCount(), 7);
   EXPECT_EQ(server_handler->compute_path_to_pose_server->getResult()->error_code, 0);
   EXPECT_EQ(server_handler->compute_path_to_pose_server->getResult()->error_msg, "");
 
-  // FollowPath is called 4 times
-  EXPECT_EQ(server_handler->follow_path_server->getGoalCount(), 6);
+  EXPECT_EQ(server_handler->follow_path_server->getGoalCount(), 14);
   EXPECT_EQ(server_handler->follow_path_server->getResult()->error_code, 106);
   EXPECT_EQ(server_handler->follow_path_server->getResult()->error_msg, "No valid control");
 
-  // Local costmap is cleared 5 times
-  EXPECT_EQ(server_handler->clear_local_costmap_server->getRequestCount(), 4);
+  EXPECT_EQ(server_handler->clear_local_costmap_server->getRequestCount(), 10);
 
-  // Global costmap is cleared 8 times
-  EXPECT_EQ(server_handler->clear_global_costmap_server->getRequestCount(), 1);
+  EXPECT_EQ(server_handler->clear_global_costmap_server->getRequestCount(), 3);
 
-  // All recovery action servers receive 2 goals
-  EXPECT_EQ(server_handler->spin_server->getGoalCount(), 1);
-  EXPECT_EQ(server_handler->wait_server->getGoalCount(), 1);
+  EXPECT_EQ(server_handler->spin_server->getGoalCount(), 2);
+  EXPECT_EQ(server_handler->wait_server->getGoalCount(), 2);
   EXPECT_EQ(server_handler->backup_server->getGoalCount(), 1);
 }
 
@@ -1096,7 +1090,8 @@ TEST_F(BehaviorTreeTestFixture, TestRecoverySubtreeGoalUpdated)
     ) / "behavior_trees";
   auto bt_file = root_dir / "navigate_to_pose_w_replanning_and_recovery.xml";
 
-  std::vector<std::string> search_directories = {root_dir.string()};
+  std::vector<std::string> search_directories = {
+    root_dir.string(), (root_dir / "subtrees").string()};
 
   EXPECT_EQ(bt_handler->loadBehaviorTree(bt_file.string(), search_directories), true);
 

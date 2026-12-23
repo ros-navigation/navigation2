@@ -20,9 +20,17 @@
 #include <vector>
 #include <functional>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/publisher.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
@@ -86,6 +94,15 @@ private:
   rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr publisher_;
 };  // MaskPublisher
 
+class TestKeepoutFilter : public nav2_costmap_2d::KeepoutFilter
+{
+public:
+  bool isPoseLethal() const
+  {
+    return is_pose_lethal_;
+  }
+};
+
 struct Point
 {
   unsigned int x, y;
@@ -104,24 +121,23 @@ protected:
   void rePublishInfo(double base, double multiplier);
   void rePublishMask();
   void waitSome(const std::chrono::nanoseconds & duration);
-  void createKeepoutFilter(const std::string & global_frame);
+  void createKeepoutFilter(const std::string & global_frame, bool override_lethal_cost = false);
   void createTFBroadcaster(const std::string & mask_frame, const std::string & global_frame);
   void verifyMasterGrid(unsigned char free_value, unsigned char keepout_value);
   void testStandardScenario(unsigned char free_value, unsigned char keepout_value);
   void testFramesScenario(unsigned char free_value, unsigned char keepout_value);
   void reset();
 
-  std::shared_ptr<nav2_costmap_2d::KeepoutFilter> keepout_filter_;
+  std::shared_ptr<TestKeepoutFilter> keepout_filter_;
   std::shared_ptr<nav2_costmap_2d::Costmap2D> master_grid_;
+  std::unique_ptr<nav2_costmap_2d::LayeredCostmap> layered_costmap_;
 
   std::vector<Point> keepout_points_;
 
 private:
   nav2::LifecycleNode::SharedPtr node_;
 
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  nav2::TransformListener::SharedPtr tf_listener_;
-  nav2::TransformBroadcaster::SharedPtr tf_broadcaster_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::unique_ptr<geometry_msgs::msg::TransformStamped> transform_;
 
   std::shared_ptr<nav_msgs::msg::OccupancyGrid> mask_;
@@ -206,14 +222,13 @@ void TestNode::waitSome(const std::chrono::nanoseconds & duration)
   }
 }
 
-void TestNode::createKeepoutFilter(const std::string & global_frame)
+void TestNode::createKeepoutFilter(const std::string & global_frame, bool override_lethal_cost)
 {
   node_ = std::make_shared<nav2::LifecycleNode>("test_node");
-  tf_buffer_ = nav2::create_transform_buffer(node_);
-  tf_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
-  nav2_costmap_2d::LayeredCostmap layers(global_frame, false, false);
+  layered_costmap_ = std::make_unique<nav2_costmap_2d::LayeredCostmap>(
+    global_frame, false, false);
 
   node_->declare_parameter(
     std::string(FILTER_NAME) + ".transform_tolerance", rclcpp::ParameterValue(0.5));
@@ -223,9 +238,16 @@ void TestNode::createKeepoutFilter(const std::string & global_frame)
     std::string(FILTER_NAME) + ".filter_info_topic", rclcpp::ParameterValue(INFO_TOPIC));
   node_->set_parameter(
     rclcpp::Parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC));
+  node_->declare_parameter(
+    std::string(FILTER_NAME) + ".override_lethal_cost",
+    rclcpp::ParameterValue(override_lethal_cost));
+  node_->set_parameter(
+    rclcpp::Parameter(
+      std::string(FILTER_NAME) + ".override_lethal_cost", override_lethal_cost));
 
-  keepout_filter_ = std::make_shared<nav2_costmap_2d::KeepoutFilter>();
-  keepout_filter_->initialize(&layers, std::string(FILTER_NAME), tf_buffer_.get(), node_, nullptr);
+  keepout_filter_ = std::make_shared<TestKeepoutFilter>();
+  keepout_filter_->initialize(
+    layered_costmap_.get(), std::string(FILTER_NAME), transform_manager_.get(), node_, nullptr);
   keepout_filter_->initializeFilter(INFO_TOPIC);
 
   // Wait until mask will be received by KeepoutFilter
@@ -239,8 +261,6 @@ void TestNode::createKeepoutFilter(const std::string & global_frame)
 
 void TestNode::createTFBroadcaster(const std::string & mask_frame, const std::string & global_frame)
 {
-  tf_broadcaster_ = nav2::create_transform_broadcaster(node_);
-
   transform_ = std::make_unique<geometry_msgs::msg::TransformStamped>();
   transform_->header.frame_id = mask_frame;
   transform_->child_frame_id = global_frame;
@@ -254,9 +274,9 @@ void TestNode::createTFBroadcaster(const std::string & mask_frame, const std::st
   transform_->transform.rotation.z = 0.0;
   transform_->transform.rotation.w = 1.0;
 
-  tf_broadcaster_->sendTransform(*transform_);
+  transform_manager_->sendTransform(*transform_);
 
-  // Allow tf_buffer_ to be filled by listener
+  // Allow transform_manager_ to be filled by listener
   waitSome(100ms);
 }
 
@@ -335,10 +355,10 @@ void TestNode::reset()
   info_publisher_.reset();
   mask_publisher_.reset();
   keepout_filter_.reset();
+  layered_costmap_.reset();
   node_.reset();
-  tf_listener_.reset();
-  tf_broadcaster_.reset();
-  tf_buffer_.reset();
+  transform_.reset();
+  transform_manager_.reset();
   keepout_points_.clear();
 }
 
@@ -466,6 +486,193 @@ TEST_F(TestNode, testDifferentFrames)
   // Clean-up
   keepout_filter_->resetFilter();
   reset();
+}
+
+
+class KeepoutFilterTFTestable : public nav2_costmap_2d::KeepoutFilter
+{
+public:
+  using KeepoutFilter::maskCallback;
+};
+
+TEST(KeepoutFilterTF, FreshnessAndLethalOverride)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("tf_test");
+  node->declare_parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC);
+  node->declare_parameter(std::string(FILTER_NAME) + ".transform_staleness_threshold", 0.5);
+  auto transform_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("odom", false, false);
+  layers.resizeMap(4, 1, 1.0, 0.0, 0.0);
+
+  // Small footprint that stays within a single cell around the robot pose
+  std::vector<geometry_msgs::msg::Point> footprint(4);
+  footprint[0].x = -0.1;
+  footprint[0].y = -0.1;
+  footprint[1].x = -0.1;
+  footprint[1].y = 0.1;
+  footprint[2].x = 0.1;
+  footprint[2].y = 0.1;
+  footprint[3].x = 0.1;
+  footprint[3].y = -0.1;
+  layers.setFootprint(footprint);
+
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "map";
+  mask->info.width = 4;
+  mask->info.height = 1;
+  mask->info.resolution = 1.0;
+  mask->info.origin.orientation.w = 1.0;
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "map";
+  transform.child_frame_id = "odom";
+  transform.transform.rotation.w = 1.0;
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = 0.5;
+  pose.position.y = 0.5;
+  pose.orientation.w = 1.0;
+  nav2_costmap_2d::Costmap2D grid(4, 1, 1.0, 0.0, 0.0, 0);
+  node->declare_parameter(std::string(FILTER_NAME) + ".override_lethal_cost", true);
+  KeepoutFilterTFTestable filter;
+  filter.initialize(&layers, FILTER_NAME, transform_manager.get(), node, nullptr);
+  filter.initializeFilter(INFO_TOPIC);
+  mask->data = {100, 0, 0, 0};
+  filter.maskCallback(mask);
+  filter.process(grid, 0, 0, 4, 1, pose);
+  EXPECT_EQ(grid.getCost(0, 0), 0);  // Stale TF does not apply the mask.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  double min_x = 0.0, min_y = 0.0, max_x = 4.0, max_y = 1.0;
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+  filter.process(grid, 0, 0, 4, 1, pose);  // Consume the new mask update.
+  EXPECT_EQ(grid.getCost(0, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  grid.resetMap(0, 0, 4, 1);
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+
+  filter.process(grid, 0, 0, 4, 1, pose);
+  EXPECT_EQ(grid.getCost(0, 0), nav2_costmap_2d::MAX_NON_OBSTACLE);
+  EXPECT_EQ(grid.getCost(1, 0), 0);
+
+  // The next update uses the changed transform for both pose and mask checks.
+  transform.header.stamp = node->now() + rclcpp::Duration::from_seconds(0.01);
+  transform.transform.translation.x = -1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  grid.resetMap(0, 0, 4, 1);
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+  filter.process(grid, 0, 0, 4, 1, pose);
+  EXPECT_EQ(grid.getCost(0, 0), 0);
+  EXPECT_EQ(grid.getCost(1, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+
+  // Static transforms remain valid regardless of their original timestamp.
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 0.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", true));
+  grid.resetMap(0, 0, 4, 1);
+  filter.process(grid, 0, 0, 4, 1, pose);
+  EXPECT_EQ(grid.getCost(0, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  // A new mask is applied in its own frame, without retaining lethal override state.
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+  mask = std::make_shared<nav_msgs::msg::OccupancyGrid>(*mask);
+  mask->header.frame_id = "odom";
+  mask->data = {0, 100, 0, 0};
+  filter.maskCallback(mask);
+  grid.resetMap(0, 0, 4, 1);
+  // Consume the mask update, then refresh the lethal-override state from the new mask.
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+  filter.updateBounds(0.5, 0.5, 0.0, &min_x, &min_y, &max_x, &max_y);
+  filter.process(grid, 0, 0, 4, 1, pose);
+  EXPECT_EQ(grid.getCost(0, 0), 0);
+  EXPECT_EQ(grid.getCost(1, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  filter.resetFilter();
+}
+
+// [AI generated] This test was generated by AI and reviewed by the author
+TEST_F(TestNode, testOverrideLethalCostWithLethalFootprint)
+{
+  createMaps(nav2_costmap_2d::FREE_SPACE, nav2_util::OCC_GRID_OCCUPIED, "map");
+  publishMaps();
+  createKeepoutFilter("map", true);
+  std::vector<geometry_msgs::msg::Point> footprint(4);
+  footprint[0].x = -0.4;
+  footprint[0].y = -0.4;
+  footprint[1].x = -0.4;
+  footprint[1].y = 0.4;
+  footprint[2].x = 0.4;
+  footprint[2].y = 0.4;
+  footprint[3].x = 0.4;
+  footprint[3].y = -0.4;
+  layered_costmap_->setFootprint(footprint);
+
+  double min_x = 0.0;
+  double min_y = 0.0;
+  double max_x = 1.0;
+  double max_y = 1.0;
+  keepout_filter_->updateBounds(4.0, 4.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+  keepout_filter_->updateBounds(4.0, 4.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+
+  EXPECT_TRUE(keepout_filter_->isPoseLethal());
+
+  keepout_filter_->resetFilter();
+  reset();
+}
+
+// [AI generated] This test was generated by AI and reviewed by the author
+TEST_F(TestNode, testOverrideLethalCostOutsideMaskWithCrossingFootprint)
+{
+  createMaps(nav2_costmap_2d::FREE_SPACE, nav2_util::OCC_GRID_OCCUPIED, "map");
+  publishMaps();
+  createKeepoutFilter("map", true);
+  std::vector<geometry_msgs::msg::Point> footprint(4);
+  footprint[0].x = -1.0;
+  footprint[0].y = -0.5;
+  footprint[1].x = -1.0;
+  footprint[1].y = 0.5;
+  footprint[2].x = 1.0;
+  footprint[2].y = 0.5;
+  footprint[3].x = 1.0;
+  footprint[3].y = -0.5;
+  layered_costmap_->setFootprint(footprint);
+
+  double min_x = 0.0;
+  double min_y = 0.0;
+  double max_x = 1.0;
+  double max_y = 1.0;
+  keepout_filter_->updateBounds(2.5, 4.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+  keepout_filter_->updateBounds(2.5, 4.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+
+  EXPECT_FALSE(keepout_filter_->isPoseLethal());
+
+  keepout_filter_->resetFilter();
+  reset();
+}
+
+TEST(KeepoutFilterMask, RejectsShortData)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("short_mask_test");
+  node->declare_parameter(std::string(FILTER_NAME) + ".filter_info_topic", INFO_TOPIC);
+  auto tf_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+  KeepoutFilterTFTestable filter;
+  filter.initialize(&layers, FILTER_NAME, tf_manager.get(), node, nullptr);
+  filter.initializeFilter(INFO_TOPIC);
+
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "map";
+  mask->info.resolution = 1.0;
+  mask->info.width = 10;
+  mask->info.height = 10;
+  mask->data.resize(99);  // one short of 10x10
+
+  filter.maskCallback(mask);
+  EXPECT_FALSE(filter.isActive());
+
+  mask->data.resize(100);
+  filter.maskCallback(mask);
+  EXPECT_TRUE(filter.isActive());
+  filter.resetFilter();
 }
 
 int main(int argc, char ** argv)

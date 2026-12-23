@@ -22,12 +22,19 @@
 #include <string>
 #include <limits>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/exceptions.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/polygon.hpp"
@@ -69,7 +76,7 @@ static const double LINEAR_LIMIT{0.4};
 static const double ANGULAR_LIMIT{0.09};
 static const double TIME_BEFORE_COLLISION{1.0};
 static const double SIMULATION_TIME_STEP{0.01};
-static const tf2::Duration TRANSFORM_TOLERANCE{tf2::durationFromSec(0.1)};
+static const double TRANSFORM_TOLERANCE{0.1};
 
 class TestNode : public nav2::LifecycleNode
 {
@@ -133,7 +140,7 @@ public:
     radius_pub_->publish(std::move(msg));
   }
 
-  void publishFootprint()
+  void publishFootprint(const std::string & frame_id = BASE_FRAME_ID)
   {
     footprint_pub_ = this->create_publisher<geometry_msgs::msg::PolygonStamped>(
       FOOTPRINT_TOPIC, rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
@@ -142,7 +149,7 @@ public:
     std::unique_ptr<geometry_msgs::msg::PolygonStamped> msg =
       std::make_unique<geometry_msgs::msg::PolygonStamped>();
 
-    msg->header.frame_id = BASE_FRAME_ID;
+    msg->header.frame_id = frame_id;
     msg->header.stamp = this->now();
 
     geometry_msgs::msg::Point32 p;
@@ -181,11 +188,11 @@ public:
   PolygonWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & polygon_name,
-    const nav2::TransformBuffer::SharedPtr tf_buffer,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
-    const tf2::Duration & transform_tolerance)
+    double transform_tolerance)
   : nav2_collision_monitor::Polygon(
-      node, polygon_name, tf_buffer, base_frame_id, transform_tolerance)
+      node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
   {
   }
 
@@ -206,11 +213,11 @@ public:
   CircleWrapper(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & polygon_name,
-    const nav2::TransformBuffer::SharedPtr tf_buffer,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
-    const tf2::Duration & transform_tolerance)
+    double transform_tolerance)
   : nav2_collision_monitor::Circle(
-      node, polygon_name, tf_buffer, base_frame_id, transform_tolerance)
+      node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
   {
   }
 
@@ -271,8 +278,7 @@ protected:
   std::shared_ptr<PolygonWrapper> polygon_;
   std::shared_ptr<CircleWrapper> circle_;
 
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  nav2::TransformListener::SharedPtr tf_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };  // Tester
 
 Tester::Tester()
@@ -283,9 +289,7 @@ Tester::Tester()
   test_node_->configure();
   test_node_->activate();
 
-  tf_buffer_ = nav2::create_transform_buffer(test_node_);
-  tf_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, test_node_);
+  transform_manager_ = nav2::create_transform_manager(test_node_);
 }
 
 Tester::~Tester()
@@ -297,8 +301,7 @@ Tester::~Tester()
   test_node_->cleanup();
   test_node_.reset();
 
-  tf_listener_.reset();
-  tf_buffer_.reset();
+  transform_manager_.reset();
 }
 
 void Tester::setCommonParameters(
@@ -394,7 +397,7 @@ void Tester::createPolygon(const std::string & action_type, const bool is_static
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   polygon_->activate();
 }
@@ -406,16 +409,13 @@ void Tester::createCircle(const std::string & action_type, const bool is_static)
 
   circle_ = std::make_shared<CircleWrapper>(
     test_node_->weak_from_this(), CIRCLE_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(circle_->configure());
   circle_->activate();
 }
 
 void Tester::sendTransforms(double shift)
 {
-  nav2::TransformBroadcaster::SharedPtr tf_broadcaster =
-    nav2::create_transform_broadcaster(test_node_);
-
   geometry_msgs::msg::TransformStamped transform;
 
   // base_frame -> base2_frame transform
@@ -431,7 +431,7 @@ void Tester::sendTransforms(double shift)
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
 
-  tf_broadcaster->sendTransform(transform);
+  transform_manager_->sendTransform(transform);
 }
 
 geometry_msgs::msg::PolygonStamped::ConstSharedPtr Tester::waitPolygonReceived(
@@ -580,7 +580,7 @@ TEST_F(Tester, testPolygonUndeclaredActionType)
   // "action_type" parameter is not initialized
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
   // Check that "action_type" parameter is not set after configuring
   ASSERT_TRUE(checkUndeclaredParameter(POLYGON_NAME, "action_type"));
@@ -593,7 +593,7 @@ TEST_F(Tester, testPolygonUndeclaredPoints)
     std::string(POLYGON_NAME) + ".action_type", rclcpp::ParameterValue("stop"));
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
   // Check that "points" and "polygon_sub_topic" parameters are not set after configuring
   ASSERT_TRUE(checkUndeclaredParameter(POLYGON_NAME, "points"));
@@ -607,7 +607,7 @@ TEST_F(Tester, testPolygonIncorrectActionType)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
 }
 
@@ -621,7 +621,7 @@ TEST_F(Tester, testPolygonIncorrectPoints1)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
 }
 
@@ -635,7 +635,7 @@ TEST_F(Tester, testPolygonIncorrectPoints2)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
 }
 
@@ -651,7 +651,7 @@ TEST_F(Tester, testPolygonMaxPoints)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   EXPECT_EQ(polygon_->getMinPoints(), max_points + 1);
 }
@@ -662,7 +662,7 @@ TEST_F(Tester, testCircleUndeclaredRadius)
 
   circle_ = std::make_shared<CircleWrapper>(
     test_node_->weak_from_this(), CIRCLE_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(circle_->configure());
 
   // Check that "radius" and "polygon_sub_topic" parameters are not set after configuring
@@ -793,6 +793,20 @@ TEST_F(Tester, testPolygonFootprintUpdate)
   EXPECT_NEAR(footprint[3].y, SQUARE_POLYGON[7], EPSILON);
 }
 
+TEST_F(Tester, testPolygonFootprintUpdateIncorrectFrame)
+{
+  createPolygon("approach", false);
+
+  // Footprint in a frame with no transform to base: shape must stay unset,
+  // not fall back to the untransformed points
+  test_node_->publishFootprint("incorrect_frame");
+
+  std::vector<nav2_collision_monitor::Point> footprint;
+  ASSERT_FALSE(waitFootprint(500ms, footprint));
+  ASSERT_FALSE(polygon_->isShapeSet());
+  ASSERT_EQ(footprint.size(), 0u);
+}
+
 TEST_F(Tester, testPolygonGetPointsInside)
 {
   createPolygon("stop", true);
@@ -805,12 +819,12 @@ TEST_F(Tester, testPolygonGetPointsInside)
   points.push_back({0.0, 1.0});
   points.push_back({-1.0, 0.0});
   points.push_back({0.0, -1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_points), 0);
+  ASSERT_EQ(polygon_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 0);
   ASSERT_EQ(triggering_points.size(), 0u);
 
   // Add one point inside
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_points), 1);
+  ASSERT_EQ(polygon_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 1);
   ASSERT_EQ(triggering_points.size(), 1u);
   EXPECT_NEAR(triggering_points[0].x, -0.1, EPSILON);
   EXPECT_NEAR(triggering_points[0].y, 0.3, EPSILON);
@@ -825,7 +839,7 @@ TEST_F(Tester, testPolygonGetPointsInsideEdge)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
 
   std::vector<nav2_collision_monitor::Point> points;
@@ -838,11 +852,11 @@ TEST_F(Tester, testPolygonGetPointsInsideEdge)
   points.push_back({3.0, -1.0});
   points.push_back({3.0, 0.0});
   points.push_back({3.0, 1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_points), 0);
+  ASSERT_EQ(polygon_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 0);
 
   // Add one point inside
   points.push_back({0.0, 0.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_points), 1);
+  ASSERT_EQ(polygon_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 1);
 }
 
 TEST_F(Tester, testCircleGetPointsInside)
@@ -853,55 +867,65 @@ TEST_F(Tester, testCircleGetPointsInside)
   std::vector<nav2_collision_monitor::Point> triggering_points;
   // Point out of radius
   points.push_back({1.0, 0.0});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_points), 0);
+  ASSERT_EQ(circle_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 0);
   ASSERT_EQ(triggering_points.size(), 0u);
 
   // Add one point inside
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_points), 1);
+  ASSERT_EQ(circle_->getPointsInside(points, {0.0, 0.0, 0.0}, triggering_points), 1);
   ASSERT_EQ(triggering_points.size(), 1u);
   EXPECT_NEAR(triggering_points[0].x, -0.1, EPSILON);
   EXPECT_NEAR(triggering_points[0].y, 0.3, EPSILON);
 }
 
-TEST_F(Tester, testPolygonGetPointsInsideIndices)
+TEST_F(Tester, testPolygonGetPointsInsideAtPose)
 {
   createPolygon("stop", true);
 
+  // Square polygon moved 2 m forward, 1 m left and rotated by 45 degrees:
+  // its corners are now on the axes of the moved frame, at SQUARE_POLYGON[0] * sqrt(2)
+  const nav2_collision_monitor::Pose pose{2.0, 1.0, M_PI / 4.0};
+  const double corner = SQUARE_POLYGON[0] * std::sqrt(2.0);
+
   std::vector<nav2_collision_monitor::Point> points;
-  std::vector<std::size_t> triggering_indices;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
 
-  // Out of boundaries points
-  points.push_back({1.0, 0.0});
-  points.push_back({0.0, 1.0});
-  points.push_back({-1.0, 0.0});
-  points.push_back({0.0, -1.0});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_indices), 0);
-  ASSERT_EQ(triggering_indices.size(), 0u);
-
-  // Add one point inside
+  // Inside the polygon at its initial pose, outside at the new one
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(polygon_->getPointsInside(points, triggering_indices), 1);
-  ASSERT_EQ(triggering_indices.size(), 1u);
-  EXPECT_EQ(triggering_indices[0], 4u);
+  // Outside of the rotated polygon, but inside of the same polygon if it was not rotated
+  points.push_back({2.0 + 0.9 * SQUARE_POLYGON[0], 1.0 + 0.9 * SQUARE_POLYGON[0]});
+  ASSERT_EQ(polygon_->getPointsInside(points, pose, triggering_points), 0);
+  ASSERT_EQ(triggering_points.size(), 0u);
+
+  // Just inside the rotated corner: out of the polygon if it was not rotated
+  points.push_back({2.0 + 0.9 * corner, 1.0, 7.5});
+  ASSERT_EQ(polygon_->getPointsInside(points, pose, triggering_points), 1);
+  ASSERT_EQ(triggering_points.size(), 1u);
+  // Triggering point is reported untouched, in the initial frame
+  EXPECT_NEAR(triggering_points[0].x, 2.0 + 0.9 * corner, EPSILON);
+  EXPECT_NEAR(triggering_points[0].y, 1.0, EPSILON);
+  EXPECT_NEAR(triggering_points[0].z, 7.5, EPSILON);
 }
 
-TEST_F(Tester, testCircleGetPointsInsideIndices)
+TEST_F(Tester, testCircleGetPointsInsideAtPose)
 {
   createCircle("stop", true);
 
-  std::vector<nav2_collision_monitor::Point> points;
-  std::vector<std::size_t> triggering_indices;
-  // Point out of radius
-  points.push_back({1.0, 0.0});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_indices), 0);
-  ASSERT_EQ(triggering_indices.size(), 0u);
+  const nav2_collision_monitor::Pose pose{2.0, 1.0, M_PI / 4.0};
 
-  // Add one point inside
+  std::vector<nav2_collision_monitor::Point> points;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  // Inside the circle at its initial pose, outside at the new one
   points.push_back({-0.1, 0.3});
-  ASSERT_EQ(circle_->getPointsInside(points, triggering_indices), 1);
-  ASSERT_EQ(triggering_indices.size(), 1u);
-  EXPECT_EQ(triggering_indices[0], 1u);
+  ASSERT_EQ(circle_->getPointsInside(points, pose, triggering_points), 0);
+  ASSERT_EQ(triggering_points.size(), 0u);
+
+  // Add one point inside the moved circle
+  points.push_back({2.0 - 0.1, 1.0 + 0.3});
+  ASSERT_EQ(circle_->getPointsInside(points, pose, triggering_points), 1);
+  ASSERT_EQ(triggering_points.size(), 1u);
+  EXPECT_NEAR(triggering_points[0].x, 2.0 - 0.1, EPSILON);
+  EXPECT_NEAR(triggering_points[0].y, 1.0 + 0.3, EPSILON);
 }
 
 TEST_F(Tester, testPolygonGetCollisionTime)
@@ -991,6 +1015,77 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   EXPECT_TRUE(triggering_points.empty());
 }
 
+TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
+{
+  createPolygon("approach", true);
+
+  // Points far from the path of the robot do not hide the ones on it, whatever their order
+  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
+  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  points_map.insert(
+    {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}, {-5.0, -5.0}}});
+  EXPECT_NEAR(
+    polygon_->getCollisionTime(points_map, vel, triggering_points), 0.4, SIMULATION_TIME_STEP);
+  ASSERT_EQ(triggering_points.size(), 2u);
+  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[0].y, -0.01, EPSILON);
+  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
+
+  // Points next to the path of the polygon, but never inside of it
+  points_map.clear();
+  triggering_points.clear();
+  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, 0.51}, {0.9, -0.51}}});
+  EXPECT_LT(polygon_->getCollisionTime(points_map, vel, triggering_points), 0.0);
+  EXPECT_TRUE(triggering_points.empty());
+}
+
+TEST_F(Tester, testPolygonGetCollisionTimeOnlyCollisionStepPoints)
+{
+  createPolygon("approach", true);
+
+  // One point inside the static polygon (fewer than MIN_POINTS), left behind as the robot moves,
+  // and two points ahead of the robot that it reaches later
+  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
+  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  points_map.insert({OBSERVATION_SOURCE_NAME, {{-0.45, 0.0}, {0.7, -0.01}, {0.7, 0.01}}});
+  EXPECT_NEAR(
+    polygon_->getCollisionTime(points_map, vel, triggering_points), 0.4, SIMULATION_TIME_STEP);
+  // Only the points inside the polygon on the collision step are reported
+  ASSERT_EQ(triggering_points.size(), 2u);
+  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[0].y, -0.01, EPSILON);
+  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
+}
+
+TEST_F(Tester, testCircleGetCollisionTime)
+{
+  createCircle("approach", true);
+
+  // Two points 0.2 m ahead the circle (0.5 m), with points out of its path around
+  const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
+  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::Point> triggering_points;
+  points_map.insert(
+    {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}}});
+  // Collision is expected to be ~= 0.2 m / 0.5 m/s seconds
+  EXPECT_NEAR(
+    circle_->getCollisionTime(points_map, vel, triggering_points), 0.4, SIMULATION_TIME_STEP);
+  ASSERT_EQ(triggering_points.size(), 2u);
+  EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
+  EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
+
+  // Next to the path of the circle, but never inside of it
+  points_map.clear();
+  triggering_points.clear();
+  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.95, 0.45}, {0.95, -0.45}}});
+  EXPECT_LT(circle_->getCollisionTime(points_map, vel, triggering_points), 0.0);
+  EXPECT_TRUE(triggering_points.empty());
+}
+
 TEST_F(Tester, testPolygonPublish)
 {
   createPolygon("stop", true);
@@ -1023,7 +1118,7 @@ TEST_F(Tester, testPolygonDefaultVisualize)
   // Create new polygon
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   polygon_->activate();
 
@@ -1044,7 +1139,7 @@ TEST_F(Tester, testPolygonInvalidPointsString)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
 }
 
@@ -1056,7 +1151,7 @@ TEST_F(Tester, testPolygonSourceDefaultAssociation)
   setPolygonParameters(SQUARE_POLYGON_STR, true);
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   ASSERT_EQ(polygon_->getSourcesNames(), all_sources);
 }
@@ -1069,7 +1164,7 @@ TEST_F(Tester, testPolygonSourceInvalidAssociation)
   setPolygonParameters(SQUARE_POLYGON_STR, true);
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_FALSE(polygon_->configure());
 }
 
@@ -1081,7 +1176,7 @@ TEST_F(Tester, testPolygonSourceAssociation)
   setPolygonParameters(SQUARE_POLYGON_STR, true);
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   ASSERT_TRUE(polygon_->configure());
   ASSERT_EQ(polygon_->getSourcesNames(), poly_sources);
 }
@@ -1147,7 +1242,7 @@ TEST_F(Tester, testPolygonDebounceRejectsInvalidConfiguredTriggerParameter)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), POLYGON_NAME,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   EXPECT_FALSE(polygon_->configure());
 }
 
@@ -1161,7 +1256,7 @@ TEST_F(Tester, testPolygonDebounceRejectsInvalidConfiguredReleaseParameter)
 
   polygon_ = std::make_shared<PolygonWrapper>(
     test_node_->weak_from_this(), polygon_name,
-    tf_buffer_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
+    transform_manager_, BASE_FRAME_ID, TRANSFORM_TOLERANCE);
   EXPECT_FALSE(polygon_->configure());
 }
 

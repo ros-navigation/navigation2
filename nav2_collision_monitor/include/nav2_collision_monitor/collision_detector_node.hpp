@@ -21,19 +21,20 @@
 #include <memory>
 #include <unordered_map>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/timer.hpp"
 
 #include "tf2/time.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_msgs/msg/collision_detector_state.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/polygon.hpp"
 #include "nav2_collision_monitor/circle.hpp"
-#include "nav2_collision_monitor/velocity_polygon.hpp"
 #include "nav2_collision_monitor/source.hpp"
 #include "nav2_collision_monitor/scan.hpp"
 #include "nav2_collision_monitor/pointcloud.hpp"
@@ -107,7 +108,7 @@ protected:
    */
   bool configurePolygons(
     const std::string & base_frame_id,
-    const tf2::Duration & transform_tolerance);
+    double transform_tolerance);
   /**
    * @brief Supporting routine creating and configuring all data sources
    * @param base_frame_id Robot base frame ID
@@ -122,7 +123,7 @@ protected:
   bool configureSources(
     const std::string & base_frame_id,
     const std::string & odom_frame_id,
-    const tf2::Duration & transform_tolerance,
+    double transform_tolerance,
     const rclcpp::Duration & source_timeout,
     const bool base_shift_correction);
 
@@ -146,10 +147,8 @@ protected:
 
   // ----- Variables -----
 
-  /// @brief TF buffer
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  /// @brief TF listener
-  nav2::TransformListener::SharedPtr tf_listener_;
+  /// @brief Transform manager
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   /// @brief Polygons array
   std::vector<std::shared_ptr<Polygon>> polygons_;

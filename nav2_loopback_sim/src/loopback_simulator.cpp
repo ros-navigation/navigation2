@@ -23,6 +23,9 @@
 #include <tuple>
 #include <chrono>
 
+#include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
@@ -68,7 +71,7 @@ LoopbackSimulator::on_configure(const rclcpp_lifecycle::State & /*state*/)
   t_odom_to_base_link_.header.frame_id = odom_frame_id_;
   t_odom_to_base_link_.child_frame_id = base_frame_id_;
 
-  tf_broadcaster_ = nav2::create_transform_broadcaster(this);
+  transform_manager_ = nav2::create_transform_manager(this, publish_scan_);
 
   // Subscriptions
   initial_pose_sub_ =
@@ -91,8 +94,6 @@ LoopbackSimulator::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
   if (publish_scan_) {
     map_client_ = create_client<nav_msgs::srv::GetMap>("/map_server/map");
-    tf_buffer_ = nav2::create_transform_buffer(this);
-    tf_listener_ = nav2::create_transform_listener(*tf_buffer_);
   }
 
   if (publish_clock_) {
@@ -186,9 +187,7 @@ LoopbackSimulator::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   odom_pub_.reset();
   scan_pub_.reset();
   map_client_.reset();
-  tf_listener_.reset();
-  tf_buffer_.reset();
-  tf_broadcaster_.reset();
+  transform_manager_.reset();
   clock_publisher_.reset();
   param_validator_.reset();
   param_updater_.reset();
@@ -231,20 +230,21 @@ void LoopbackSimulator::getMap()
 
 void LoopbackSimulator::getBaseToLaserTf()
 {
-  try {
-    auto transform = tf_buffer_->lookupTransform(
-      base_frame_id_, scan_frame_id_, tf2::TimePointZero);
-    tf2::fromMsg(transform.transform, tf_base_to_laser_);
-    has_base_to_laser_ = true;
-  } catch (const tf2::TransformException & ex) {
-    RCLCPP_ERROR(get_logger(), "Transform lookup failed: %s", ex.what());
+  std::string transform_error;
+  const auto transform = transform_manager_->getLatestTransform(
+    base_frame_id_, scan_frame_id_, 0.0, &transform_error);
+  if (!transform) {
+    RCLCPP_ERROR(get_logger(), "Transform lookup failed: %s", transform_error.c_str());
+    return;
   }
+  tf2::fromMsg(transform->transform, tf_base_to_laser_);
+  has_base_to_laser_ = true;
 }
 
 void LoopbackSimulator::setupTimerCallback()
 {
   t_odom_to_base_link_.header.stamp = this->now();
-  tf_broadcaster_->sendTransform(t_odom_to_base_link_);
+  transform_manager_->sendTransform(t_odom_to_base_link_);
   if (publish_scan_ && !has_map_) {
     getMap();
   }
@@ -256,6 +256,11 @@ void LoopbackSimulator::setupTimerCallback()
 void LoopbackSimulator::cmdVelCallback(
   const geometry_msgs::msg::Twist::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received cmd_vel message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_DEBUG(get_logger(), "Received cmd_vel");
   if (!has_initial_pose_) {
     return;
@@ -267,6 +272,11 @@ void LoopbackSimulator::cmdVelCallback(
 void LoopbackSimulator::cmdVelStampedCallback(
   const geometry_msgs::msg::TwistStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received cmd_vel message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_DEBUG(get_logger(), "Received cmd_vel");
   if (!has_initial_pose_) {
     return;
@@ -278,6 +288,11 @@ void LoopbackSimulator::cmdVelStampedCallback(
 void LoopbackSimulator::initialPoseCallback(
   const geometry_msgs::msg::PoseWithCovarianceStamped::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(get_logger(), "Received initial pose message is malformed. Rejecting.");
+    return;
+  }
+
   RCLCPP_INFO(get_logger(), "Received initial pose!");
 
   if (!has_initial_pose_) {
@@ -344,13 +359,7 @@ void LoopbackSimulator::timerCallback()
   double dy = curr_cmd_vel_->linear.y * update_dur_;
   double dth = curr_cmd_vel_->angular.z * update_dur_;
 
-  tf2::Quaternion q(
-    t_odom_to_base_link_.transform.rotation.x,
-    t_odom_to_base_link_.transform.rotation.y,
-    t_odom_to_base_link_.transform.rotation.z,
-    t_odom_to_base_link_.transform.rotation.w);
-  double roll, pitch, yaw;
-  tf2::Matrix3x3(q).getRPY(roll, pitch, yaw);
+  const double yaw = tf2::getYaw(t_odom_to_base_link_.transform.rotation);
 
   t_odom_to_base_link_.transform.translation.x += dx * std::cos(yaw) - dy * std::sin(yaw);
   t_odom_to_base_link_.transform.translation.y += dx * std::sin(yaw) + dy * std::cos(yaw);
@@ -399,9 +408,9 @@ void LoopbackSimulator::publishTransforms(
   map_to_odom.header.stamp = now + rclcpp::Duration::from_seconds(update_dur_);
   odom_to_base_link.header.stamp = now;
   if (publish_map_odom_tf_) {
-    tf_broadcaster_->sendTransform(map_to_odom);
+    transform_manager_->sendTransform(map_to_odom);
   }
-  tf_broadcaster_->sendTransform(odom_to_base_link);
+  transform_manager_->sendTransform(odom_to_base_link);
 }
 
 void LoopbackSimulator::publishOdometry(

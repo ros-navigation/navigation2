@@ -23,7 +23,15 @@
 #include <chrono>
 #include <type_traits>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/callback_group.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node_interfaces/node_base_interface.hpp"
+#include "rclcpp/node_interfaces/node_clock_interface.hpp"
+#include "rclcpp/node_interfaces/node_logging_interface.hpp"
+#include "rclcpp/node_interfaces/node_parameters_interface.hpp"
+#include "rclcpp/node_interfaces/node_waitables_interface.hpp"
+#include "rclcpp/utilities.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "nav2_ros_common/node_utils.hpp"
@@ -47,10 +55,6 @@ public:
   // in SimpleActionServer and terminate the action itself.
   typedef std::function<void ()> ExecuteCallback;
 
-  // Callback function to validate a goal before acceptance and execution.
-  // Return true to accept the goal and false to reject it.
-  typedef std::function<bool (std::shared_ptr<const typename ActionT::Goal>)> GoalReceivedCallback;
-
   // Callback function to notify the user that an exception was thrown that
   // the simple action server caught (or another failure) and the action was
   // terminated. To avoid using, catch exceptions in your application such that
@@ -73,7 +77,6 @@ public:
     NodeT node,
     const std::string & action_name,
     ExecuteCallback execute_callback,
-    GoalReceivedCallback goal_received_callback = nullptr,
     CompletionCallback completion_callback = nullptr,
     std::chrono::milliseconds server_timeout = std::chrono::milliseconds(500),
     bool spin_thread = false,
@@ -84,7 +87,7 @@ public:
       node->get_node_logging_interface(),
       node->get_node_waitables_interface(),
       node->get_node_parameters_interface(),
-      action_name, execute_callback, goal_received_callback, completion_callback,
+      action_name, execute_callback, completion_callback,
       server_timeout, spin_thread, realtime)
   {}
 
@@ -106,7 +109,6 @@ public:
     rclcpp::node_interfaces::NodeParametersInterface::SharedPtr node_parameters_interface,
     const std::string & action_name,
     ExecuteCallback execute_callback,
-    GoalReceivedCallback goal_received_callback = nullptr,
     CompletionCallback completion_callback = nullptr,
     std::chrono::milliseconds server_timeout = std::chrono::milliseconds(500),
     bool spin_thread = false,
@@ -118,7 +120,6 @@ public:
     node_parameters_interface_(node_parameters_interface),
     action_name_(action_name),
     execute_callback_(execute_callback),
-    goal_received_callback_(goal_received_callback),
     completion_callback_(completion_callback),
     server_timeout_(server_timeout),
     spin_thread_(spin_thread)
@@ -161,7 +162,7 @@ public:
    */
   rclcpp_action::GoalResponse handle_goal(
     const rclcpp_action::GoalUUID & /*uuid*/,
-    std::shared_ptr<const typename ActionT::Goal> goal)
+    std::shared_ptr<const typename ActionT::Goal>/*goal*/)
   {
     std::lock_guard<std::recursive_mutex> lock(update_mutex_);
 
@@ -169,11 +170,6 @@ public:
       RCLCPP_INFO(
         node_logging_interface_->get_logger(),
         "Action server is inactive. Rejecting the goal.");
-      return rclcpp_action::GoalResponse::REJECT;
-    }
-
-    if (goal_received_callback_ && !goal_received_callback_(goal)) {
-      debug_msg("Goal received callback rejected goal");
       return rclcpp_action::GoalResponse::REJECT;
     }
 
@@ -248,7 +244,14 @@ public:
       debug_msg("Executing goal asynchronously.");
       execution_future_ = std::async(
         std::launch::async, [this]() {
-          setSoftRealTimePriority();
+          try {
+            setSoftRealTimePriority();
+          } catch (const std::runtime_error & e) {
+            RCLCPP_ERROR(node_logging_interface_->get_logger(), "%s", e.what());
+            terminate_all();
+            if (completion_callback_) {completion_callback_();}
+            return;
+          }
           work();
         });
     }
@@ -555,7 +558,6 @@ protected:
   std::string action_name_;
 
   ExecuteCallback execute_callback_;
-  GoalReceivedCallback goal_received_callback_;
   CompletionCallback completion_callback_;
   std::future<void> execution_future_;
   bool stop_execution_{false};

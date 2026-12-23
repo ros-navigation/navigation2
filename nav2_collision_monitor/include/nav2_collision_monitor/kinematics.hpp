@@ -15,20 +15,10 @@
 #ifndef NAV2_COLLISION_MONITOR__KINEMATICS_HPP_
 #define NAV2_COLLISION_MONITOR__KINEMATICS_HPP_
 
-#include <vector>
-
 #include "nav2_collision_monitor/types.hpp"
 
 namespace nav2_collision_monitor
 {
-
-/**
- * @brief Do a transformation of points' coordinates from the frame coinciding with the (0,0)
- * origin to the non-existing in ROS frame, which origin is equal to pose
- * @param pose Origin of the new frame
- * @param points Array of points whose coordinates will be transformed
- */
-void transformPoints(const Pose & pose, std::vector<Point> & points);
 
 /**
  * @brief Linearly projects pose towards to velocity direction on dt time interval.

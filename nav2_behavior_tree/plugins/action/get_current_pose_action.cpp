@@ -17,11 +17,11 @@
 #include <memory>
 #include <limits>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "behaviortree_cpp/decorator_node.h"
-#include "nav2_ros_common/tf2_factories.hpp"
 
 #include "nav2_behavior_tree/plugins/action/get_current_pose_action.hpp"
 
@@ -34,8 +34,10 @@ GetCurrentPoseAction::GetCurrentPoseAction(
 : BT::ActionNodeBase(name, conf)
 {
   auto node = config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node");
-  tf_ = config().blackboard->get<nav2::TransformBuffer::SharedPtr>("tf_buffer");
-  node->get_parameter("transform_tolerance", transform_tolerance_);
+  transform_manager_ =
+    config().blackboard->get<nav2::TransformManager::SharedPtr>("transform_manager");
+  transform_staleness_threshold_ = node->declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   global_frame_ = BT::deconflictPortAndParamFrame<std::string>(
     node, "global_frame", this);
   robot_base_frame_ = BT::deconflictPortAndParamFrame<std::string>(
@@ -45,18 +47,18 @@ GetCurrentPoseAction::GetCurrentPoseAction(
 inline BT::NodeStatus GetCurrentPoseAction::tick()
 {
   setStatus(BT::NodeStatus::RUNNING);
-  geometry_msgs::msg::PoseStamped current_pose;
 
-  if (!nav2_util::getCurrentPose(
-      current_pose, *tf_, global_frame_, robot_base_frame_, transform_tolerance_))
-  {
+  std::string current_pose_error;
+  const auto current_pose = transform_manager_->getLatestPose(
+    global_frame_, robot_base_frame_, transform_staleness_threshold_, &current_pose_error);
+  if (!current_pose) {
     RCLCPP_WARN(
       config().blackboard->get<nav2::LifecycleNode::SharedPtr>("node")->get_logger(),
-      "Current robot pose is not available.");
+      "Current robot pose is not available: %s", current_pose_error.c_str());
     return BT::NodeStatus::FAILURE;
   }
 
-  setOutput("current_pose", current_pose);
+  setOutput("current_pose", *current_pose);
   return BT::NodeStatus::SUCCESS;
 }
 

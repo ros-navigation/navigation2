@@ -16,8 +16,7 @@
 #include <string>
 #include <memory>
 
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "nav2_util/robot_utils.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_msgs/action/compute_and_track_route.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -58,7 +57,7 @@ public:
    */
   void configure(
     nav2::LifecycleNode::SharedPtr node,
-    nav2::TransformBuffer::SharedPtr tf_buffer,
+    nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
     typename ActionServerTrack::SharedPtr action_server,
     const std::string & route_frame,
@@ -116,6 +115,11 @@ public:
     const Route & route, const nav_msgs::msg::Path & path,
     ReroutingState & rerouting_info);
 
+  /**
+   * @brief Resets the state kept between routes, to call on a new goal
+   */
+  void reset();
+
 protected:
   nav2_msgs::msg::Route route_msg_;
   nav_msgs::msg::Path path_;
@@ -123,11 +127,12 @@ protected:
   rclcpp::Clock::SharedPtr clock_;
   rclcpp::Logger logger_{rclcpp::get_logger("RouteTracker")};
   double radius_threshold_, boundary_radius_threshold_, tracker_update_rate_;
+  double transform_staleness_threshold_;
   bool aggregate_blocked_ids_;
   nav2::LifecycleNode::WeakPtr node_;
   typename ActionServerTrack::SharedPtr action_server_;
   std::unique_ptr<OperationsManager> operations_manager_;
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace nav2_route

@@ -64,9 +64,7 @@ def generate_test_description():
                          'static_object_timeout': 0.5,
                          'search_by_rotating': True,
                          'controller': {
-                             'use_collision_detection': False,
                              'rotate_to_heading_max_angular_accel': 25.0,
-                             'transform_tolerance': 0.5,
                          }}],
             output='screen',
         ),

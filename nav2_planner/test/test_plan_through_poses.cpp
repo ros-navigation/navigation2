@@ -15,7 +15,15 @@
 #include <memory>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/timer.hpp"
+#include "rclcpp/utilities.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -23,7 +31,7 @@
 #include "nav2_msgs/action/compute_path_through_poses.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Some parameters for planner server
 static const double EXPECTED_PLANNER_FREQ{20.0};
@@ -35,7 +43,7 @@ static const double PLANNER_TOLERANCE{0.1};
 // Some parameters for costmap
 static const int COSTMAP_HEIGHT_METERS{1};
 static const int COSTMAP_WIDTH_METERS{1};
-static const double COSTMAP_RESOLUTION{0.1};
+static const double COSTMAP_RESOLUTION{0.025};
 static const std::vector<std::string> COSTMAP_PLUGINS{"static_layer"};
 static const char COSTMAP_LAYER_NAME[]{"nav2_costmap_2d::StaticLayer"};
 
@@ -60,7 +68,7 @@ public:
     ASSERT_EQ(on_shutdown(get_current_state()), nav2::CallbackReturn::SUCCESS);
   }
 
-  nav2_costmap_2d::Costmap2DROS::SharedPtr getCostmapROS()
+  std::shared_ptr<nav2_costmap_2d::Costmap2DROS> getCostmapROS()
   {
     return costmap_ros_;
   }
@@ -70,6 +78,47 @@ public:
     return costmap_ros_->getCostmap();
   }
 };
+
+class CleanupOrderLayer : public nav2_costmap_2d::Layer
+{
+public:
+  CleanupOrderLayer(std::weak_ptr<nav2::TransformManager> manager, bool & destroyed)
+  : manager_(manager), destroyed_(destroyed)
+  {
+  }
+
+  ~CleanupOrderLayer() override
+  {
+    EXPECT_TRUE(manager_.expired());
+    destroyed_ = true;
+  }
+
+  void reset() override {}
+  bool isClearable() override {return false;}
+  void updateBounds(double, double, double, double *, double *, double *, double *) override {}
+  void updateCosts(nav2_costmap_2d::Costmap2D &, int, int, int, int) override {}
+
+private:
+  std::weak_ptr<nav2::TransformManager> manager_;
+  bool & destroyed_;
+};
+
+TEST(PlannerCleanupTest, ReleasesPluginManagersBeforeCostmapLayers)
+{
+  bool layer_destroyed = false;
+  auto planner = std::make_shared<PlannerServerWrapper>();
+  planner->declare_parameter("planner_plugins", std::vector<std::string>{"GridBased"});
+  planner->declare_parameter("GridBased.plugin", "nav2_navfn_planner::NavfnPlanner");
+  auto costmap = planner->getCostmapROS();
+  costmap->declare_parameter("plugins", std::vector<std::string>{});
+  ASSERT_EQ(planner->configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  // Navfn retains the shared manager until its plugin instance is destroyed.
+  costmap->getLayeredCostmap()->addPlugin(
+    std::make_shared<CleanupOrderLayer>(costmap->getTransformManager(), layer_destroyed));
+  EXPECT_EQ(planner->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  EXPECT_TRUE(layer_destroyed);
+}
 
 class Tester : public ::testing::Test
 {
@@ -109,7 +158,7 @@ protected:
   nav_msgs::msg::OccupancyGrid map_;
   nav2::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_publisher_;
 
-  nav2::TransformBroadcaster::SharedPtr robot_pose_broadcaster_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   rclcpp::TimerBase::SharedPtr broadcast_timer_;
 
   ActionClient::SharedPtr action_client_;
@@ -127,7 +176,7 @@ Tester::Tester()
   executor_->add_node(tester_node_->get_node_base_interface());
   executor_thread_ = std::make_unique<nav2::NodeThread>(executor_);
 
-  robot_pose_broadcaster_ = nav2::create_transform_broadcaster(tester_node_);
+  transform_manager_ = nav2::create_transform_manager(tester_node_, false);
   action_client_ = tester_node_->create_action_client<Action>("compute_path_through_poses");
 
   map_publisher_ = tester_node_->create_publisher<nav_msgs::msg::OccupancyGrid>(
@@ -142,7 +191,7 @@ Tester::~Tester()
   action_client_.reset();
   broadcast_timer_.reset();
   map_publisher_.reset();
-  robot_pose_broadcaster_.reset();
+  transform_manager_.reset();
   executor_thread_.reset();
   executor_.reset();
   tester_node_.reset();
@@ -309,7 +358,7 @@ void Tester::broadcastRobotPose()
   pose.transform.rotation.z = 0.0;
   pose.transform.rotation.w = 1.0;
 
-  robot_pose_broadcaster_->sendTransform(pose);
+  transform_manager_->sendTransform(pose);
 }
 
 void Tester::publishMap()
@@ -585,6 +634,53 @@ TEST_F(Tester, testPlannerWithoutPartialPlanning)
   waitForResult(gh_future, action_result, 2s);
 
   ASSERT_EQ(action_result.code, rclcpp_action::ResultCode::ABORTED);
+
+  planner_->stop();
+  stopTesterNode();
+}
+
+TEST_F(Tester, testPreemptUsesPendingGoal)
+{
+  using namespace std::chrono_literals;
+
+  setParameters();
+  startTesterNode();
+  planner_->start();
+
+  ASSERT_TRUE(action_client_->wait_for_action_server(2s));
+
+  geometry_msgs::msg::Pose start;
+  start.position.x = 0.5;
+  start.position.y = 0.1;
+  start.orientation.w = 1.0;
+
+  geometry_msgs::msg::Pose old_end = start;
+  old_end.position.y = 0.3;
+  geometry_msgs::msg::Pose new_end = start;
+  new_end.position.y = 0.9;
+
+  Action::Goal old_goal;
+  Action::Goal new_goal;
+  setGoalFromPoses({start, old_end}, old_goal);
+  setGoalFromPoses({start, new_end}, new_goal);
+
+  auto old_future = action_client_->async_send_goal(old_goal);
+  ASSERT_EQ(old_future.wait_for(2s), std::future_status::ready);
+  ASSERT_TRUE(old_future.get());
+
+  auto new_future = action_client_->async_send_goal(new_goal);
+  ASSERT_EQ(new_future.wait_for(2s), std::future_status::ready);
+  ASSERT_TRUE(new_future.get());
+
+  publishMap();
+
+  ActionGoalHandle::WrappedResult result;
+  waitForResult(new_future, result, 5s);
+  ASSERT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
+  ASSERT_FALSE(result.result->path.poses.empty());
+  EXPECT_NEAR(
+    result.result->path.poses.back().pose.position.y,
+    new_end.position.y, PLANNER_TOLERANCE);
 
   planner_->stop();
   stopTesterNode();

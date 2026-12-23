@@ -49,6 +49,7 @@
 #include "nav2_costmap_2d/costmap_math.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "rclcpp/version.h"
 
 PLUGINLIB_EXPORT_CLASS(nav2_costmap_2d::ObstacleLayer, nav2_costmap_2d::Layer)
@@ -189,9 +190,9 @@ void ObstacleLayer::onInitialize()
         expected_update_rate,
           min_obstacle_height,
           max_obstacle_height, obstacle_max_range, obstacle_min_range, raytrace_max_range,
-          raytrace_min_range, *tf_,
+          raytrace_min_range, *transform_manager_,
           global_frame_,
-          sensor_frame, tf2::durationFromSec(transform_tolerance)));
+          sensor_frame, transform_tolerance));
 
     // check if we'll add this buffer to our marking observation buffers
     if (marking) {
@@ -246,8 +247,8 @@ void ObstacleLayer::onInitialize()
       sub->unsubscribe();
 
       auto filter = nav2::create_message_filter<sensor_msgs::msg::LaserScan>(
-        *sub, *tf_, global_frame_, 50,
-        node, tf2::durationFromSec(transform_tolerance));
+        *sub, *transform_manager_, global_frame_, 50,
+        node, transform_tolerance);
 
       if (inf_is_valid) {
         filter->registerCallback(
@@ -315,8 +316,8 @@ void ObstacleLayer::onInitialize()
       }
 
       auto filter = nav2::create_message_filter<sensor_msgs::msg::PointCloud2>(
-        *sub, *tf_, global_frame_, 50,
-        node, tf2::durationFromSec(transform_tolerance));
+        *sub, *transform_manager_, global_frame_, 50,
+        node, transform_tolerance);
 
       filter->registerCallback(
         std::bind(
@@ -389,13 +390,19 @@ ObstacleLayer::laserScanCallback(
   sensor_msgs::msg::LaserScan::ConstSharedPtr message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*message)) {
+    RCLCPP_ERROR(logger_, "Malformed laser scan message. Rejecting...");
+    return;
+  }
+
   // project the laser into a point cloud
   sensor_msgs::msg::PointCloud2 cloud;
   cloud.header = message->header;
 
   // project the scan into a point cloud
   try {
-    projector_.transformLaserScanToPointCloud(message->header.frame_id, *message, cloud, *tf_);
+    projector_.transformLaserScanToPointCloud(
+      message->header.frame_id, *message, cloud, *transform_manager_->getRawBuffer());
   } catch (tf2::TransformException & ex) {
     RCLCPP_WARN(
       logger_,
@@ -423,6 +430,11 @@ ObstacleLayer::laserScanValidInfCallback(
   sensor_msgs::msg::LaserScan::ConstSharedPtr raw_message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*raw_message)) {
+    RCLCPP_ERROR(logger_, "Malformed laser scan message. Rejecting...");
+    return;
+  }
+
   // Filter positive infinities ("Inf"s) to max_range.
   float epsilon = 0.0001;  // a tenth of a millimeter
   sensor_msgs::msg::LaserScan message = *raw_message;
@@ -439,7 +451,8 @@ ObstacleLayer::laserScanValidInfCallback(
 
   // project the scan into a point cloud
   try {
-    projector_.transformLaserScanToPointCloud(message.header.frame_id, message, cloud, *tf_);
+    projector_.transformLaserScanToPointCloud(
+      message.header.frame_id, message, cloud, *transform_manager_->getRawBuffer());
   } catch (tf2::TransformException & ex) {
     RCLCPP_WARN(
       logger_,
@@ -466,6 +479,11 @@ ObstacleLayer::pointCloud2Callback(
   sensor_msgs::msg::PointCloud2::ConstSharedPtr message,
   const std::shared_ptr<ObservationBuffer> & buffer)
 {
+  if (!nav2::validateMsg(*message)) {
+    RCLCPP_ERROR(logger_, "Malformed point cloud message. Rejecting...");
+    return;
+  }
+
   // buffer the point cloud
   buffer->lock();
   buffer->bufferCloud(*message);
@@ -508,6 +526,11 @@ ObstacleLayer::updateBounds(
     const Observation & obs = *observation;
 
     const sensor_msgs::msg::PointCloud2 & cloud = obs.cloud_;
+
+    // the height filter of the observation buffer can leave a cloud without points
+    if (cloud.height == 0 || cloud.width == 0) {
+      continue;
+    }
 
     const unsigned int max_range_cells = cellDistance(obs.obstacle_max_range_);
     const unsigned int min_range_cells = cellDistance(obs.obstacle_min_range_);
@@ -732,6 +755,11 @@ ObstacleLayer::raytraceFreespace(
 
 
   touch(ox, oy, min_x, min_y, max_x, max_y);
+
+  // the height filter of the observation buffer can leave a cloud without points
+  if (cloud.height == 0 || cloud.width == 0) {
+    return;
+  }
 
   // for each point in the cloud, we want to trace a line from the origin
   // and clear obstacles along it

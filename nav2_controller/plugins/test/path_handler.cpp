@@ -16,9 +16,14 @@
 #include <thread>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_client.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_util/geometry_utils.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using namespace std::chrono_literals;
 
@@ -58,7 +63,7 @@ public:
 
   void setGlobalPlanUpToInversion(const nav_msgs::msg::Path & path)
   {
-    global_plan_up_to_constraint_ = path;
+    global_plan_up_to_constraint_.set(path);
   }
 
   bool isWithinInversionTolerancesWrapper(const geometry_msgs::msg::PoseStamped & robot_pose)
@@ -66,7 +71,7 @@ public:
     return isWithinInversionTolerances(robot_pose);
   }
 
-  nav_msgs::msg::Path & getInvertedPath()
+  nav2_controller::PrunablePath & getInvertedPath()
   {
     return global_plan_up_to_constraint_;
   }
@@ -91,7 +96,8 @@ TEST(PathHandlerTests, GetAndPrunePath)
   rclcpp_lifecycle::State state;
   costmap_ros->on_configure(state);
 
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
   handler.setPlan(path);
   auto rtn_path = handler.getPlan();
   EXPECT_EQ(path.header.frame_id, rtn_path.header.frame_id);
@@ -116,18 +122,19 @@ TEST(PathHandlerTests, TestBounds)
       rclcpp::Parameter("robot_base_frame", "base_link")});
 
   // Test initialization and getting costmap basic metadata
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
   EXPECT_EQ(handler.getCostmapMaxExtentWrapper(), 2.5);
 
   // Set tf between map odom and base_link
-  auto tf_broadcaster_ = nav2::create_transform_broadcaster(node);
+  auto transform_manager_ = nav2::create_transform_manager(node, false);
   geometry_msgs::msg::TransformStamped t;
   t.header.frame_id = "map";
   t.child_frame_id = "base_link";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   t.header.frame_id = "map";
   t.child_frame_id = "odom";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   std::this_thread::sleep_for(10ms);
 
   // Test getting the global plans within a bounds window
@@ -146,8 +153,10 @@ TEST(PathHandlerTests, TestBounds)
   auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
   EXPECT_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end), std::runtime_error);
   auto & path_inverted = handler.getInvertedPath();
-  EXPECT_EQ(closest - path_inverted.poses.begin(), 25);
-  EXPECT_EQ(path_inverted.poses.size(), 75u);
+  EXPECT_EQ(closest - path_inverted.path.poses.begin(), 25);
+  EXPECT_EQ(closest, path_inverted.begin());
+  EXPECT_EQ(path_inverted.size(), 75u);
+  EXPECT_EQ(path_inverted.path.poses.size(), 100u);
 }
 
 TEST(PathHandlerTests, SearchDistanceSmallerThanPoseSpacing)
@@ -162,15 +171,16 @@ TEST(PathHandlerTests, SearchDistanceSmallerThanPoseSpacing)
   costmap_ros->set_parameters_atomically(
     {rclcpp::Parameter("global_frame", "odom"),
       rclcpp::Parameter("robot_base_frame", "base_link")});
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
 
-  auto tf_broadcaster_ = nav2::create_transform_broadcaster(node);
+  auto transform_manager_ = nav2::create_transform_manager(node, false);
   geometry_msgs::msg::TransformStamped t;
   t.header.frame_id = "map";
   t.child_frame_id = "base_link";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   t.child_frame_id = "odom";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   std::this_thread::sleep_for(10ms);
 
   nav_msgs::msg::Path path;
@@ -188,8 +198,8 @@ TEST(PathHandlerTests, SearchDistanceSmallerThanPoseSpacing)
   handler.setPlan(path);
   auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
   auto & bounded_path = handler.getInvertedPath();
-  EXPECT_EQ(closest, bounded_path.poses.begin());
-  EXPECT_EQ(pruned_plan_end, bounded_path.poses.end());
+  EXPECT_EQ(closest, bounded_path.begin());
+  EXPECT_EQ(pruned_plan_end, bounded_path.end());
 }
 
 TEST(PathHandlerTests, TestBoundsWithConstraintCheck)
@@ -208,18 +218,19 @@ TEST(PathHandlerTests, TestBoundsWithConstraintCheck)
       rclcpp::Parameter("robot_base_frame", "base_link")});
 
   // Test initialization and getting costmap basic metadata
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
   EXPECT_EQ(handler.getCostmapMaxExtentWrapper(), 2.5);
 
   // Set tf between map odom and base_link
-  auto tf_broadcaster_ = nav2::create_transform_broadcaster(node);
+  auto transform_manager_ = nav2::create_transform_manager(node, false);
   geometry_msgs::msg::TransformStamped t;
   t.header.frame_id = "map";
   t.child_frame_id = "base_link";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   t.header.frame_id = "map";
   t.child_frame_id = "odom";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   std::this_thread::sleep_for(10ms);
 
   // Test getting the global plans within a bounds window
@@ -241,10 +252,134 @@ TEST(PathHandlerTests, TestBoundsWithConstraintCheck)
 
   handler.setPlan(path);
   auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
-  EXPECT_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end), std::runtime_error);
   auto & path_inverted = handler.getInvertedPath();
-  EXPECT_EQ(closest - path_inverted.poses.begin(), 49);
-  EXPECT_EQ(path_inverted.poses.size(), 49u);
+  EXPECT_EQ(closest - path_inverted.path.poses.begin(), 49);
+  EXPECT_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end), std::runtime_error);
+  EXPECT_EQ(path_inverted.start_index, 0u);
+  EXPECT_EQ(path_inverted.size(), 49u);
+}
+
+TEST(PathHandlerTests, TestPruningKeepsPosesUntilNewPlan)
+{
+  PathHandlerWrapper handler;
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  node->declare_parameter("dummy.max_robot_pose_search_dist", rclcpp::ParameterValue(99999.9));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  rclcpp_lifecycle::State state;
+  costmap_ros->on_configure(state);
+  costmap_ros->set_parameters_atomically(
+    {rclcpp::Parameter("global_frame", "odom"),
+      rclcpp::Parameter("robot_base_frame", "base_link")});
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
+
+  geometry_msgs::msg::TransformStamped t;
+  t.header.frame_id = "map";
+  t.child_frame_id = "odom";
+  t.transform.rotation.w = 1.0;
+  ASSERT_TRUE(costmap_ros->getTransformManager()->getRawBuffer()->setTransform(t, "test", true));
+
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
+  path.poses.resize(100);
+  for (unsigned int i = 0; i != path.poses.size(); ++i) {
+    path.poses[i].pose.position.x = 0.1 * i;
+    path.poses[i].header.frame_id = "map";
+  }
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "odom";
+
+  // Pruning only moves the start of the path, the passed poses are kept
+  handler.setPlan(path);
+  auto & pruned_path = handler.getInvertedPath();
+  for (const unsigned int index : {10u, 20u}) {
+    robot_pose.pose.position.x = 0.1 * index;
+    auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
+    EXPECT_NO_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end));
+    EXPECT_EQ(pruned_path.begin(), closest);
+    EXPECT_EQ(pruned_path.start_index, index);
+    EXPECT_EQ(pruned_path.path.poses.size(), path.poses.size());
+  }
+
+  // The search does not go back into the pruned poses
+  robot_pose.pose.position.x = 0.0;
+  auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
+  EXPECT_EQ(closest, pruned_path.begin());
+
+  // A new plan starts unpruned
+  handler.setPlan(path);
+  EXPECT_EQ(pruned_path.begin(), pruned_path.path.poses.begin());
+  EXPECT_EQ(pruned_path.size(), path.poses.size());
+}
+
+TEST(PathHandlerTests, TestRemainingPathLength)
+{
+  PathHandlerWrapper handler;
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  node->declare_parameter("dummy.max_robot_pose_search_dist", rclcpp::ParameterValue(99999.9));
+  node->declare_parameter("dummy.enforce_path_inversion", true);
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  rclcpp_lifecycle::State state;
+  costmap_ros->on_configure(state);
+  costmap_ros->set_parameters_atomically(
+    {rclcpp::Parameter("global_frame", "odom"),
+      rclcpp::Parameter("robot_base_frame", "base_link")});
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
+
+  geometry_msgs::msg::TransformStamped t;
+  t.header.frame_id = "map";
+  t.child_frame_id = "odom";
+  t.transform.rotation.w = 1.0;
+  ASSERT_TRUE(costmap_ros->getTransformManager()->getRawBuffer()->setTransform(t, "test", true));
+
+  // Nothing is left before a plan is set
+  EXPECT_DOUBLE_EQ(handler.getRemainingPathLength(), 0.0);
+
+  // A path that goes 1 m forward and then back again, with an inversion at the far end
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "map";
+  for (unsigned int i = 0; i != 50; ++i) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header.frame_id = "map";
+    pose.pose.position.x = 0.02 * i;
+    path.poses.push_back(pose);
+  }
+  for (unsigned int i = 0; i != 51; ++i) {
+    geometry_msgs::msg::PoseStamped pose;
+    pose.header.frame_id = "map";
+    pose.pose.position.x = 1.0 - 0.02 * i;
+    path.poses.push_back(pose);
+  }
+
+  // The poses after the inversion count before it is reached
+  handler.setPlan(path);
+  EXPECT_LT(handler.getInvertedPath().path.poses.size(), path.poses.size());
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path), 1e-9);
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "odom";
+  robot_pose.pose.position.x = 0.4;
+  auto [closest, pruned_plan_end] = handler.findPlanSegmentWrapper(robot_pose);
+  EXPECT_NO_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end));
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path, 20u), 1e-9);
+
+  // Reaching the inversion moves on to the rest of the path
+  robot_pose.pose.position.x = 1.0;
+  std::tie(closest, pruned_plan_end) = handler.findPlanSegmentWrapper(robot_pose);
+  EXPECT_NO_THROW(handler.transformLocalPlanWrapper(closest, pruned_plan_end));
+  const size_t passed_poses = path.poses.size() - handler.getPlan().poses.size();
+  EXPECT_GT(passed_poses, 0u);
+  EXPECT_NEAR(
+    handler.getRemainingPathLength(),
+    nav2_util::geometry_utils::calculate_path_length(path, passed_poses), 1e-9);
 }
 
 TEST(PathHandlerTests, TestTransforms)
@@ -259,17 +394,18 @@ TEST(PathHandlerTests, TestTransforms)
   costmap_ros->on_configure(state);
 
   // Test basic transformations and path handling
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
 
   // Set tf between map odom and base_link
-  auto tf_broadcaster_ = nav2::create_transform_broadcaster(node);
+  auto transform_manager_ = nav2::create_transform_manager(node, false);
   geometry_msgs::msg::TransformStamped t;
   t.header.frame_id = "map";
   t.child_frame_id = "base_link";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   t.header.frame_id = "map";
   t.child_frame_id = "odom";
-  tf_broadcaster_->sendTransform(t);
+  transform_manager_->sendTransform(t);
   std::this_thread::sleep_for(10ms);
 
   nav_msgs::msg::Path path;
@@ -309,7 +445,8 @@ TEST(PathHandlerTests, TestInversionToleranceChecks)
   rclcpp_lifecycle::State state;
   costmap_ros->on_configure(state);
 
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
   handler.setGlobalPlanUpToInversion(path);
 
   // Not near (0,0)
@@ -351,7 +488,8 @@ TEST(PathHandlerTests, TestTransformedGoal)
   rclcpp_lifecycle::State state;
   costmap_ros->on_configure(state);
 
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
   builtin_interfaces::msg::Time stamp;
   nav_msgs::msg::Path path;
   path.poses.resize(11);
@@ -373,7 +511,8 @@ TEST(PathHandlerTests, TestDynamicParams)
   rclcpp_lifecycle::State state;
   costmap_ros->on_configure(state);
 
-  handler.initialize(node, node->get_logger(), "dummy", costmap_ros, costmap_ros->getTfBuffer());
+  handler.initialize(node, node->get_logger(), "dummy", costmap_ros,
+    costmap_ros->getTransformManager());
 
   auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
     node->get_node_base_interface(), node->get_node_topics_interface(),

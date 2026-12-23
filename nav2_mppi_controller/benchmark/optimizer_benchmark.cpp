@@ -28,7 +28,7 @@
 #include <nav2_costmap_2d/costmap_2d.hpp>
 #include <nav2_costmap_2d/costmap_2d_ros.hpp>
 #include <nav2_core/goal_checker.hpp>
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_mppi_controller/optimizer.hpp"
 #include "nav2_mppi_controller/motion_models.hpp"
@@ -82,8 +82,9 @@ void prepareAndRunBenchmark(
   auto node = getDummyNode(optimizer_settings, critics);
   std::string name = "test";
   auto parameters_handler = std::make_unique<mppi::ParametersHandler>(node, name);
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  auto optimizer = getDummyOptimizer(node, costmap_ros, tf_buffer, parameters_handler.get());
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto optimizer = getDummyOptimizer(node, costmap_ros, transform_manager,
+    parameters_handler.get());
 
   // evalControl args
   auto pose = getDummyPointStamped(node, start_pose);
@@ -178,6 +179,24 @@ static void BM_ObstaclesCriticPointFootprint(benchmark::State & state)
   prepareAndRunBenchmark(consider_footprint, motion_model, critics, state);
 }
 
+static void BM_OmniConstraintCritic(benchmark::State & state)
+{
+  bool consider_footprint = true;
+  std::string motion_model = "omni";
+  std::vector<std::string> critics = {{"OmniConstraintCritic"}};
+
+  prepareAndRunBenchmark(consider_footprint, motion_model, critics, state);
+}
+
+static void BM_MecanumCritic(benchmark::State & state)
+{
+  bool consider_footprint = true;
+  std::string motion_model = "omni";
+  std::vector<std::string> critics = {{"MecanumCritic"}};
+
+  prepareAndRunBenchmark(consider_footprint, motion_model, critics, state);
+}
+
 static void BM_TwilringCritic(benchmark::State & state)
 {
   bool consider_footprint = true;
@@ -216,6 +235,8 @@ BENCHMARK(BM_PathAngleCritic)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_PathFollowCritic)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ObstaclesCritic)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ObstaclesCriticPointFootprint)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_OmniConstraintCritic)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_MecanumCritic)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_TwilringCritic)->Unit(benchmark::kMillisecond);
 
 BENCHMARK_MAIN();

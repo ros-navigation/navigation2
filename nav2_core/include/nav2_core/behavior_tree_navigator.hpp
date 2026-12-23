@@ -22,8 +22,11 @@
 #include <chrono>
 
 #include "nav2_util/odometry_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/rate.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "nav2_behavior_tree/bt_action_server.hpp"
@@ -42,7 +45,7 @@ struct FeedbackUtils
   std::string robot_frame;
   std::string global_frame;
   double transform_tolerance;
-  nav2::TransformBuffer::SharedPtr tf;
+  nav2::TransformManager::SharedPtr transform_manager;
 };
 
 /**
@@ -155,17 +158,6 @@ public:
     current_navigator_->preempt();
   }
 
-  /**
-   * @brief Check if the given navigator is the currently active navigator
-   * @param navigator Navigator to check
-   * @return bool If the navigator is the current active one
-   */
-  bool isCurrentNavigator(nav2_core::NavigatorBase * navigator)
-  {
-    std::scoped_lock l(mutex_);
-    return current_navigator_ == navigator;
-  }
-
 protected:
   nav2_core::NavigatorBase * current_navigator_{nullptr};
   std::mutex mutex_;
@@ -223,10 +215,11 @@ public:
     // get the default behavior tree for this navigator
     std::string default_bt_xml_filename = getDefaultBTFilepath(parent_node);
 
+    const auto bt_tree_directory =
+      nav2::get_package_share_directory("nav2_bt_navigator") + "/behavior_trees";
     auto search_directories = node->declare_or_get_parameter(
       "bt_search_directories",
-      std::vector<std::string>{nav2::get_package_share_directory(
-          "nav2_bt_navigator") + "/behavior_trees"}
+      std::vector<std::string>{bt_tree_directory, bt_tree_directory + "/subtrees"}
     );
 
     allow_navigator_preemption_ = node->declare_or_get_parameter(
@@ -256,7 +249,7 @@ public:
     }
 
     BT::Blackboard::Ptr blackboard = bt_action_server_->getBlackboard();
-    blackboard->set("tf_buffer", feedback_utils.tf);  // NOLINT
+    blackboard->set("transform_manager", feedback_utils.transform_manager);  // NOLINT
     blackboard->set("initial_pose_received", false);  // NOLINT
     blackboard->set("number_recoveries", 0);  // NOLINT
     blackboard->set("odom_smoother", odom_smoother);  // NOLINT
@@ -328,8 +321,7 @@ protected:
    */
   bool onGoalReceived(typename ActionT::Goal::ConstSharedPtr goal)
   {
-    if (plugin_muxer_->isNavigating() && !plugin_muxer_->isCurrentNavigator(this)) {
-      // A different navigator is processing; check if cross-navigator preemption is allowed
+    if (plugin_muxer_->isNavigating()) {
       if (!allow_navigator_preemption_) {
         RCLCPP_ERROR(
           logger_,

@@ -15,7 +15,9 @@
 #include <functional>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "opennav_docking/navigator.hpp"
 
@@ -40,7 +42,7 @@ public:
       get_node_waitables_interface(),
       get_node_parameters_interface(),
       "navigate_to_pose", std::bind(&DummyNavigationServer::executeCallback, this),
-      nullptr, nullptr, std::chrono::milliseconds(500), true);
+      nullptr, std::chrono::milliseconds(500), true);
 
     action_server_->activate();
   }
@@ -125,7 +127,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(0.0, 0.0),
       is_preempted_false),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   // Should fail, action server set to succeed
   dummy_navigator_node->setReturn(false);
@@ -133,7 +135,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(10.0, 10.0),
       is_preempted_false),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   // First should fail, recursion should succeed
   dummy_navigator_node->setToggle();
@@ -148,7 +150,7 @@ TEST(NavigatorTests, TestNavigator)
     navigator->goToPose(
       geometry_msgs::msg::PoseStamped(), rclcpp::Duration(10.0, 10.0),
       is_preempted_true),
-    opennav_docking_core::FailedToStage);
+    nav2_core::FailedToStage);
 
   navigator->deactivate();
   navigator.reset();

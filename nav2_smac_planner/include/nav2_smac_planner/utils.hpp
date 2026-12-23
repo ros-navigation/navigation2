@@ -28,7 +28,12 @@
 #include "nav2_costmap_2d/inflation_layer_interface.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 #include "nav2_smac_planner/types.hpp"
-#include <rclcpp/rclcpp.hpp>
+#include "rclcpp/duration.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/time.hpp"
+#include "nav2_util/geometry_utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace nav2_smac_planner
 {
@@ -60,9 +65,7 @@ inline geometry_msgs::msg::Quaternion getWorldOrientation(
   const float & theta)
 {
   // theta is in radians already
-  tf2::Quaternion q;
-  q.setRPY(0.0, 0.0, theta);
-  return tf2::toMsg(q);
+  return nav2_util::geometry_utils::orientationAroundZAxis(theta);
 }
 
 /**
@@ -107,6 +110,18 @@ inline double findCircumscribedCost(std::shared_ptr<nav2_costmap_2d::Costmap2DRO
   }
 
   return result;
+}
+
+/**
+* @brief Whether the cached obstacle heuristic conflicts with the max traversal cost's
+* start relief zone, which changes with the start and invalidates the cached heuristic
+* @param info Search info
+* @return If the settings conflict
+*/
+inline bool cachedHeuristicConflicts(const SearchInfo & info)
+{
+  return info.cache_obstacle_heuristic && info.max_traversal_cost < MAX_NON_OBSTACLE_COST &&
+         info.max_traversal_cost_relief_radius > 0.0f;
 }
 
 /**

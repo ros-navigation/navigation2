@@ -18,6 +18,7 @@
 #include <cmath>
 #include <limits>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/point32.hpp"
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/transform_datatypes.hpp"
@@ -25,7 +26,6 @@
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
 
@@ -35,14 +35,13 @@ namespace nav2_collision_monitor
 ExclusionZone::ExclusionZone(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & zone_name,
-  const nav2::TransformBuffer::SharedPtr tf_buffer,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
   const std::string & global_frame_id,
-  const tf2::Duration & transform_tolerance,
   const bool base_shift_correction)
-: node_(node), zone_name_(zone_name), tf_buffer_(tf_buffer),
+: node_(node), zone_name_(zone_name), transform_manager_(transform_manager),
   base_frame_id_(base_frame_id), global_frame_id_(global_frame_id),
-  transform_tolerance_(transform_tolerance), base_shift_correction_(base_shift_correction),
+  base_shift_correction_(base_shift_correction),
   min_height_(-std::numeric_limits<double>::max()),
   max_height_(std::numeric_limits<double>::max())
 {
@@ -100,10 +99,12 @@ bool ExclusionZone::configure(const nav2_msgs::msg::ExclusionZoneDescription & d
   }
 
   node_clock_ = node->get_clock();
+  base_transform_staleness_threshold_ =
+    node->declare_or_get_parameter("transform_staleness_threshold", 1.0);
+  transform_staleness_threshold_ = desc.transform_staleness_threshold;
 
   enabled_ = desc.enabled;
   visualize_ = desc.visualize;
-  frame_hold_timeout_ = desc.frame_hold_timeout;
   min_height_ = desc.min_height;
   max_height_ = desc.max_height;
 
@@ -159,6 +160,11 @@ bool ExclusionZone::getParameters()
 
   enabled_ = node->declare_or_get_parameter(zone_name_ + ".enabled", false);
   visualize_ = node->declare_or_get_parameter(zone_name_ + ".visualize", false);
+  const double default_transform_staleness_threshold =
+    node->declare_or_get_parameter("transform_staleness_threshold", 1.0);
+  base_transform_staleness_threshold_ = default_transform_staleness_threshold;
+  transform_staleness_threshold_ = node->declare_or_get_parameter(
+    zone_name_ + ".transform_staleness_threshold", default_transform_staleness_threshold);
 
   // Frame the zone is anchored to. Empty -> static zone in the robot base frame.
   frame_id_ = node->declare_or_get_parameter(
@@ -167,8 +173,6 @@ bool ExclusionZone::getParameters()
     frame_id_ = base_frame_id_;
   }
 
-  frame_hold_timeout_ = node->declare_or_get_parameter(
-    zone_name_ + ".frame_hold_timeout", 0.0);
   // Optional height band (in base frame). Unbounded by default so 2D sources are covered.
   min_height_ = node->declare_or_get_parameter(
     zone_name_ + ".min_height", -std::numeric_limits<double>::max());
@@ -272,72 +276,45 @@ bool ExclusionZone::getZoneToBaseTransform(
   // Runs on the collision monitor thread, so all lookups are NON-BLOCKING (zero
   // timeout): they read the cached TF buffer and fail immediately. A blocking
   // lookup on a flaky zone frame would stall the monitor loop, make healthy sources look
-  // stale and trip the source_timeout watchdog. transform_tolerance_ is used only
-  // as the staleness allowance below, never as a wait.
-  const tf2::Duration non_blocking = tf2::Duration::zero();
+  // stale and trip the source_timeout watchdog.
+  const double non_blocking = 0.0;
 
-  // Look up the zone frame at the *latest* available time (never curr_time) so a
-  // slowly published frame is not extrapolated; its stamp tells us how stale it is.
-  rclcpp::Time zone_stamp = curr_time;
+  // Look up the zone frame at the latest available time using this zone's
+  // transform age limit.
   tf2::Transform tf_zone_to_global;
   tf_zone_to_global.setIdentity();
   if (frame_id_ != global_frame_id_) {
-    geometry_msgs::msg::TransformStamped zone_to_global_msg;
-    if (!nav2_util::getTransform(
-        frame_id_, global_frame_id_, non_blocking, tf_buffer_, zone_to_global_msg))
-    {
-      RCLCPP_WARN_THROTTLE(
-        logger_, *node_clock_, 2000,
-        "[%s]: no transform available for exclusion zone frame '%s'; not excluding any points",
-        zone_name_.c_str(), frame_id_.c_str());
+    std::string tf_error_details;
+    const auto zone_to_global_msg = transform_manager_->getLatestTransform(
+      global_frame_id_, frame_id_, transform_staleness_threshold_, &tf_error_details);
+    if (!zone_to_global_msg) {
+      RCLCPP_ERROR(logger_, "Failed to transform exclusion zone into global frame: %s",
+        tf_error_details.c_str());
       return false;
     }
-    zone_stamp = rclcpp::Time(zone_to_global_msg.header.stamp, curr_time.get_clock_type());
-
-    // Accept the pose only within the hold window: at least the transform tolerance
-    // (so a healthy frame always passes), extended by frame_hold_timeout_ to ride
-    // out brief dropouts. Anything older is dropped so we are never blinded by a
-    // frame that may have moved.
-    const double age = (curr_time - zone_stamp).seconds();
-    const double max_age =
-      std::max(frame_hold_timeout_, tf2::durationToSec(transform_tolerance_));
-    if (age > max_age) {
-      RCLCPP_WARN_THROTTLE(
-        logger_, *node_clock_, 2000,
-        "[%s]: exclusion zone frame '%s' stale for %.2fs (> %.2fs hold window); "
-        "not excluding any points",
-        zone_name_.c_str(), frame_id_.c_str(), age, max_age);
-      return false;
-    }
-
-    // Freeze the pose in the smooth global (odom) frame -- where the last valid
-    // detection placed the zone in the WORLD. The charger frame is a child of a
-    // robot lidar frame, so a held zone-to-base transform would otherwise ride
-    // with the robot and sweep the mask off the world-fixed charger.
-    tf2::fromMsg(zone_to_global_msg.transform, tf_zone_to_global);
+    // Freeze the pose in the smooth global frame so a held zone remains fixed
+    // in the world while the robot continues moving.
+    tf2::fromMsg(zone_to_global_msg->transform, tf_zone_to_global);
   }
 
-  // Re-project the (possibly held) world pose into the current base frame by
-  // advancing only the global -> base leg. base_shift_correction samples the base
-  // at curr_time; otherwise the latest base pose is used. Both stay non-blocking.
+  // Re-project the world pose into the current base frame.
   tf2::Transform tf_global_to_base;
-  bool got_base;
-  if (base_shift_correction_) {
-    got_base = nav2_util::getTransform(
-      global_frame_id_, curr_time, base_frame_id_, curr_time, global_frame_id_,
-      non_blocking, tf_buffer_, tf_global_to_base);
-  } else {
-    got_base = nav2_util::getTransform(
-      global_frame_id_, base_frame_id_, non_blocking, tf_buffer_, tf_global_to_base);
-  }
-  if (!got_base) {
+  std::string tf_error;
+  const auto global_to_base = base_shift_correction_ ?
+    transform_manager_->getStampedTransform(
+      base_frame_id_, curr_time, global_frame_id_, curr_time,
+      global_frame_id_, non_blocking, &tf_error) :
+    transform_manager_->getLatestTransform(
+      base_frame_id_, global_frame_id_, base_transform_staleness_threshold_, &tf_error);
+  if (!global_to_base) {
     RCLCPP_WARN_THROTTLE(
       logger_, *node_clock_, 2000,
-      "[%s]: cannot transform '%s' -> '%s'; not excluding any points",
-      zone_name_.c_str(), global_frame_id_.c_str(), base_frame_id_.c_str());
+      "[%s]: cannot transform '%s' -> '%s'; not excluding any points: %s",
+      zone_name_.c_str(), global_frame_id_.c_str(), base_frame_id_.c_str(), tf_error.c_str());
     return false;
   }
 
+  tf2::fromMsg(global_to_base->transform, tf_global_to_base);
   tf_zone_to_base = tf_global_to_base * tf_zone_to_global;
   return true;
 }
@@ -416,12 +393,12 @@ rcl_interfaces::msg::SetParametersResult ExclusionZone::validateParameterUpdates
     {
       result.successful = false;
       result.reason = "radius must be > 0";
-    } else if (param_name == zone_name_ + ".frame_hold_timeout" &&  // NOLINT
+    } else if (param_name == zone_name_ + ".transform_staleness_threshold" &&  // NOLINT
       parameter.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE &&
       parameter.as_double() < 0.0)
     {
       result.successful = false;
-      result.reason = "frame_hold_timeout must be >= 0";
+      result.reason = "transform_staleness_threshold must be >= 0";
     } else if (param_name == zone_name_ + ".points" && !is_circle_ &&  // NOLINT
       parameter.get_type() == rclcpp::ParameterType::PARAMETER_STRING)
     {
@@ -464,10 +441,10 @@ void ExclusionZone::updateParametersCallback(
       parameter.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE)
     {
       max_height_ = parameter.as_double();
-    } else if (param_name == zone_name_ + ".frame_hold_timeout" &&  // NOLINT
+    } else if (param_name == zone_name_ + ".transform_staleness_threshold" &&  // NOLINT
       parameter.get_type() == rclcpp::ParameterType::PARAMETER_DOUBLE)
     {
-      frame_hold_timeout_ = parameter.as_double();
+      transform_staleness_threshold_ = parameter.as_double();
     } else if (param_name == zone_name_ + ".points" && !is_circle_ &&  // NOLINT
       parameter.get_type() == rclcpp::ParameterType::PARAMETER_STRING)
     {

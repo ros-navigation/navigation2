@@ -51,6 +51,10 @@ bool GeoJsonGraphFileSaver::saveGraphToFile(
     std::ofstream file(filepath);
     file << json_graph.dump(4) << std::endl;
     file.close();
+    if (file.fail()) {
+      RCLCPP_ERROR(logger_, "Failed to write graph file: %s", filepath.c_str());
+      return false;
+    }
   } catch (const std::exception & e) {
     RCLCPP_ERROR(logger_, "An error occurred: %s", e.what());
     return false;
@@ -90,6 +94,11 @@ void GeoJsonGraphFileSaver::loadEdgesFromGraph(
 {
   for (const auto & node : graph) {
     for (const auto & edge : node.neighbors) {
+      if (edge.start->nodeid == std::numeric_limits<int>::max() ||
+        edge.end->nodeid == std::numeric_limits<int>::max())
+      {
+        continue;
+      }
       Json json_edge, json_properties, json_geometry, json_metadata, json_operations;
       json_geometry["type"] = "MultiLineString";
       json_edge["geometry"] = json_geometry;

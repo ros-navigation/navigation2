@@ -22,7 +22,7 @@
 #include "std_msgs/msg/float32.hpp"
 
 #include "nav2_collision_monitor/polygon.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_collision_monitor
 {
@@ -39,16 +39,16 @@ public:
    * @brief Circle class constructor
    * @param node Collision Monitor node pointer
    * @param polygon_name Name of circle
-   * @param tf_buffer Shared pointer to a TF buffer
+   * @param transform_manager Shared pointer to a TF manager
    * @param base_frame_id Robot base frame ID
    * @param transform_tolerance Transform tolerance
    */
   Circle(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & polygon_name,
-    const nav2::TransformBuffer::SharedPtr tf_buffer,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
-    const tf2::Duration & transform_tolerance);
+    double transform_tolerance);
   /**
    * @brief Circle class destructor
    */
@@ -62,26 +62,17 @@ public:
   void getPolygon(std::vector<Point> & poly) const override;
 
   /**
-   * @brief Gets number of points inside circle
-   * @param points Input array of points to be checked
-   * @param out_triggering_points Output array of triggering points
+   * @brief Gets number of points inside the circle as if it was moved to the given pose
+   * @param points Input array of points to be checked, in the initial frame
+   * @param pose Pose of the circle in the initial frame: {0, 0, 0} for the circle as it is
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside circle. If there are no points,
    * returns zero value.
    */
   int getPointsInside(
     const std::vector<Point> & points,
+    const Pose & pose,
     std::vector<Point> & out_triggering_points) const override;
-
-  /**
-   * @brief Gets indices of points inside circle
-   * @param points Input array of points to be checked
-   * @param out_triggering_indices Output array of triggering points indices
-   * @return Number of points inside circle. If there are no points,
-   * returns zero value.
-   */
-  int getPointsInside(
-    const std::vector<Point> & points,
-    std::vector<std::size_t> & out_triggering_indices) const override;
 
   /**
    * @brief Returns true if circle radius is set.

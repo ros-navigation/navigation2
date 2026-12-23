@@ -19,17 +19,16 @@
 #include <memory>
 #include <vector>
 
+#include "geometry_msgs/msg/quaternion.hpp"
 #include "std_srvs/srv/trigger.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "tf2/utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 #include "opennav_docking_core/charging_dock.hpp"
-#include "opennav_docking/pose_filter.hpp"
+#include "nav2_util/pose_filter.hpp"
 
 namespace opennav_docking
 {
@@ -47,11 +46,11 @@ public:
   /**
    * @param  parent pointer to user's node
    * @param  name The name of this planner
-   * @param  tf A pointer to a TF buffer
+   * @param  transform_manager A pointer to a transform manager
    */
   virtual void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string & name, nav2::TransformBuffer::SharedPtr tf);
+    const std::string & name, nav2::TransformManager::SharedPtr transform_manager);
 
   /**
    * @brief Method to cleanup resources used on shutdown.
@@ -144,24 +143,26 @@ protected:
   // An external reference (such as image_proc::TrackMarkerNode) can be used to detect dock
   bool use_external_detection_pose_;
   double external_detection_timeout_;
-  tf2::Quaternion external_detection_rotation_;
+  geometry_msgs::msg::Quaternion external_detection_rotation_;
   double external_detection_translation_x_;
   double external_detection_translation_y_;
 
   // Filtering of detected poses
-  std::shared_ptr<PoseFilter> filter_;
+  std::shared_ptr<nav2_util::PoseFilter> filter_;
 
   // Threshold that battery current must exceed to be "charging" (in Amperes)
   double charging_threshold_;
   // If not using an external pose reference, this is the distance threshold
   double docking_threshold_;
   std::string base_frame_id_;
+  // Maximum age of latest dynamic TF in seconds; non-positive disables the check.
+  double transform_staleness_threshold_{0.0};
   // Offset for staging pose relative to dock pose
   double staging_x_offset_;
   double staging_yaw_offset_;
 
   nav2::LifecycleNode::SharedPtr node_;
-  nav2::TransformBuffer::SharedPtr tf2_buffer_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Detector control parameters
   std::string detector_service_name_;

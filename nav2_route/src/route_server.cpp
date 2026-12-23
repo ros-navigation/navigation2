@@ -29,8 +29,7 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Configuring");
 
-  tf_ = nav2::create_transform_buffer(this);
-  transform_listener_ = nav2::create_transform_listener(*tf_, this, true);
+  transform_manager_ = nav2::create_transform_manager(this);
 
   auto node = shared_from_this();
   graph_vis_publisher_ =
@@ -42,12 +41,12 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   compute_route_server_ = create_action_server<ComputeRoute>(
     "compute_route",
     std::bind(&RouteServer::computeRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    nullptr, std::chrono::milliseconds(500), true);
 
   compute_and_track_route_server_ = create_action_server<ComputeAndTrackRoute>(
     "compute_and_track_route",
     std::bind(&RouteServer::computeAndTrackRoute, this),
-    nullptr, nullptr, std::chrono::milliseconds(500), true);
+    nullptr, std::chrono::milliseconds(500), true);
 
   set_graph_service_ = node->create_service<nav2_msgs::srv::SetRouteGraph>(
     std::string(node->get_name()) + "/set_route_graph",
@@ -68,21 +67,23 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
   costmap_subscriber_ = std::make_shared<nav2_costmap_2d::CostmapSubscriber>(node, costmap_topic);
 
   try {
-    graph_loader_ = std::make_shared<GraphLoader>(node, tf_, route_frame_);
+    graph_loader_ = std::make_shared<GraphLoader>(node, transform_manager_, route_frame_);
     if (!graph_loader_->loadGraphFromParameter(graph_, id_to_graph_map_)) {
       return nav2::CallbackReturn::FAILURE;
     }
 
     goal_intent_extractor_ = std::make_shared<GoalIntentExtractor>();
     goal_intent_extractor_->configure(
-      node, graph_, &id_to_graph_map_, tf_, costmap_subscriber_, route_frame_, base_frame_);
+      node, graph_, &id_to_graph_map_, transform_manager_, costmap_subscriber_, route_frame_,
+        base_frame_);
 
     route_planner_ = std::make_shared<RoutePlanner>();
-    route_planner_->configure(node, tf_, costmap_subscriber_);
+    route_planner_->configure(node, transform_manager_, costmap_subscriber_);
 
     route_tracker_ = std::make_shared<RouteTracker>();
     route_tracker_->configure(
-      node, tf_, costmap_subscriber_, compute_and_track_route_server_, route_frame_, base_frame_);
+      node, transform_manager_, costmap_subscriber_, compute_and_track_route_server_, route_frame_,
+        base_frame_);
 
     path_converter_ = std::make_shared<PathConverter>();
     path_converter_->configure(node);
@@ -133,8 +134,7 @@ RouteServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   goal_intent_extractor_.reset();
   graph_vis_publisher_.reset();
   route_publisher_.reset();
-  transform_listener_.reset();
-  tf_.reset();
+  transform_manager_.reset();
   graph_.clear();
   return nav2::CallbackReturn::SUCCESS;
 }
@@ -246,10 +246,15 @@ void
 RouteServer::processRouteRequest(
   typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server)
 {
+  std::shared_lock<std::shared_mutex> graph_lock(graph_mutex_);
   auto goal = action_server->get_current_goal();
   auto result = std::make_shared<typename ActionT::Result>();
   ReroutingState rerouting_info;
   auto start_time = this->now();
+
+  if (std::is_same<ActionT, ComputeAndTrackRoute>::value) {
+    route_tracker_->reset();
+  }
 
   try {
     while (rclcpp::ok()) {
@@ -361,11 +366,22 @@ void RouteServer::setRouteGraph(
   const std::shared_ptr<nav2_msgs::srv::SetRouteGraph::Request> request,
   std::shared_ptr<nav2_msgs::srv::SetRouteGraph::Response> response)
 {
+  std::unique_lock<std::shared_mutex> graph_lock(graph_mutex_, std::try_to_lock);
+  if (!graph_lock.owns_lock()) {
+    RCLCPP_WARN(
+      get_logger(), "Cannot replace the route graph while a route request is running.");
+    response->success = false;
+    return;
+  }
+
   RCLCPP_INFO(get_logger(), "Setting new route graph: %s.", request->graph_filepath.c_str());
-  graph_.clear();
-  id_to_graph_map_.clear();
   try {
-    if (graph_loader_->loadGraphFromFile(graph_, id_to_graph_map_, request->graph_filepath)) {
+    // Keep the active graph until its replacement loads successfully.
+    Graph graph;
+    GraphToIDMap id_to_graph_map;
+    if (graph_loader_->loadGraphFromFile(graph, id_to_graph_map, request->graph_filepath)) {
+      graph_ = std::move(graph);
+      id_to_graph_map_ = std::move(id_to_graph_map);
       goal_intent_extractor_->setGraph(graph_, &id_to_graph_map_);
       graph_vis_publisher_->publish(utils::toMsg(graph_, route_frame_, this->now()));
       response->success = true;

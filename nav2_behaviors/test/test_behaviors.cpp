@@ -12,19 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License. Reserved.
 
+#include <algorithm>
+#include <atomic>
+#include <functional>
 #include <string>
 #include <memory>
 #include <chrono>
 #include <iostream>
 #include <thread>
+#include <vector>
 
+#include "geometry_msgs/msg/twist_stamped.hpp"
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/future_return_code.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/utilities.hpp"
 
 #include "rclcpp_action/rclcpp_action.hpp"
 #include "nav2_behaviors/timed_behavior.hpp"
 #include "nav2_msgs/action/dummy_behavior.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/subscription.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 using nav2_behaviors::TimedBehavior;
 using nav2_behaviors::Status;
@@ -56,7 +65,10 @@ public:
 
     // onRun method can have various possible outcomes (success, failure, cancelled)
     // The output is defined by the tester class on the command string.
-    if (command_ == "Testing success" || command_ == "Testing failure on run") {
+    if (command_ == "Testing success" || command_ == "Testing failure on run" ||
+      command_ == "Testing command then failure" || command_ == "Testing motion" ||
+      command_ == "Testing pending goal")
+    {
       initialized_ = true;
       return ResultStatus{Status::SUCCEEDED, 0, ""};
     }
@@ -70,7 +82,24 @@ public:
     // and check for robot states on subsequent calls to check if the movement
     // was completed.
 
-    if (command_ != "Testing success" || !initialized_) {
+    cycle_started_ = true;
+    if (command_ == "Testing pending goal") {
+      // Keep the second goal pending until deactivation starts.
+      const auto deadline = std::chrono::steady_clock::now() + 5s;
+      while (action_server_->is_server_active() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+      }
+      return ResultStatus{Status::RUNNING, 0, ""};
+    }
+
+    if (command_ == "Testing command then failure" || command_ == "Testing motion") {
+      auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
+      cmd_vel->twist.linear.x = 0.4;
+      vel_pub_->publish(std::move(cmd_vel));
+      if (command_ == "Testing command then failure") {
+        return ResultStatus{Status::FAILED, 0, "failed"};
+      }
+    } else if (command_ != "Testing success" || !initialized_) {
       return ResultStatus{Status::FAILED, 0, "failed"};
     }
 
@@ -92,6 +121,8 @@ public:
    * @return costmap resources needed
    */
   CostmapInfoType getResourceInfo() override {return CostmapInfoType::LOCAL;}
+
+  std::atomic<bool> cycle_started_{false};
 
 private:
   bool initialized_;
@@ -122,8 +153,7 @@ protected:
     std::string global_footprint_topic = node_lifecycle_->declare_or_get_parameter(
       "global_footprint_topic", std::string("global_costmap/published_footprint"));
 
-    tf_buffer_ = nav2::create_transform_buffer(node_lifecycle_);
-    tf_listener_ = nav2::create_transform_listener(*tf_buffer_, node_lifecycle_);
+    transform_manager_ = nav2::create_transform_manager(node_lifecycle_);
 
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> local_costmap_sub_ =
       std::make_shared<nav2_costmap_2d::CostmapSubscriber>(
@@ -135,11 +165,11 @@ protected:
 
     std::shared_ptr<nav2_costmap_2d::FootprintSubscriber> local_footprint_sub_ =
       std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
-      node_lifecycle_, local_footprint_topic, *tf_buffer_);
+      node_lifecycle_, local_footprint_topic, *transform_manager_);
 
     std::shared_ptr<nav2_costmap_2d::FootprintSubscriber> global_footprint_sub_ =
       std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
-      node_lifecycle_, global_footprint_topic, *tf_buffer_);
+      node_lifecycle_, global_footprint_topic, *transform_manager_);
 
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker_ =
       std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -155,10 +185,15 @@ protected:
     behavior_->configure(
       node_lifecycle_,
       "Behavior",
-      tf_buffer_,
+      transform_manager_,
       local_collision_checker_,
       global_collision_checker_);
     behavior_->activate();
+
+    cmd_vel_sub_ = node_lifecycle_->create_subscription<geometry_msgs::msg::TwistStamped>(
+      "cmd_vel", [this](geometry_msgs::msg::TwistStamped::ConstSharedPtr msg) {
+        velocities_.push_back(msg->twist.linear.x);
+      });
 
     client_ = rclcpp_action::create_client<BehaviorAction>(
       node_lifecycle_->get_node_base_interface(),
@@ -181,7 +216,7 @@ protected:
     goal.command.data = command;
     auto future_goal = client_->async_send_goal(goal);
 
-    if (rclcpp::spin_until_future_complete(node_lifecycle_, future_goal) !=
+    if (rclcpp::spin_until_future_complete(node_lifecycle_, future_goal, 4s) !=
       rclcpp::FutureReturnCode::SUCCESS)
     {
       std::cout << "failed sending goal" << std::endl;
@@ -198,6 +233,27 @@ protected:
     }
 
     return true;
+  }
+
+  bool waitFor(const std::function<bool()> & ready, std::chrono::milliseconds timeout = 2s)
+  {
+    rclcpp::executors::SingleThreadedExecutor executor;
+    executor.add_node(node_lifecycle_->get_node_base_interface());
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
+      executor.spin_once(10ms);
+    }
+    return ready();
+  }
+
+  void deactivateRunningBehavior()
+  {
+    auto result = client_->async_get_result(goal_handle_);
+    behavior_->deactivate();
+    ASSERT_EQ(
+      rclcpp::spin_until_future_complete(node_lifecycle_, result, 2s),
+      rclcpp::FutureReturnCode::SUCCESS);
+    EXPECT_EQ(result.get().code, rclcpp_action::ResultCode::ABORTED);
   }
 
   Status getOutcome()
@@ -223,8 +279,9 @@ protected:
   std::shared_ptr<DummyBehavior> behavior_;
   std::shared_ptr<nav2::ActionClient<BehaviorAction>> client_;
   std::shared_ptr<rclcpp_action::ClientGoalHandle<BehaviorAction>> goal_handle_;
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  nav2::TransformListener::SharedPtr tf_listener_;
+  nav2::Subscription<geometry_msgs::msg::TwistStamped>::SharedPtr cmd_vel_sub_;
+  std::vector<double> velocities_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 // Define the tests
@@ -257,6 +314,21 @@ TEST_F(BehaviorTest, testingSequentialFailures)
   SUCCEED();
 }
 
+TEST_F(BehaviorTest, testingFailureStopsRobot)
+{
+  ASSERT_TRUE(sendCommand("Testing command then failure"));
+  EXPECT_EQ(getOutcome(), Status::FAILED);
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node_lifecycle_->get_node_base_interface());
+  for (int i = 0; i < 10; ++i) {
+    executor.spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  ASSERT_GE(velocities_.size(), 2u);
+  EXPECT_NE(velocities_.front(), 0.0);
+  EXPECT_EQ(velocities_.back(), 0.0);
+}
+
 TEST_F(BehaviorTest, testingTotalElapsedTimeIsGratherThanZeroIfStarted)
 {
   ASSERT_TRUE(sendCommand("Testing success"));
@@ -276,6 +348,60 @@ TEST_F(BehaviorTest, testingTotalElapsedTimeIsZeroIfFailureOnRun)
   ASSERT_TRUE(sendCommand("Testing failure on run"));
   EXPECT_EQ(getResult().result->total_elapsed_time.sec, 0.0);
   SUCCEED();
+}
+
+TEST_F(BehaviorTest, testingDeactivateStopsMotion)
+{
+  ASSERT_TRUE(sendCommand("Testing motion"));
+  const bool moving = waitFor([this] {return !velocities_.empty();});
+  deactivateRunningBehavior();
+
+  ASSERT_TRUE(moving);
+  EXPECT_NE(velocities_.front(), 0.0);
+  ASSERT_TRUE(waitFor([this] {return velocities_.back() == 0.0;}));
+  const auto count = velocities_.size();
+  EXPECT_FALSE(waitFor([this, count] {return velocities_.size() > count;}, 100ms));
+  EXPECT_EQ(std::count(velocities_.begin(), velocities_.end(), 0.0), 1);
+}
+
+TEST_F(BehaviorTest, testingDeactivateWithPendingGoal)
+{
+  ASSERT_TRUE(sendCommand("Testing pending goal"));
+  auto current = client_->async_get_result(goal_handle_);
+  const bool started = waitFor([this] {return behavior_->cycle_started_.load();});
+  const bool accepted = started && sendCommand("Testing success");
+  behavior_->deactivate();
+
+  ASSERT_TRUE(started);
+  ASSERT_TRUE(accepted);
+  auto pending = client_->async_get_result(goal_handle_);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_lifecycle_, current, 2s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_lifecycle_, pending, 2s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_EQ(current.get().code, rclcpp_action::ResultCode::ABORTED);
+  ASSERT_EQ(pending.get().code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_GT(rclcpp::Duration(current.get().result->total_elapsed_time).nanoseconds(), 0);
+  EXPECT_EQ(rclcpp::Duration(pending.get().result->total_elapsed_time).nanoseconds(), 0);
+}
+
+TEST_F(BehaviorTest, testingDeactivateWhileIdle)
+{
+  ASSERT_TRUE(waitFor([this] {return cmd_vel_sub_->get_publisher_count() > 0;}));
+  behavior_->deactivate();
+  EXPECT_FALSE(waitFor([this] {return !velocities_.empty();}, 100ms));
+}
+
+TEST_F(BehaviorTest, testingDeactivateWithoutMotion)
+{
+  ASSERT_TRUE(waitFor([this] {return cmd_vel_sub_->get_publisher_count() > 0;}));
+  ASSERT_TRUE(sendCommand("Testing success"));
+  EXPECT_TRUE(waitFor([this] {return behavior_->cycle_started_.load();}));
+  deactivateRunningBehavior();
+  ASSERT_TRUE(waitFor([this] {return !velocities_.empty();}, 100ms));
+  EXPECT_EQ(velocities_.back(), 0.0);
 }
 
 int main(int argc, char ** argv)

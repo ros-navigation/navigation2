@@ -35,7 +35,9 @@ inline BT::NodeStatus AppendGoalPoseToGoals::tick()
   setStatus(BT::NodeStatus::RUNNING);
 
   geometry_msgs::msg::PoseStamped goal_pose;
-  getInput("goal_pose", goal_pose);
+  if (!getInput("goal_pose", goal_pose)) {
+    return BT::NodeStatus::FAILURE;
+  }
   nav_msgs::msg::Goals input, output;
   getInput("input_goals", input);
 

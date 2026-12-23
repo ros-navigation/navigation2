@@ -15,14 +15,20 @@
 #include <chrono>
 #include "gtest/gtest.h"
 #include "std_srvs/srv/trigger.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/rate.hpp"
+#include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "sensor_msgs/msg/battery_state.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
 #include "opennav_docking/simple_charging_dock.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 // Testing the simple charging dock plugin
 
@@ -48,9 +54,145 @@ class SimpleChargingDockTestable : public opennav_docking::SimpleChargingDock
 public:
   using opennav_docking::SimpleChargingDock::SimpleChargingDock;
 
+  void setDetection(const geometry_msgs::msg::PoseStamped & pose)
+  {
+    detected_dock_pose_ = pose;
+    initial_pose_received_ = true;
+  }
+
   // Expose detector state for test verification
   bool isDetectorActive() const {return initial_pose_received_;}
 };
+
+TEST(SimpleChargingDockTests, DockedTransformFreshness)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("test");
+  node->declare_parameter("base_frame", "base_link");
+  node->declare_parameter("my_dock.transform_staleness_threshold", 0.5);
+  auto transform_manager = nav2::create_transform_manager(node);
+  SimpleChargingDock dock;
+  dock.configure(node, "my_dock", transform_manager);
+  dock.activate();
+
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "odom";
+  pose.pose.position.x = 2.0;
+  pose.pose.orientation.w = 1.0;
+  ASSERT_TRUE(dock.getRefinedPose(pose, ""));
+  EXPECT_FALSE(dock.isDocked());  // Missing transform.
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "odom";
+  transform.child_frame_id = "base_link";
+  transform.transform.translation.x = 2.0;
+  transform.transform.rotation.w = 1.0;
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  EXPECT_FALSE(dock.isDocked());  // Old TF must not report docking success.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  EXPECT_TRUE(dock.isDocked());  // Recover as soon as fresh TF arrives.
+
+  transform.header.stamp = node->now() + rclcpp::Duration::from_seconds(0.01);
+  transform.transform.translation.x = 3.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  EXPECT_FALSE(dock.isDocked());  // Do not retain the previous robot position.
+
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 2.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", true));
+  EXPECT_TRUE(dock.isDocked());  // Static transforms do not expire.
+
+  pose.header.frame_id = "base_link";
+  pose.pose.position.x = 0.0;
+  ASSERT_TRUE(dock.getRefinedPose(pose, ""));
+  EXPECT_TRUE(dock.isDocked());  // Same-frame identity needs no TF data.
+
+  dock.deactivate();
+  dock.cleanup();
+}
+
+TEST(SimpleChargingDockTests, DetectionUsesMeasurementTransform)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("test");
+  node->declare_parameter("my_dock.use_external_detection_pose", true);
+  node->declare_parameter("my_dock.external_detection_translation_x", 0.0);
+  node->declare_parameter("my_dock.external_detection_rotation_pitch", 0.0);
+  node->declare_parameter("my_dock.external_detection_rotation_roll", 0.0);
+  node->declare_parameter("my_dock.transform_staleness_threshold", 0.1);
+  auto transform_manager = nav2::create_transform_manager(node);
+  SimpleChargingDockTestable dock;
+  dock.configure(node, "my_dock", transform_manager);
+  dock.activate();
+
+  const auto measurement_time = node->now() - rclcpp::Duration::from_seconds(0.5);
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "odom";
+  transform.child_frame_id = "camera";
+  transform.header.stamp = measurement_time;
+  transform.transform.translation.x = 2.0;
+  transform.transform.rotation.w = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  transform.header.stamp = node->now();
+  transform.transform.translation.x = 5.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+
+  geometry_msgs::msg::PoseStamped detection;
+  detection.header.frame_id = "camera";
+  detection.header.stamp = measurement_time;
+  detection.pose.orientation.w = 1.0;
+  detection.pose.position.x = 1.0;
+  dock.setDetection(detection);
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "odom";
+  ASSERT_TRUE(dock.getRefinedPose(pose, ""));
+  EXPECT_NEAR(pose.pose.position.x, 3.0, 1e-6);
+  EXPECT_EQ(pose.header.stamp, detection.header.stamp);
+
+  dock.deactivate();
+  dock.cleanup();
+}
+
+TEST(SimpleChargingDockTests, DetectionWithoutTimestamp)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("test_unstamped_detection");
+  // Keep ROS time at zero so the unstamped detection passes the timeout check.
+  node->set_parameter(rclcpp::Parameter("use_sim_time", true));
+  ASSERT_EQ(node->now().nanoseconds(), 0);
+  node->declare_parameter("my_dock.use_external_detection_pose", true);
+  node->declare_parameter("my_dock.external_detection_translation_x", 0.0);
+  node->declare_parameter("my_dock.external_detection_rotation_pitch", 0.0);
+  node->declare_parameter("my_dock.external_detection_rotation_roll", 0.0);
+  auto transform_manager = nav2::create_transform_manager(node);
+  SimpleChargingDockTestable dock;
+  dock.configure(node, "my_dock", transform_manager);
+  dock.activate();
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "odom";
+  transform.child_frame_id = "camera";
+  transform.transform.translation.x = 2.0;
+  transform.transform.rotation.w = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", true));
+
+  geometry_msgs::msg::PoseStamped detection;
+  detection.header.frame_id = "camera";
+  detection.pose.position.x = 1.0;
+  detection.pose.orientation.w = 1.0;
+  dock.setDetection(detection);
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "odom";
+
+  ASSERT_TRUE(dock.getRefinedPose(pose, ""));
+  EXPECT_EQ(pose.header.frame_id, "odom");
+  EXPECT_EQ(rclcpp::Time(pose.header.stamp).nanoseconds(), 0);
+  EXPECT_NEAR(pose.pose.position.x, 3.0, 1e-6);
+
+  dock.deactivate();
+  dock.cleanup();
+}
 
 TEST(SimpleChargingDockTests, ObjectLifecycle)
 {
@@ -288,10 +430,9 @@ TEST(SimpleChargingDockTests, RefinedPoseNotTransform)
   auto dock = std::make_unique<opennav_docking::SimpleChargingDock>();
 
   // Create the TF
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  tf_buffer->setUsingDedicatedThread(true);
+  auto transform_manager = nav2::create_transform_manager(node);
 
-  dock->configure(node, "my_dock", tf_buffer);
+  dock->configure(node, "my_dock", transform_manager);
   dock->activate();
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node->get_node_base_interface());
@@ -314,7 +455,7 @@ TEST(SimpleChargingDockTests, RefinedPoseNotTransform)
   dock->deactivate();
   dock->cleanup();
   dock.reset();
-  tf_buffer.reset();
+  transform_manager.reset();
 }
 
 TEST(SimpleChargingDockTests, IsDockedTransformException)
@@ -327,10 +468,9 @@ TEST(SimpleChargingDockTests, IsDockedTransformException)
   auto dock = std::make_unique<opennav_docking::SimpleChargingDock>();
 
   // Create the TF
-  auto tf_buffer = nav2::create_transform_buffer(node);
-  tf_buffer->setUsingDedicatedThread(true);
+  auto transform_manager = nav2::create_transform_manager(node);
 
-  dock->configure(node, "my_dock", tf_buffer);
+  dock->configure(node, "my_dock", transform_manager);
   dock->activate();
   dock->startDetectionProcess();
   rclcpp::executors::SingleThreadedExecutor executor;
@@ -345,7 +485,7 @@ TEST(SimpleChargingDockTests, IsDockedTransformException)
   transform.header.stamp = node->now();
   transform.header.frame_id = "my_frame";
   transform.child_frame_id = "other_frame";
-  tf_buffer->setTransform(transform, "test", true);
+  transform_manager->getRawBuffer()->setTransform(transform, "test", true);
 
   // First call to getRefinedPose starts detection
   EXPECT_FALSE(dock->getRefinedPose(pose, ""));
@@ -527,7 +667,9 @@ TEST(SimpleChargingDockTests, SubscriptionCallback)
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
   // Publish a message to trigger the subscription callback.
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 
@@ -632,7 +774,9 @@ TEST(SimpleChargingDockTests, SubscriptionPersistent)
   }
   ASSERT_GT(publisher->get_subscription_count(), 0);
 
-  publisher->publish(geometry_msgs::msg::PoseStamped{});
+  geometry_msgs::msg::PoseStamped valid_pose;
+  valid_pose.header.frame_id = "my_frame";
+  publisher->publish(valid_pose);
   std::this_thread::sleep_for(50ms);
   executor.spin_some();
 

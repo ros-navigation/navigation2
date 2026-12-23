@@ -19,7 +19,8 @@
 #include <exception>
 
 #include "nav2_ros_common/node_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 
 #include "nav2_collision_monitor/polygon_utils.hpp"
 
@@ -29,10 +30,10 @@ namespace nav2_collision_monitor
 Circle::Circle(
   const nav2::LifecycleNode::WeakPtr & node,
   const std::string & polygon_name,
-  const nav2::TransformBuffer::SharedPtr tf_buffer,
+  const nav2::TransformManager::SharedPtr transform_manager,
   const std::string & base_frame_id,
-  const tf2::Duration & transform_tolerance)
-: Polygon::Polygon(node, polygon_name, tf_buffer, base_frame_id, transform_tolerance)
+  double transform_tolerance)
+: Polygon::Polygon(node, polygon_name, transform_manager, base_frame_id, transform_tolerance)
 {
   RCLCPP_INFO(logger_, "[%s]: Creating Circle", polygon_name_.c_str());
 }
@@ -51,28 +52,15 @@ void Circle::getPolygon(std::vector<Point> & poly) const
 
 int Circle::getPointsInside(
   const std::vector<Point> & points,
+  const Pose & pose,
   std::vector<Point> & out_triggering_points) const
 {
   int num = 0;
-  for (Point point : points) {
-    if (point.x * point.x + point.y * point.y < radius_squared_) {
+  for (const Point & point : points) {
+    const double dx = point.x - pose.x;
+    const double dy = point.y - pose.y;
+    if (dx * dx + dy * dy < radius_squared_) {
       out_triggering_points.push_back(point);
-      num++;
-    }
-  }
-
-  return num;
-}
-
-int Circle::getPointsInside(
-  const std::vector<Point> & points,
-  std::vector<std::size_t> & out_triggering_indices) const
-{
-  int num = 0;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    const Point & point = points[i];
-    if (point.x * point.x + point.y * point.y < radius_squared_) {
-      out_triggering_indices.push_back(i);
       num++;
     }
   }
@@ -177,6 +165,12 @@ void Circle::updatePolygonFromRadius(double radius)
 
 void Circle::radiusCallback(std_msgs::msg::Float32::ConstSharedPtr msg)
 {
+  if (!nav2::validateMsg(*msg) || msg->data <= 0.0f) {
+    RCLCPP_ERROR(
+      logger_, "[%s]: Received radius message is malformed. Rejecting.", polygon_name_.c_str());
+    return;
+  }
+
   RCLCPP_INFO(
     logger_,
     "[%s]: Polygon circle radius update has been arrived",

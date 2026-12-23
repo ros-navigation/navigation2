@@ -23,10 +23,88 @@
 #include <utility>
 #include "nav2_core/path_handler.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "nav2_util/geometry_utils.hpp"
 
 namespace nav2_controller
 {
+/**
+ * @struct PrunablePath
+ * @brief A path pruned by moving its start index rather than by erasing the passed
+ * poses, so pruning does not move every remaining pose in memory. The passed poses
+ * stay allocated until the path is replaced. The remaining length from each pose is
+ * computed once when the path is set, so it always follows the start index.
+ */
+struct PrunablePath
+{
+  nav_msgs::msg::Path path;
+  size_t start_index{0u};
+  /**
+   * Path length from each pose to the end of the path given to set(). Poses cut from
+   * the end of the path afterwards are still counted, so it can be longer than the path.
+   */
+  std::vector<double> remaining_lengths;
+
+  /**
+   * @brief Set a new, unpruned path and compute the remaining length from each pose
+   * @param new_path Path to set
+   */
+  void set(const nav_msgs::msg::Path & new_path)
+  {
+    path = new_path;
+    start_index = 0u;
+    remaining_lengths.assign(path.poses.size(), 0.0);
+    for (size_t i = path.poses.size(); i > 1; --i) {
+      remaining_lengths[i - 2] = remaining_lengths[i - 1] +
+        nav2_util::geometry_utils::euclidean_distance(
+        path.poses[i - 2].pose, path.poses[i - 1].pose);
+    }
+  }
+
+  /**
+   * @brief Get the first pose that has not been pruned
+   * @return Iterator to the first pose that has not been pruned
+   */
+  nav2_core::PathIterator begin() {return path.poses.begin() + start_index;}
+
+  /**
+   * @brief Get the end of the path
+   * @return Iterator past the last pose of the path
+   */
+  nav2_core::PathIterator end() {return path.poses.end();}
+
+  /**
+   * @brief Get the number of poses that have not been pruned
+   * @return Number of poses that have not been pruned
+   */
+  size_t size() const {return path.poses.size() - start_index;}
+
+  /**
+   * @brief Check whether all poses have been pruned
+   * @return True if no poses are left
+   */
+  bool empty() const {return size() == 0u;}
+
+  /**
+   * @brief Get the path length from the first pose that has not been pruned to the end
+   * of the path given to set()
+   * @return Remaining path length, 0 if no path was set
+   */
+  double remainingLength() const
+  {
+    return start_index < remaining_lengths.size() ? remaining_lengths[start_index] : 0.0;
+  }
+
+  /**
+   * @brief Prune the poses before new_begin
+   * @param new_begin Iterator to the new first pose of the path
+   */
+  void prune(const nav2_core::PathIterator & new_begin)
+  {
+    start_index = new_begin - path.poses.begin();
+  }
+};
+
 /**
 * @class FeasiblePathHandler
 * @brief This plugin manages the global plan by clipping it to the local
@@ -53,14 +131,14 @@ public:
    * @param logger Node logging interface
    * @param plugin_name Name of the plugin
    * @param costmap_ros Costmap2DROS object
-   * @param tf Shared ptr of TF2 buffer
+   * @param transform_manager Shared pointer to the transform manager
    */
   void initialize(
     const nav2::LifecycleNode::WeakPtr & parent,
     const rclcpp::Logger & logger,
     const std::string & plugin_name,
     const std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros,
-    nav2::TransformBuffer::SharedPtr tf) override;
+    nav2::TransformManager::SharedPtr transform_manager) override;
 
   /**
    * @brief Set new reference plan
@@ -96,6 +174,13 @@ public:
    */
   geometry_msgs::msg::PoseStamped getTransformedGoal(
     const builtin_interfaces::msg::Time & stamp) override;
+
+  /**
+   * @brief Get the path length from the pose the plan was last pruned to until the end
+   * of the plan, including the poses after a constraint that are not followed yet
+   * @return Remaining path length
+   */
+  double getRemainingPathLength() override;
 
   /**
    * @brief Gets the global plan
@@ -139,10 +224,10 @@ protected:
   nav2::LifecycleNode::WeakPtr node_;
   rclcpp::Logger logger_ {rclcpp::get_logger("FeasiblePathHandler")};
   std::string plugin_name_;
-  nav2::TransformBuffer::SharedPtr tf_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;
   nav_msgs::msg::Path global_plan_;
-  nav_msgs::msg::Path global_plan_up_to_constraint_;
+  PrunablePath global_plan_up_to_constraint_;
   geometry_msgs::msg::PoseStamped global_pose_;
   unsigned int constraint_locale_{0u};
   bool reject_unit_path_, enforce_path_inversion_, enforce_path_rotation_;

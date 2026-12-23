@@ -18,7 +18,12 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_client.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
@@ -40,6 +45,10 @@ public:
       updateParametersCallback(parameters);
     }
   }
+
+  nav2_smac_planner::SearchInfo getSearchInfo() {return _search_info;}
+  float radiusInCells() {return _search_info.minimum_turning_radius;}
+  float expansionInCells() {return _search_info.analytic_expansion_max_length;}
 
   int getCoarseSearchResolution()
   {
@@ -96,6 +105,8 @@ TEST(SmacTest, test_smac_lattice)
 
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
     std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  // Match the default 5 cm lattice primitives explicitly.
+  costmap_ros->declare_parameter("resolution", 0.05);
   costmap_ros->on_configure(rclcpp_lifecycle::State());
 
   geometry_msgs::msg::PoseArray::ConstSharedPtr received_expansions;
@@ -123,14 +134,14 @@ TEST(SmacTest, test_smac_lattice)
 
   std::vector<geometry_msgs::msg::PoseStamped> no_viapoints{};
   geometry_msgs::msg::PoseStamped start, goal, viapoint;
-  start.pose.position.x = 0.0;
-  start.pose.position.y = 0.0;
+  start.pose.position.x = 1.0;
+  start.pose.position.y = 1.0;
   start.pose.orientation.w = 1.0;
-  goal.pose.position.x = 1.0;
-  goal.pose.position.y = 1.0;
+  goal.pose.position.x = 2.0;
+  goal.pose.position.y = 2.0;
   goal.pose.orientation.w = 1.0;
-  viapoint.pose.position.x = 0.5;
-  viapoint.pose.position.y = 0.5;
+  viapoint.pose.position.x = 1.5;
+  viapoint.pose.position.y = 1.5;
   viapoint.pose.orientation.w = 1.0;
   std::vector<geometry_msgs::msg::PoseStamped> viapoints{viapoint};
   auto planner = std::make_unique<LatticeWrap>();
@@ -194,8 +205,8 @@ TEST(SmacTest, test_smac_lattice)
 
 
   // corner case where the start and goal are on the same cell
-  goal.pose.position.x = 0.01;
-  goal.pose.position.y = 0.01;
+  goal.pose.position.x = 1.01;
+  goal.pose.position.y = 1.01;
 
   nav_msgs::msg::Path plan = planner->createPlan(start, goal, no_viapoints, dummy_cancel_checker);
   EXPECT_EQ(plan.poses.size(), 1);  // single point path
@@ -230,6 +241,8 @@ TEST(SmacTest, test_smac_lattice_reconfigure)
 
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
     std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  // Match the default 5 cm lattice primitives explicitly.
+  costmap_ros->declare_parameter("resolution", 0.05);
   costmap_ros->on_configure(rclcpp_lifecycle::State());
 
   auto planner = std::make_unique<LatticeWrap>();
@@ -251,6 +264,7 @@ TEST(SmacTest, test_smac_lattice_reconfigure)
       rclcpp::Parameter("test.cache_obstacle_heuristic", true),
       rclcpp::Parameter("test.reverse_penalty", 5.0),
       rclcpp::Parameter("test.change_penalty", 1.0),
+      rclcpp::Parameter("test.direction_change_penalty", 3.0),
       rclcpp::Parameter("test.non_straight_penalty", 2.0),
       rclcpp::Parameter("test.cost_penalty", 2.0),
       rclcpp::Parameter("test.retrospective_penalty", 0.2),
@@ -290,6 +304,15 @@ TEST(SmacTest, test_smac_lattice_reconfigure)
   EXPECT_NO_THROW(planner->callDynamicParams(parameters));
   EXPECT_EQ(planner->getMaxPlanningTime(), 10.0);
 
+  // test direction change penalty is updated (A* reinit may throw from the invalid prims file)
+  parameters.clear();
+  parameters.push_back(rclcpp::Parameter("test.direction_change_penalty", 4.0));
+  try {
+    planner->callDynamicParams(parameters);
+  } catch (...) {
+  }
+  EXPECT_EQ(planner->getSearchInfo().direction_change_penalty, 4.0f);
+
   // test coarse resolution edge cases.
   // Negative coarse search resolution
   parameters.clear();
@@ -317,6 +340,23 @@ TEST(SmacTest, test_smac_lattice_reconfigure)
   EXPECT_NO_THROW(planner->callDynamicParams(parameters));
   EXPECT_EQ(planner->getCoarseSearchResolution(), 4);
 
+  // Max traversal cost and relief radius, invalid negative values are ignored
+  parameters = {rclcpp::Parameter("test.cache_obstacle_heuristic", false),
+    rclcpp::Parameter("test.max_traversal_cost", 240),
+    rclcpp::Parameter("test.max_traversal_cost_relief_radius", 1.5)};
+  EXPECT_NO_THROW(planner->callDynamicParams(parameters));
+  parameters = {rclcpp::Parameter("test.max_traversal_cost", -1)};
+  EXPECT_NO_THROW(planner->callDynamicParams(parameters));
+  parameters = {rclcpp::Parameter("test.max_traversal_cost", 253)};
+  EXPECT_NO_THROW(planner->callDynamicParams(parameters));
+  EXPECT_EQ(planner->getSearchInfo().max_traversal_cost, 240.0f);
+  EXPECT_EQ(planner->getSearchInfo().max_traversal_cost_relief_radius, 1.5f);
+
+  // Cached obstacle heuristic cannot be used with the max traversal cost's relief radius
+  parameters = {rclcpp::Parameter("test.cache_obstacle_heuristic", true)};
+  EXPECT_NO_THROW(planner->callDynamicParams(parameters));
+  EXPECT_FALSE(planner->getSearchInfo().cache_obstacle_heuristic);
+
 
   // So instead, let's call manually on a change
   parameters.clear();
@@ -331,6 +371,8 @@ TEST(SmacTest, test_smac_lattice_omni_configure)
 
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
     std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  // Match the default 5 cm lattice primitives explicitly.
+  costmap_ros->declare_parameter("resolution", 0.05);
   costmap_ros->on_configure(rclcpp_lifecycle::State());
 
   std::string omni_filepath =
@@ -339,9 +381,13 @@ TEST(SmacTest, test_smac_lattice_omni_configure)
 
   nodeLattice->declare_parameter("test_omni.lattice_filepath", omni_filepath);
   nodeLattice->declare_parameter("test_omni.allow_reverse_expansion", true);
+  nodeLattice->declare_parameter("test_omni.max_traversal_cost", 253);
 
   auto planner = std::make_unique<LatticeWrap>();
   planner->configure(nodeLattice, "test_omni", nullptr, costmap_ros);
+
+  // Out of range max traversal cost is set to the max non-obstacle cost
+  EXPECT_EQ(planner->getSearchInfo().max_traversal_cost, 252.0f);
 
   // Verify OMNI was loaded and reverse expansion was auto-disabled
   EXPECT_EQ(planner->getMotionModelName(), "omni");
@@ -364,6 +410,8 @@ TEST(SmacTest, test_smac_lattice_omni_reconfigure)
 
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
     std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  // Match the default 5 cm lattice primitives explicitly.
+  costmap_ros->declare_parameter("resolution", 0.05);
   costmap_ros->on_configure(rclcpp_lifecycle::State());
 
   auto planner = std::make_unique<LatticeWrap>();
@@ -396,6 +444,37 @@ TEST(SmacTest, test_smac_lattice_omni_reconfigure)
   costmap_ros->on_cleanup(rclcpp_lifecycle::State());
   costmap_ros.reset();
   nodeLattice.reset();
+}
+
+TEST(SmacTest, lattice_resolution_must_match_primitives)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("lattice_resolution_test");
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
+  // Match the default 5 cm lattice primitives explicitly.
+  costmap_ros->declare_parameter("resolution", 0.05);
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+  auto map = costmap_ros->getCostmap();
+  map->resizeMap(100, 100, 0.1, 0.0, 0.0);
+  LatticeWrap planner;
+  planner.configure(node, "test", nullptr, costmap_ros);
+  // Default primitives use 0.05 m cells and a 0.5 m turning radius.
+  EXPECT_NEAR(planner.radiusInCells(), 10.0, 1e-5);
+  EXPECT_NEAR(planner.expansionInCells(), 60.0, 1e-5);
+  geometry_msgs::msg::PoseStamped start, goal;
+  start.pose.position.x = -1.0;
+  start.pose.orientation.w = goal.pose.orientation.w = 1.0;
+  try {
+    planner.createPlan(start, goal, {}, []() {return false;});
+    FAIL() << "Expected resolution mismatch";
+  } catch (const nav2_core::PlannerException & e) {
+    EXPECT_NE(std::string(e.what()).find("does not match lattice resolution"), std::string::npos);
+  }
+  // Simulate the map arriving after configuration; matching resolution may plan.
+  map->resizeMap(100, 100, 0.05, 0.0, 0.0);
+  EXPECT_THROW(
+    planner.createPlan(start, goal, {}, []() {return false;}),
+    nav2_core::StartOutsideMapBounds);
+  planner.cleanup();
 }
 
 int main(int argc, char ** argv)

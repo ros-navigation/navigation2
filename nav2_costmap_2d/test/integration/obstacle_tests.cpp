@@ -41,9 +41,11 @@
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_costmap_2d/observation_buffer.hpp"
+#include "nav2_costmap_2d/voxel_layer.hpp"
 #include "../testing_helper.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/parameter_client.hpp"
 
 using std::begin;
 using std::end;
@@ -148,11 +150,11 @@ protected:
  * Test for ray tracing free space
  */
 TEST_F(TestNode, testRaytracing) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
-  addStaticLayer(layers, tf, node_);
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  addStaticLayer(layers, transform_manager, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // Add a point at 0, 0, 0
   addObservation(olayer, 0.0, 0.0, MAX_Z / 2, 0, 0, MAX_Z / 2);
@@ -171,10 +173,10 @@ TEST_F(TestNode, testRaytracing) {
  * Test for ray tracing free space
  */
 TEST_F(TestNode, testRaytracing2) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
-  addStaticLayer(layers, tf, node_);
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  addStaticLayer(layers, transform_manager, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // If we print map now, it is 10x10 all value 0
   // printMap(*(layers.getCostmap()));
@@ -226,12 +228,12 @@ TEST_F(TestNode, testRaytracing2) {
  * Test for wave interference
  */
 TEST_F(TestNode, testWaveInterference) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   node_->set_parameter(rclcpp::Parameter("track_unknown_space", true));
   // Start with an empty map, no rolling window, tracking unknown
   nav2_costmap_2d::LayeredCostmap layers("frame", false, true);
   layers.resizeMap(10, 10, 1, 0, 0);
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // If we print map now, it is 10x10, all cells are 255 (NO_INFORMATION)
   // printMap(*(layers.getCostmap()));
@@ -255,12 +257,12 @@ TEST_F(TestNode, testWaveInterference) {
  * Make sure we ignore points outside of our z threshold
  */
 TEST_F(TestNode, testZThreshold) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   // Start with an empty map
   nav2_costmap_2d::LayeredCostmap layers("frame", false, true);
   layers.resizeMap(10, 10, 1, 0, 0);
 
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // A point cloud with 2 points falling in a cell with a non-lethal cost
   addObservation(olayer, 0.0, 5.0, 0.4);
@@ -276,11 +278,11 @@ TEST_F(TestNode, testZThreshold) {
  * Verify that dynamic obstacles are added
  */
 TEST_F(TestNode, testDynamicObstacles) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
-  addStaticLayer(layers, tf, node_);
+  addStaticLayer(layers, transform_manager, node_);
 
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // Add a point cloud and verify its insertion. There should be only one new one
   addObservation(olayer, 0.0, 0.0);
@@ -301,11 +303,11 @@ TEST_F(TestNode, testDynamicObstacles) {
  * Verify that if we add a point that is already a static obstacle we do not end up with a new ostacle
  */
 TEST_F(TestNode, testMultipleAdditions) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
-  addStaticLayer(layers, tf, node_);
+  addStaticLayer(layers, transform_manager, node_);
 
-  auto olayer = addObstacleLayer(layers, tf, node_);
+  auto olayer = addObstacleLayer(layers, transform_manager, node_);
 
   // A point cloud with one point that falls within an existing obstacle
   addObservation(olayer, 9.5, 0.0);
@@ -320,11 +322,11 @@ TEST_F(TestNode, testMultipleAdditions) {
  * Verify correct init/reset cycling of layer
  */
 TEST_F(TestNode, testRepeatedResets) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
 
   std::shared_ptr<nav2_costmap_2d::StaticLayer> slayer = nullptr;
-  addStaticLayer(layers, tf, node_, slayer);
+  addStaticLayer(layers, transform_manager, node_, slayer);
 
   // TODO(orduno) Add obstacle layer
 
@@ -369,15 +371,15 @@ TEST_F(TestNode, testRepeatedResets) {
  * Test for ray tracing free space
  */
 TEST_F(TestNode, testRaytracing) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
 
   nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::StaticLayer> slayer = nullptr;
-  addStaticLayer(layers, tf, node_, slayer);
+  addStaticLayer(layers, transform_manager, node_, slayer);
   std::shared_ptr<nav2_costmap_2d::ObstacleLayer> olayer = nullptr;
-  addObstacleLayer(layers, tf, node_, olayer);
+  addObstacleLayer(layers, transform_manager, node_, olayer);
 
   addObservation(olayer, 0.0, 0.0, MAX_Z / 2, 0, 0, MAX_Z / 2);
 
@@ -589,14 +591,14 @@ TEST_F(TestNode, testDynParamsSetStatic)
  * Test CombinationMethod::Max overwrites unknown value in ObstacleLayer.
  */
 TEST_F(TestNode, testMaxCombinationMethod) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
 
   // Create a costmap with full unknown space
   nav2_costmap_2d::LayeredCostmap layers("frame", false, true);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::ObstacleLayer> olayer = nullptr;
-  addObstacleLayer(layers, tf, node_, olayer);
+  addObstacleLayer(layers, transform_manager, node_, olayer);
 
   addObservation(olayer, 0.0, 0.0, MAX_Z / 2, 0, 0, MAX_Z / 2);
 
@@ -635,14 +637,14 @@ protected:
  * Test CombinationMethod::MaxWithoutUnknownOverwrite in ObstacleLayer.
  */
 TEST_F(TestNodeWithoutUnknownOverwrite, testMaxWithoutUnknownOverwriteCombinationMethod) {
-  nav2::TransformBuffer tf(node_->get_clock());
+  nav2::TransformManager transform_manager(node_, false);
 
   // Create a costmap with full unknown space
   nav2_costmap_2d::LayeredCostmap layers("frame", false, true);
   layers.resizeMap(10, 10, 1, 0, 0);
 
   std::shared_ptr<nav2_costmap_2d::ObstacleLayer> olayer = nullptr;
-  addObstacleLayer(layers, tf, node_, olayer);
+  addObstacleLayer(layers, transform_manager, node_, olayer);
 
   addObservation(olayer, 0.0, 0.0, MAX_Z / 2, 0, 0, MAX_Z / 2);
 
@@ -654,6 +656,51 @@ TEST_F(TestNodeWithoutUnknownOverwrite, testMaxWithoutUnknownOverwriteCombinatio
   int unknown_count = countValues(*(layers.getCostmap()), nav2_costmap_2d::NO_INFORMATION);
 
   ASSERT_EQ(unknown_count, 100);
+}
+
+/**
+ * Adds an observation with no points, as ObservationBuffer leaves it when the height filter removes
+ * every point of a cloud.
+ */
+void addEmptyObservation(std::shared_ptr<nav2_costmap_2d::ObstacleLayer> olayer)
+{
+  sensor_msgs::msg::PointCloud2 cloud;
+  sensor_msgs::PointCloud2Modifier modifier(cloud);
+  modifier.setPointCloud2FieldsByString(1, "xyz");
+  modifier.resize(0);
+
+  nav2_costmap_2d::Observation obs(geometry_msgs::msg::Point(), std::move(cloud), 100.0, 0.0, 100.0,
+    0.0);
+  olayer->addStaticObservation(std::move(obs), true, true);
+}
+
+TEST_F(TestNode, testEmptyObservationObstacleLayer) {
+  nav2::TransformManager transform_manager(node_, false);
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(10, 10, 1, 0, 0);
+
+  std::shared_ptr<nav2_costmap_2d::ObstacleLayer> olayer = nullptr;
+  addObstacleLayer(layers, transform_manager, node_, olayer);
+  addEmptyObservation(olayer);
+
+  layers.updateMap(0, 0, 0);
+
+  ASSERT_EQ(countValues(*(layers.getCostmap()), nav2_costmap_2d::LETHAL_OBSTACLE), 0);
+}
+
+TEST_F(TestNode, testEmptyObservationVoxelLayer) {
+  nav2::TransformManager transform_manager(node_, false);
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(10, 10, 1, 0, 0);
+
+  auto vlayer = std::make_shared<nav2_costmap_2d::VoxelLayer>();
+  vlayer->initialize(&layers, "voxel", &transform_manager, node_, nullptr);
+  layers.addPlugin(vlayer);
+  addEmptyObservation(vlayer);
+
+  layers.updateMap(0, 0, 0);
+
+  ASSERT_EQ(countValues(*(layers.getCostmap()), nav2_costmap_2d::LETHAL_OBSTACLE), 0);
 }
 
 int main(int argc, char ** argv)

@@ -21,7 +21,6 @@
 #include <set>
 
 #include "behaviortree_cpp/bt_factory.h"
-#include "rclcpp/rclcpp.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
@@ -54,8 +53,8 @@ public:
       "node",
       node_);
     config_->blackboard->set(
-      "tf_buffer",
-      transform_handler_->getBuffer());
+      "transform_manager",
+      transform_handler_->getTransformManager());
     config_->blackboard->set<std::chrono::milliseconds>(
       "server_timeout",
       std::chrono::milliseconds(20));

@@ -19,14 +19,18 @@
 #include <limits>
 
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_client.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_controller/plugins/simple_goal_checker.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
 #include "nav2_rotation_shim_controller/nav2_rotation_shim_controller.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 class RotationShimShim : public nav2_rotation_shim_controller::RotationShimController
 {
@@ -49,7 +53,7 @@ public:
   geometry_msgs::msg::PoseStamped getSampledPathPtWrapper(
     const geometry_msgs::msg::PoseStamped & global_goal)
   {
-    return getSampledPathPt(global_goal);
+    return getSampledPathPt(global_goal, rclcpp::Time(0));
   }
 
   geometry_msgs::msg::Pose transformPoseToBaseFrameWrapper(geometry_msgs::msg::PoseStamped pt)
@@ -72,13 +76,13 @@ TEST(RotationShimControllerTest, lifecycleTransitions)
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
 
   // Should not populate primary controller, does not exist
-  EXPECT_THROW(ctrl->configure(node, name, tf, costmap), std::runtime_error);
+  EXPECT_THROW(ctrl->configure(node, name, transform_manager, costmap), std::runtime_error);
   EXPECT_EQ(ctrl->getPrimaryController(), nullptr);
 
   // Add a controller to the setup
@@ -94,7 +98,7 @@ TEST(RotationShimControllerTest, lifecycleTransitions)
     node->get_node_base_interface(),
     results);
 
-  ctrl->configure(node, name, tf, costmap);
+  ctrl->configure(node, name, transform_manager, costmap);
   EXPECT_NE(ctrl->getPrimaryController(), nullptr);
 
   ctrl->activate();
@@ -110,7 +114,7 @@ TEST(RotationShimControllerTest, setPlanAndSampledPointsTests)
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
@@ -123,7 +127,7 @@ TEST(RotationShimControllerTest, setPlanAndSampledPointsTests)
   node->declare_parameter("PathFollower.simulate_ahead_time", 0.0);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
 
   // Test state update and path setting
@@ -150,6 +154,8 @@ TEST(RotationShimControllerTest, setPlanAndSampledPointsTests)
   auto pose = controller->getSampledPathPtWrapper(global_goal);
   EXPECT_EQ(pose.pose.position.x, 1.0);  // default forward sampling is 0.5
   EXPECT_EQ(pose.pose.position.y, 1.0);
+  EXPECT_EQ(pose.header.stamp.sec, 0);
+  EXPECT_EQ(pose.header.stamp.nanosec, 0u);
 }
 
 TEST(RotationShimControllerTest, rotationAndTransformTests)
@@ -157,7 +163,7 @@ TEST(RotationShimControllerTest, rotationAndTransformTests)
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap", "/", false);
   costmap->configure();
 
@@ -169,7 +175,7 @@ TEST(RotationShimControllerTest, rotationAndTransformTests)
   node->declare_parameter("controller_frequency", 1.0);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
 
   // Test state update and path setting
@@ -217,13 +223,11 @@ TEST(RotationShimControllerTest, computeVelocityTests)
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
-  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   costmap->declare_parameter("origin_x", 0.0);
   costmap->declare_parameter("origin_y", 0.0);
   costmap->configure();
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
 
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "base_link";
@@ -232,7 +236,7 @@ TEST(RotationShimControllerTest, computeVelocityTests)
   transform.transform.rotation.y = 0.0;
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
 
   // set a valid primary controller so we can do lifecycle
   node->declare_parameter(
@@ -241,10 +245,10 @@ TEST(RotationShimControllerTest, computeVelocityTests)
   node->declare_parameter("controller_frequency", 1.0);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, transform_manager);
 
   // Test state update and path setting
   nav_msgs::msg::Path path;
@@ -271,7 +275,7 @@ TEST(RotationShimControllerTest, computeVelocityTests)
   // is 0.5 and that should cause a rotation in place
   controller->newPathReceived(path);
   path_handler.setPlan(path);
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
   geometry_msgs::msg::PoseStamped goal = path.poses.back();
   auto effort = controller->computeVelocityCommands(pose, velocity, &checker,
     path, goal);
@@ -282,12 +286,10 @@ TEST(RotationShimControllerTest, openLoopRotationTests) {
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
-  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
 
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "base_link";
@@ -296,7 +298,14 @@ TEST(RotationShimControllerTest, openLoopRotationTests) {
   transform.transform.rotation.y = 0.0;
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
+
+  geometry_msgs::msg::TransformStamped map_to_base_link;
+  map_to_base_link.header.frame_id = "map";
+  map_to_base_link.child_frame_id = "base_link";
+  map_to_base_link.header.stamp = node->now();
+  map_to_base_link.transform.rotation.w = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(map_to_base_link, "test", false));
 
   // set a valid primary controller so we can do lifecycle
   node->declare_parameter(
@@ -313,10 +322,10 @@ TEST(RotationShimControllerTest, openLoopRotationTests) {
     false);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, transform_manager);
 
   // Test state update and path setting
   nav_msgs::msg::Path path;
@@ -369,12 +378,10 @@ TEST(RotationShimControllerTest, computeVelocityGoalRotationTests) {
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
-  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
 
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "base_link";
@@ -383,7 +390,7 @@ TEST(RotationShimControllerTest, computeVelocityGoalRotationTests) {
   transform.transform.rotation.y = 0.0;
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
 
   // set a valid primary controller so we can do lifecycle
   node->declare_parameter(
@@ -396,10 +403,10 @@ TEST(RotationShimControllerTest, computeVelocityGoalRotationTests) {
   node->declare_parameter("PathFollower.primary_controller.use_collision_detection", false);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, transform_manager);
 
   // Test state update and path setting
   nav_msgs::msg::Path path;
@@ -452,12 +459,10 @@ TEST(RotationShimControllerTest, accelerationTests) {
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
-  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
 
   geometry_msgs::msg::TransformStamped transform;
   transform.header.frame_id = "base_link";
@@ -466,7 +471,14 @@ TEST(RotationShimControllerTest, accelerationTests) {
   transform.transform.rotation.y = 0.0;
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
+
+  geometry_msgs::msg::TransformStamped map_to_base_link;
+  map_to_base_link.header.frame_id = "map";
+  map_to_base_link.child_frame_id = "base_link";
+  map_to_base_link.header.stamp = node->now();
+  map_to_base_link.transform.rotation.w = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(map_to_base_link, "test", false));
 
   // set a valid primary controller so we can do lifecycle
   node->declare_parameter(
@@ -483,10 +495,10 @@ TEST(RotationShimControllerTest, accelerationTests) {
     0.5);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
   nav2_controller::FeasiblePathHandler path_handler;
-  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, tf);
+  path_handler.initialize(node, node->get_logger(), "path_handler", costmap, transform_manager);
 
   // Test state update and path setting
   nav_msgs::msg::Path path;
@@ -540,12 +552,10 @@ TEST(RotationShimControllerTest, isGoalChangedTest)
   auto ctrl = std::make_shared<RotationShimShim>();
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "PathFollower";
-  auto tf = nav2::create_transform_buffer(node);
-  auto listener = nav2::create_transform_listener(*tf, node, true);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
   geometry_msgs::msg::PoseStamped robot_pose;
   nav2_controller::SimpleGoalChecker checker;
   geometry_msgs::msg::Twist velocity;
@@ -557,7 +567,7 @@ TEST(RotationShimControllerTest, isGoalChangedTest)
   transform.transform.rotation.y = 0.0;
   transform.transform.rotation.z = 0.0;
   transform.transform.rotation.w = 1.0;
-  tf_broadcaster->sendTransform(transform);
+  transform_manager->sendTransform(transform);
 
   // set a valid primary controller so we can do lifecycle
   node->declare_parameter(
@@ -570,7 +580,7 @@ TEST(RotationShimControllerTest, isGoalChangedTest)
   node->declare_parameter("PathFollower.simulate_ahead_time", 0.0);
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
 
   nav_msgs::msg::Path path;
@@ -600,7 +610,7 @@ TEST(RotationShimControllerTest, testDynamicParameter)
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
   std::string name = "test";
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
 
@@ -610,7 +620,7 @@ TEST(RotationShimControllerTest, testDynamicParameter)
     std::string("nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"));
 
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
 
   auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
@@ -673,7 +683,7 @@ TEST(RotationShimControllerTest, maxCostThresholdTest)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
   std::string name = "test";
-  auto tf = nav2::create_transform_buffer(node);
+  auto transform_manager = nav2::create_transform_manager(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   costmap->configure();
   // set a valid primary controller so we can do lifecycle
@@ -684,7 +694,7 @@ TEST(RotationShimControllerTest, maxCostThresholdTest)
   node->declare_parameter("test.max_cost_threshold",
     static_cast<double>(nav2_costmap_2d::FREE_SPACE));
   auto controller = std::make_shared<RotationShimShim>();
-  controller->configure(node, name, tf, costmap);
+  controller->configure(node, name, transform_manager, costmap);
   controller->activate();
   nav_msgs::msg::Path path;
   path.header.frame_id = "base_link";
@@ -698,6 +708,62 @@ TEST(RotationShimControllerTest, maxCostThresholdTest)
   // With max_cost_threshold=0, even FREE_SPACE cells should trigger collision
   EXPECT_THROW(
     controller->computeRotateToHeadingCommandWrapper(1.5, path.poses[1], velocity),
+    nav2_core::NoValidControl);
+}
+
+TEST(RotationShimControllerTest, collisionCheckStopsAtHandOffInBothDirections)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("ShimControllerTest");
+  std::string name = "test";
+  auto tf = nav2::create_transform_manager(node);
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
+  // Long, thin footprint pointing along +x so a rotation sweeps it across obstacles
+  costmap->declare_parameter(
+    "footprint", std::string("[[1.0, 0.1], [1.0, -0.1], [-0.1, -0.1], [-0.1, 0.1]]"));
+  costmap->configure();
+  node->declare_parameter(
+    "test.primary_controller.plugin",
+    std::string("nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"));
+  node->declare_parameter("controller_frequency", 20.0);
+  auto controller = std::make_shared<RotationShimShim>();
+  controller->configure(node, name, tf, costmap);
+  controller->activate();
+
+  // Robot in the middle of the 5x5m costmap
+  geometry_msgs::msg::PoseStamped pose;
+  pose.pose.position.x = 2.5;
+  pose.pose.position.y = 2.5;
+  pose.pose.orientation.w = 1.0;
+
+  // Lethal walls 0.6m to the left and right of the robot, only reachable by the
+  // footprint after rotating more than ~60 degrees either way
+  auto * grid = costmap->getCostmap();
+  unsigned int mx, my;
+  for (double x = 2.2; x <= 2.8; x += 0.025) {
+    ASSERT_TRUE(grid->worldToMap(x, 3.1, mx, my));
+    grid->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+    ASSERT_TRUE(grid->worldToMap(x, 1.9, mx, my));
+    grid->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+  }
+
+  // Heading error of 1.0 rad with the default angular_dist_threshold (0.785) leaves
+  // ~0.215 rad of rotation before control is handed to the primary controller, so the
+  // walls must not be collision checked even though simulate_ahead_time (1s) at 1.8 rad/s
+  // would reach them.
+  geometry_msgs::msg::Twist velocity;
+  velocity.angular.z = -1.8;
+  EXPECT_NO_THROW(controller->computeRotateToHeadingCommandWrapper(-1.0, pose, velocity));
+  velocity.angular.z = 1.8;
+  EXPECT_NO_THROW(controller->computeRotateToHeadingCommandWrapper(1.0, pose, velocity));
+
+  // Sanity check: a rotation large enough to reach the walls before hand-off is rejected
+  velocity.angular.z = -1.8;
+  EXPECT_THROW(
+    controller->computeRotateToHeadingCommandWrapper(-3.0, pose, velocity),
+    nav2_core::NoValidControl);
+  velocity.angular.z = 1.8;
+  EXPECT_THROW(
+    controller->computeRotateToHeadingCommandWrapper(3.0, pose, velocity),
     nav2_core::NoValidControl);
 }
 

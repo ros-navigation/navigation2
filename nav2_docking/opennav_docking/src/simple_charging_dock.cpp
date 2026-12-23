@@ -15,10 +15,14 @@
 #include <cmath>
 #include <chrono>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/node_utils.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
+#include "nav2_util/geometry_utils.hpp"
 #include "opennav_docking/simple_charging_dock.hpp"
 #include "opennav_docking/utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "tf2/utils.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
 
@@ -27,10 +31,10 @@ namespace opennav_docking
 
 void SimpleChargingDock::configure(
   const nav2::LifecycleNode::WeakPtr & parent,
-  const std::string & name, nav2::TransformBuffer::SharedPtr tf)
+  const std::string & name, nav2::TransformManager::SharedPtr transform_manager)
 {
   name_ = name;
-  tf2_buffer_ = tf;
+  transform_manager_ = transform_manager;
   is_charging_ = false;
   node_ = parent.lock();
   if (!node_) {
@@ -97,22 +101,36 @@ void SimpleChargingDock::configure(
   rotate_to_dock_ = node_->declare_or_get_parameter(
     name + ".rotate_to_dock", false);
 
+  transform_staleness_threshold_ = node_->declare_or_get_parameter(
+    name + ".transform_staleness_threshold", 0.0);
+
   node_->get_parameter("base_frame", base_frame_id_);  // Get server base frame ID
 
   // Initialize detection state
   detection_active_ = false;
   initial_pose_received_ = false;
 
-  // Create persistent subscription if toggling is disabled.
-  if (use_external_detection_pose_ && !subscribe_toggle_) {
-    dock_pose_.header.stamp = rclcpp::Time(0);
+  // Create persistent subscription if toggling is disabled. When toggling is enabled,
+  // create and reset it here so QoS override parameters are declared before docking.
+  if (use_external_detection_pose_ || subscribe_toggle_) {
+    if (!subscribe_toggle_) {
+      dock_pose_.header.stamp = rclcpp::Time(0);
+    }
     dock_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
       "detected_dock_pose",
       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+        if (!nav2::validateMsg(*pose)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received detected dock pose message is malformed. Rejecting.");
+          return;
+        }
         detected_dock_pose_ = *pose;
         initial_pose_received_ = true;
       },
       nav2::qos::StandardTopicQoS());
+    if (subscribe_toggle_) {
+      dock_pose_sub_.reset();
+    }
   }
 
   dock_direction_ = utils::getDockDirectionFromString(dock_direction);
@@ -126,8 +144,9 @@ void SimpleChargingDock::configure(
   }
 
   // Setup filter
-  external_detection_rotation_.setRPY(roll, pitch, yaw);
-  filter_ = std::make_unique<PoseFilter>(filter_coef, external_detection_timeout_);
+  external_detection_rotation_ =
+    nav2_util::geometry_utils::orientationFromRPY(roll, pitch, yaw);
+  filter_ = std::make_unique<nav2_util::PoseFilter>(filter_coef, external_detection_timeout_);
 
   if (!detector_service_name_.empty()) {
     detector_client_ = node_->create_client<std_srvs::srv::Trigger>(
@@ -138,6 +157,11 @@ void SimpleChargingDock::configure(
     battery_sub_ = node_->create_subscription<sensor_msgs::msg::BatteryState>(
       "battery_state",
       [this](const sensor_msgs::msg::BatteryState::ConstSharedPtr & state) {
+        if (!nav2::validateMsg(*state)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received battery state message is malformed. Rejecting.");
+          return;
+        }
         is_charging_ = state->current > charging_threshold_;
       });
   }
@@ -180,9 +204,8 @@ geometry_msgs::msg::PoseStamped SimpleChargingDock::getStagingPose(
   staging_pose.pose = pose;
   staging_pose.pose.position.x += cos(yaw) * staging_x_offset_;
   staging_pose.pose.position.y += sin(yaw) * staging_x_offset_;
-  tf2::Quaternion orientation;
-  orientation.setRPY(0.0, 0.0, yaw + staging_yaw_offset_);
-  staging_pose.pose.orientation = tf2::toMsg(orientation);
+  staging_pose.pose.orientation =
+    nav2_util::geometry_utils::orientationAroundZAxis(yaw + staging_yaw_offset_);
 
   // Publish staging pose for debugging purposes
   staging_pose_pub_->publish(std::make_unique<geometry_msgs::msg::PoseStamped>(staging_pose));
@@ -221,26 +244,19 @@ bool SimpleChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, 
   // is the output of detection, but also acts as the initial estimate
   // and contains the frame_id of docking
   if (detected.header.frame_id != pose.header.frame_id) {
-    try {
-      if (!tf2_buffer_->canTransform(
-          pose.header.frame_id, detected.header.frame_id,
-          detected.header.stamp, rclcpp::Duration::from_seconds(0.2)))
-      {
-        RCLCPP_WARN(
-          node_->get_logger(), "Failed to transform detected dock pose: "
-          "cannot transform %s to %s (at time %2.2f s)",
-          detected.header.frame_id.c_str(),
-          pose.header.frame_id.c_str(),
-          static_cast<float>(
-            detected.header.stamp.sec + detected.header.stamp.nanosec * 1e-9
-        ));
-        return false;
-      }
-      tf2_buffer_->transform(detected, detected, pose.header.frame_id);
-    } catch (const tf2::TransformException & ex) {
-      RCLCPP_WARN(node_->get_logger(), "Failed to transform detected dock pose: %s", ex.what());
+    if (rclcpp::Time(detected.header.stamp).nanoseconds() == 0) {
+      RCLCPP_ERROR_THROTTLE(node_->get_logger(), *node_->get_clock(), 3000,
+            "Provided a detection pose without a timestamp, unexpected");
+    }
+    std::string detected_pose_error;
+    const auto detected_pose = transform_manager_->transformStampedPose(
+      pose.header.frame_id, detected, 0.2, &detected_pose_error);
+    if (!detected_pose) {
+      RCLCPP_WARN_THROTTLE(node_->get_logger(), *node_->get_clock(), 2000,
+        "Failed to transform detected dock pose: %s", detected_pose_error.c_str());
       return false;
     }
+    detected = *detected_pose;
   }
 
   // Filter the detected pose
@@ -249,14 +265,13 @@ bool SimpleChargingDock::getRefinedPose(geometry_msgs::msg::PoseStamped & pose, 
 
   // Rotate the just the orientation, then remove roll/pitch
   geometry_msgs::msg::PoseStamped just_orientation;
-  just_orientation.pose.orientation = tf2::toMsg(external_detection_rotation_);
+  just_orientation.pose.orientation = external_detection_rotation_;
   geometry_msgs::msg::TransformStamped transform;
   transform.transform.rotation = detected.pose.orientation;
   tf2::doTransform(just_orientation, just_orientation, transform);
 
-  tf2::Quaternion orientation;
-  orientation.setRPY(0.0, 0.0, tf2::getYaw(just_orientation.pose.orientation));
-  dock_pose_.pose.orientation = tf2::toMsg(orientation);
+  dock_pose_.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(
+    tf2::getYaw(just_orientation.pose.orientation));
 
   // Construct dock_pose_ by applying translation/rotation
   dock_pose_.header = detected.header;
@@ -286,21 +301,19 @@ bool SimpleChargingDock::isDocked()
     return false;
   }
 
-  // Find base pose in target frame
-  geometry_msgs::msg::PoseStamped base_pose;
-  base_pose.header.stamp = rclcpp::Time(0);
-  base_pose.header.frame_id = base_frame_id_;
-  base_pose.pose.orientation.w = 1.0;
-  try {
-    tf2_buffer_->transform(base_pose, base_pose, dock_pose_.header.frame_id);
-  } catch (const tf2::TransformException & ex) {
+  std::string base_pose_error;
+  const auto base_pose = transform_manager_->getLatestPose(
+    dock_pose_.header.frame_id, base_frame_id_, transform_staleness_threshold_, &base_pose_error);
+  if (!base_pose) {
+    RCLCPP_ERROR(node_->get_logger(), "Failed to get robot pose while checking docking state: %s",
+      base_pose_error.c_str());
     return false;
   }
 
   // If we are close enough, pretend we are charging
   double d = std::hypot(
-    base_pose.pose.position.x - dock_pose_.pose.position.x,
-    base_pose.pose.position.y - dock_pose_.pose.position.y);
+    base_pose->pose.position.x - dock_pose_.pose.position.x,
+    base_pose->pose.position.y - dock_pose_.pose.position.y);
   return d < docking_threshold_;
 }
 
@@ -322,6 +335,11 @@ bool SimpleChargingDock::hasStoppedCharging()
 void SimpleChargingDock::jointStateCallback(
   const sensor_msgs::msg::JointState::ConstSharedPtr & state)
 {
+  if (!nav2::validateMsg(*state)) {
+    RCLCPP_ERROR(node_->get_logger(), "Received joint state message is malformed. Rejecting.");
+    return;
+  }
+
   double velocity = 0.0;
   double effort = 0.0;
   for (size_t i = 0; i < state->name.size(); ++i) {
@@ -377,6 +395,11 @@ bool SimpleChargingDock::startDetectionProcess()
     dock_pose_sub_ = node_->create_subscription<geometry_msgs::msg::PoseStamped>(
       "detected_dock_pose",
       [this](const geometry_msgs::msg::PoseStamped::ConstSharedPtr & pose) {
+        if (!nav2::validateMsg(*pose)) {
+          RCLCPP_ERROR(
+            node_->get_logger(), "Received detected dock pose message is malformed. Rejecting.");
+          return;
+        }
         detected_dock_pose_ = *pose;
         initial_pose_received_ = true;
       },

@@ -56,15 +56,11 @@
 #include "pluginlib/class_loader.hpp"
 #include "tf2/convert.hpp"
 #include "tf2/LinearMath/Transform.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "tf2/time.hpp"
 #include "tf2/transform_datatypes.hpp"
 #include "nav2_ros_common/service_server.hpp"
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
 #include "tf2/utils.hpp"
-#pragma GCC diagnostic pop
 
 namespace nav2_costmap_2d
 {
@@ -333,7 +329,11 @@ public:
    * getUnpaddedRobotFootprint(). */
   void setRobotFootprintPolygon(const geometry_msgs::msg::Polygon & footprint);
 
-  nav2::TransformBuffer::SharedPtr getTfBuffer() {return tf_buffer_;}
+  /**
+   * @brief Get the transform manager used by this costmap.
+   * @return Shared pointer to the transform manager.
+   */
+  nav2::TransformManager::SharedPtr getTransformManager() {return transform_manager_;}
 
   /**
    * @brief  Get the costmap's use_radius_ parameter, corresponding to
@@ -370,16 +370,14 @@ protected:
 
   nav2::Subscription<geometry_msgs::msg::Polygon>::SharedPtr footprint_sub_;
   nav2::Subscription<geometry_msgs::msg::PolygonStamped>::SharedPtr footprint_stamped_sub_;
-  nav2::Subscription<rcl_interfaces::msg::ParameterEvent>::SharedPtr parameter_sub_;
 
   // Dedicated callback group and executor for tf timer_interface and message filter
   rclcpp::CallbackGroup::SharedPtr callback_group_;
   rclcpp::executors::SingleThreadedExecutor::SharedPtr executor_;
   std::unique_ptr<nav2::NodeThread> executor_thread_;
 
-  // Transform listener
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  nav2::TransformListener::SharedPtr tf_listener_;
+  // Transform manager with an owned listener
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   std::unique_ptr<LayeredCostmap> layered_costmap_{nullptr};
   std::string name_;
@@ -394,7 +392,7 @@ protected:
   std::atomic<bool> stopped_{true};
   std::mutex _dynamic_parameter_mutex;
   std::unique_ptr<std::thread> map_update_thread_;  ///< @brief A thread for updating the map
-  rclcpp::Time last_publish_{0, 0, RCL_ROS_TIME};
+  rclcpp::Time next_publish_time_{0, 0, RCL_ROS_TIME};  ///< @brief Scheduled time of next publish
   rclcpp::Duration publish_cycle_{1, 0};
   pluginlib::ClassLoader<Layer> plugin_loader_{"nav2_costmap_2d", "nav2_costmap_2d::Layer"};
 
@@ -424,6 +422,7 @@ protected:
   bool rolling_window_{false};          ///< Whether to use a rolling window version of the costmap
   bool track_unknown_space_{false};
   double transform_tolerance_{0};           ///< The timeout before transform errors
+  double transform_staleness_threshold_{0};  ///< Maximum robot pose TF age; 0 disables the check
   double initial_transform_timeout_{0};   ///< The timeout before activation of the node errors
   double map_vis_z_{0};                 ///< The height of map, allows to avoid flickering at -0.008
   /// If true, the footprint subscriber expects a PolygonStamped msg

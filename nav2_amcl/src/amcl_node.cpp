@@ -13,8 +13,7 @@
  *  Lesser General Public License for more details.
  *
  *  You should have received a copy of the GNU Lesser General Public
- *  License along with this library; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *  License along with this library; if not, see <https://www.gnu.org/licenses/>.
  *
  */
 
@@ -32,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_amcl/angleutils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_amcl/pf/pf.hpp"
@@ -42,7 +42,7 @@
 #include "tf2/utils.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "tf2/LinearMath/Transform.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/message_filter.hpp"
 
 #include "nav2_amcl/portable_utils.hpp"
 #include "nav2_ros_common/validate_messages.hpp"
@@ -68,6 +68,7 @@ AmclNode::AmclNode(const rclcpp::NodeOptions & options)
 
 AmclNode::~AmclNode()
 {
+  motion_model_.reset();
 }
 
 nav2::CallbackReturn
@@ -171,7 +172,11 @@ AmclNode::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Deactivating");
 
-  active_ = false;
+  {
+    // Wait for in-flight scan processing before deactivating its resources.
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    active_ = false;
+  }
 
   // Lifecycle publishers must be explicitly deactivated
   pose_pub_->on_deactivate();
@@ -209,7 +214,7 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   nomotion_update_srv_.reset();
   initial_pose_sub_.reset();
   laser_scan_connection_.disconnect();
-  tf_listener_.reset();  //  listener may access lase_scan_filter_, so it should be reset earlier
+  transform_manager_.reset();
   laser_scan_filter_.reset();
   laser_scan_sub_.reset();
 
@@ -221,10 +226,6 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   }
   first_map_received_ = false;
   free_space_indices.resize(0);
-
-  // Transforms
-  tf_broadcaster_.reset();
-  tf_buffer_.reset();
 
   // PubSub
   pose_pub_.reset();
@@ -243,7 +244,8 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   frame_to_laser_.clear();
   force_update_ = true;
 
-  if (set_initial_pose_) {
+  // Do not persist an uninitialized pose over configured parameters.
+  if (set_initial_pose_ && initial_pose_is_known_) {
     set_parameter(
       rclcpp::Parameter(
         "initial_pose.x",
@@ -292,23 +294,20 @@ AmclNode::getOdomPose(
   double & x, double & y, double & yaw,
   const rclcpp::Time & sensor_timestamp, const std::string & frame_id)
 {
-  // Get the robot's pose
-  geometry_msgs::msg::PoseStamped ident;
-  ident.header.frame_id = frame_id;
-  ident.header.stamp = sensor_timestamp;
-  tf2::toMsg(tf2::Transform::getIdentity(), ident.pose);
-
-  try {
-    tf_buffer_->transform(ident, odom_pose, odom_frame_id_);
-  } catch (tf2::TransformException & e) {
+  // Get the robot's pose at the sensor timestamp.
+  std::string tf_error;
+  const auto odom_pose_result = transform_manager_->getStampedPose(
+    odom_frame_id_, frame_id, sensor_timestamp, 0.0, &tf_error);
+  if (!odom_pose_result) {
     ++scan_error_count_;
     if (scan_error_count_ % 20 == 0) {
       RCLCPP_ERROR(
-        get_logger(), "(%d) consecutive laser scan transforms failed: (%s)", scan_error_count_,
-        e.what());
+        get_logger(), "(%d) consecutive laser scan transforms failed: (%s)",
+        scan_error_count_, tf_error.c_str());
     }
     return false;
   }
+  odom_pose = *odom_pose_result;
 
   scan_error_count_ = 0;  // reset since we got a good transform
   x = odom_pose.pose.position.x;
@@ -365,6 +364,11 @@ AmclNode::globalLocalizationCallback(
 {
   std::lock_guard<std::recursive_mutex> cfl(mutex_);
 
+  if (!map_) {
+    RCLCPP_ERROR(get_logger(), "Cannot initialize globally before a map is received");
+    return;
+  }
+
   RCLCPP_INFO(get_logger(), "Initializing with uniform distribution");
 
   pf_init_model(
@@ -415,12 +419,14 @@ AmclNode::initialPoseReceived(
       global_frame_id_.c_str());
     return;
   }
-  if (first_map_received_ && (abs(msg->pose.pose.position.x) > map_->size_x ||
-    abs(msg->pose.pose.position.y) > map_->size_y))
-  {
-    RCLCPP_ERROR(
-      get_logger(), "Received initialpose from message is out of the size of map. Rejecting.");
-    return;
+  if (first_map_received_) {
+    const int map_x = MAP_GXWX(map_, msg->pose.pose.position.x);
+    const int map_y = MAP_GYWY(map_, msg->pose.pose.position.y);
+    if (!MAP_VALID(map_, map_x, map_y)) {
+      RCLCPP_ERROR(
+        get_logger(), "Received initialpose from message is out of the size of map. Rejecting.");
+      return;
+    }
   }
 
   // Overriding last published pose to initial pose
@@ -443,23 +449,26 @@ AmclNode::handleInitialPose(geometry_msgs::msg::PoseWithCovarianceStamped & msg)
   // In case the client sent us a pose estimate in the past, integrate the
   // intervening odometric change.
   geometry_msgs::msg::TransformStamped tx_odom;
-  try {
-    rclcpp::Time rclcpp_time = now();
-    tf2::TimePoint tf2_time(std::chrono::nanoseconds(rclcpp_time.nanoseconds()));
 
-    // Check if the transform is available
-    tx_odom = tf_buffer_->lookupTransform(
-      base_frame_id_, tf2_ros::fromMsg(msg.header.stamp),
-      base_frame_id_, tf2_time, odom_frame_id_);
-  } catch (tf2::TransformException & e) {
+  rclcpp::Time rclcpp_time = now();
+
+  // Check if the transform is available
+  std::string tx_odom_result_error;
+  const auto tx_odom_result = transform_manager_->getStampedTransform(
+    base_frame_id_, rclcpp::Time(msg.header.stamp), base_frame_id_, rclcpp_time,
+    odom_frame_id_, 0.0, &tx_odom_result_error);
+  if (!tx_odom_result) {
     // If we've never sent a transform, then this is normal, because the
     // global_frame_id_ frame doesn't exist.  We only care about in-time
     // transformation for on-the-move pose-setting, so ignoring this
     // startup condition doesn't really cost us anything.
     if (sent_first_transform_) {
-      RCLCPP_WARN(get_logger(), "Failed to transform initial pose in time (%s)", e.what());
+      RCLCPP_WARN(get_logger(), "Failed to transform initial pose in time (%s)",
+          tx_odom_result_error.c_str());
     }
     tf2::impl::Converter<false, true>::convert(tf2::Transform::getIdentity(), tx_odom.transform);
+  } else {
+    tx_odom = *tx_odom_result;
   }
 
   tf2::Transform tx_odom_tf2;
@@ -509,6 +518,12 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
   // Since the sensor data is continually being published by the simulator or robot,
   // we don't want our callbacks to fire until we're in the active state
   if (!active_) {return;}
+
+  if (!nav2::validateMsg(*laser_scan)) {
+    RCLCPP_ERROR(get_logger(), "Received laser scan message is malformed. Rejecting.");
+    return;
+  }
+
   if (!first_map_received_) {
     if (checkElapsedTime(2s, last_time_printed_msg_)) {
       RCLCPP_WARN(get_logger(), "Waiting for map....");
@@ -598,8 +613,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
       if (tf_broadcast_ == true) {
         // We want to send a transform that is good up until a
         // tolerance time so that odom can be used
-        auto stamp = tf2_ros::fromMsg(laser_scan->header.stamp);
-        tf2::TimePoint transform_expiration = stamp + transform_tolerance_;
+        const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+          rclcpp::Duration::from_seconds(transform_tolerance_);
         sendMapToOdomTransform(transform_expiration);
         sent_first_transform_ = true;
       }
@@ -610,8 +625,8 @@ AmclNode::laserReceived(sensor_msgs::msg::LaserScan::ConstSharedPtr laser_scan)
     if (tf_broadcast_ == true) {
       // Nothing changed, so we'll just republish the last transform, to keep
       // everybody happy.
-      tf2::TimePoint transform_expiration = tf2_ros::fromMsg(laser_scan->header.stamp) +
-        transform_tolerance_;
+      const auto transform_expiration = rclcpp::Time(laser_scan->header.stamp) +
+        rclcpp::Duration::from_seconds(transform_tolerance_);
       sendMapToOdomTransform(transform_expiration);
     }
   }
@@ -627,20 +642,19 @@ bool AmclNode::addNewScanner(
   lasers_update_.push_back(true);
   laser_index = frame_to_laser_.size();
 
-  geometry_msgs::msg::PoseStamped ident;
-  ident.header.frame_id = laser_scan_frame_id;
-  ident.header.stamp = rclcpp::Time();
-  tf2::toMsg(tf2::Transform::getIdentity(), ident.pose);
-  try {
-    tf_buffer_->transform(ident, laser_pose, base_frame_id_, transform_tolerance_);
-  } catch (tf2::TransformException & e) {
+  std::string tf_error_details;
+  const auto laser_pose_result = transform_manager_->getStampedPose(
+    base_frame_id_, laser_scan_frame_id, rclcpp::Time(0, 0, get_clock()->get_clock_type()),
+    transform_tolerance_, &tf_error_details);
+  if (!laser_pose_result) {
     RCLCPP_ERROR(
       get_logger(), "Couldn't transform from %s to %s, "
       "even though the message notifier is in use: (%s)",
       laser_scan->header.frame_id.c_str(),
-      base_frame_id_.c_str(), e.what());
+      base_frame_id_.c_str(), tf_error_details.c_str());
     return false;
   }
+  laser_pose = *laser_pose_result;
 
   pf_vector_t laser_pose_v;
   laser_pose_v.v[0] = laser_pose.pose.position.x;
@@ -686,15 +700,18 @@ bool AmclNode::updateFilter(
 
   inc_q.header = min_q.header;
   inc_q.quaternion = orientationAroundZAxis(laser_scan->angle_min + laser_scan->angle_increment);
-  try {
-    tf_buffer_->transform(min_q, min_q, base_frame_id_);
-    tf_buffer_->transform(inc_q, inc_q, base_frame_id_);
-  } catch (tf2::TransformException & e) {
+  std::string tf_error_details;
+  const auto min_q_transform = transform_manager_->getStampedTransform(
+    base_frame_id_, min_q.header.frame_id, rclcpp::Time(min_q.header.stamp), 0.0,
+      &tf_error_details);
+  if (!min_q_transform) {
     RCLCPP_WARN(
       get_logger(), "Unable to transform min/max laser angles into base frame: %s",
-      e.what());
+        tf_error_details.c_str());
     return false;
   }
+  tf2::doTransform(min_q, min_q, *min_q_transform);
+  tf2::doTransform(inc_q, inc_q, *min_q_transform);
   double angle_min = tf2::getYaw(min_q.quaternion);
   double angle_increment = tf2::getYaw(inc_q.quaternion) - angle_min;
 
@@ -875,41 +892,43 @@ AmclNode::calculateMaptoOdomTransform(
   const std::vector<amcl_hyp_t> & hyps, const int & max_weight_hyp)
 {
   // subtracting base to odom from map to base and send map to odom instead
-  geometry_msgs::msg::PoseStamped odom_to_map;
-  try {
-    tf2::Quaternion q;
-    q.setRPY(0, 0, hyps[max_weight_hyp].pf_pose_mean.v[2]);
-    tf2::Transform tmp_tf(q, tf2::Vector3(
+
+  tf2::Quaternion q;
+  q.setRPY(0, 0, hyps[max_weight_hyp].pf_pose_mean.v[2]);
+  tf2::Transform tmp_tf(q, tf2::Vector3(
         hyps[max_weight_hyp].pf_pose_mean.v[0],
         hyps[max_weight_hyp].pf_pose_mean.v[1],
         0.0));
 
-    geometry_msgs::msg::PoseStamped tmp_tf_stamped;
-    tmp_tf_stamped.header.frame_id = base_frame_id_;
-    tmp_tf_stamped.header.stamp = laser_scan->header.stamp;
-    tf2::toMsg(tmp_tf.inverse(), tmp_tf_stamped.pose);
+  geometry_msgs::msg::PoseStamped tmp_tf_stamped;
+  tmp_tf_stamped.header.frame_id = base_frame_id_;
+  tmp_tf_stamped.header.stamp = laser_scan->header.stamp;
+  tf2::toMsg(tmp_tf.inverse(), tmp_tf_stamped.pose);
 
-    tf_buffer_->transform(tmp_tf_stamped, odom_to_map, odom_frame_id_);
-  } catch (tf2::TransformException & e) {
-    RCLCPP_DEBUG(get_logger(), "Failed to subtract base to odom transform: (%s)", e.what());
+  std::string tf_error;
+  const auto odom_to_map = transform_manager_->transformStampedPose(
+    odom_frame_id_, tmp_tf_stamped, 0.0, &tf_error);
+  if (!odom_to_map) {
+    RCLCPP_DEBUG(get_logger(), "Failed to subtract base to odom transform: (%s)",
+      tf_error.c_str());
     return;
   }
 
-  tf2::impl::Converter<true, false>::convert(odom_to_map.pose, latest_tf_);
+  tf2::impl::Converter<true, false>::convert(odom_to_map->pose, latest_tf_);
   latest_tf_valid_ = true;
 }
 
 void
-AmclNode::sendMapToOdomTransform(const tf2::TimePoint & transform_expiration)
+AmclNode::sendMapToOdomTransform(const rclcpp::Time & transform_expiration)
 {
   // AMCL will update transform only when it has knowledge about robot's initial position
   if (!initial_pose_is_known_) {return;}
   geometry_msgs::msg::TransformStamped tmp_tf_stamped;
   tmp_tf_stamped.header.frame_id = global_frame_id_;
-  tmp_tf_stamped.header.stamp = tf2_ros::toMsg(transform_expiration);
+  tmp_tf_stamped.header.stamp = transform_expiration;
   tmp_tf_stamped.child_frame_id = odom_frame_id_;
   tf2::impl::Converter<false, true>::convert(latest_tf_.inverse(), tmp_tf_stamped.transform);
-  tf_broadcaster_->sendTransform(tmp_tf_stamped);
+  transform_manager_->sendTransform(tmp_tf_stamped);
 }
 
 std::unique_ptr<nav2_amcl::Laser>
@@ -938,8 +957,6 @@ AmclNode::createLaserObject()
 void
 AmclNode::initParameters()
 {
-  double tmp_tol;
-
   alpha1_ = this->declare_or_get_parameter("alpha1", 0.2);
   alpha2_ = this->declare_or_get_parameter("alpha2", 0.2);
   alpha3_ = this->declare_or_get_parameter("alpha3", 0.2);
@@ -979,7 +996,7 @@ AmclNode::initParameters()
     "saved_pose_filepath", std::string("/tmp/amcl_saved_pose"));
   sigma_hit_ = this->declare_or_get_parameter("sigma_hit", 0.2);
   tf_broadcast_ = this->declare_or_get_parameter("tf_broadcast", true);
-  tmp_tol = this->declare_or_get_parameter("transform_tolerance", 1.0);
+  transform_tolerance_ = this->declare_or_get_parameter("transform_tolerance", 1.0);
   a_thresh_ = this->declare_or_get_parameter("update_min_a", 0.2);
   d_thresh_ = this->declare_or_get_parameter("update_min_d", 0.25);
   z_hit_ = this->declare_or_get_parameter("z_hit", 0.5);
@@ -995,7 +1012,6 @@ AmclNode::initParameters()
     "allow_parameter_qos_overrides", true);
   random_seed_ = this->declare_or_get_parameter("random_seed", -1);
 
-  transform_tolerance_ = tf2::durationFromSec(tmp_tol);
   last_time_printed_msg_ = now();
 
   // Semantic checks
@@ -1054,7 +1070,7 @@ rcl_interfaces::msg::SetParametersResult AmclNode::validateParameterUpdatesCallb
         // All values are valid
         continue;
       } else if (parameter.as_double() < 0.0 &&  // NOLINT(readability/braces)
-        (param_name != "laser_min_range" || param_name != "laser_max_range"))
+        (param_name != "laser_min_range" && param_name != "laser_max_range"))
       {
         RCLCPP_WARN(
           get_logger(), "The value of parameter '%s' is incorrectly set to %f, "
@@ -1162,8 +1178,7 @@ AmclNode::updateParametersCallback(
         sigma_hit_ = parameter.as_double();
         reinit_laser = true;
       } else if (param_name == "transform_tolerance") {
-        double tmp_tol = parameter.as_double();
-        transform_tolerance_ = tf2::durationFromSec(tmp_tol);
+        transform_tolerance_ = parameter.as_double();
         reinit_laser = true;
       } else if (param_name == "update_min_a") {
         a_thresh_ = parameter.as_double();
@@ -1264,6 +1279,8 @@ AmclNode::updateParametersCallback(
   // Re-initialize the map
   if (reinit_map) {
     map_sub_.reset();
+    // Treat a new map topic as a new first-map epoch.
+    first_map_received_ = false;
     map_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
       map_topic_,
       std::bind(&AmclNode::mapReceived, this, std::placeholders::_1),
@@ -1378,9 +1395,7 @@ AmclNode::initTransforms()
   RCLCPP_INFO(get_logger(), "initTransforms");
 
   // Initialize transform listener and broadcaster
-  tf_buffer_ = nav2::create_transform_buffer(this, callback_group_);
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, this, true);
-  tf_broadcaster_ = nav2::create_transform_broadcaster(shared_from_this());
+  transform_manager_ = nav2::create_transform_manager(this, true, true, callback_group_);
 
   sent_first_transform_ = false;
   latest_tf_valid_ = false;
@@ -1404,7 +1419,7 @@ AmclNode::initMessageFilters()
   #endif
 
   laser_scan_filter_ = nav2::create_message_filter<sensor_msgs::msg::LaserScan>(
-    *laser_scan_sub_, *tf_buffer_, odom_frame_id_, 10,
+    *laser_scan_sub_, *transform_manager_, odom_frame_id_, 10,
     this, transform_tolerance_);
 
 
@@ -1566,6 +1581,13 @@ AmclNode::savePoseToFile()
     file << "z: " << pose.pose.pose.position.z << "\n";
     file << "yaw: " << tf2::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
+    if (file.fail()) {
+      RCLCPP_WARN(
+        get_logger(), "Failed to write pose file: %s",
+        tmp_path.c_str());
+      std::remove(tmp_path.c_str());
+      return;
+    }
 
     // Atomic rename
     if (std::rename(tmp_path.c_str(), saved_pose_filepath_.c_str()) != 0) {

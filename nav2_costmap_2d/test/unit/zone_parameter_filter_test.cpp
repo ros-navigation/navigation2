@@ -20,9 +20,18 @@
 #include <thread>
 #include <vector>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/publisher.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/subscription.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rcl_interfaces/msg/parameter_descriptor.hpp"
@@ -233,11 +242,10 @@ protected:
     node_executor_.add_node(node_->get_node_base_interface());
 
     layers_ = std::make_shared<nav2_costmap_2d::LayeredCostmap>("map", false, false);
-    tf_buffer_ = nav2::create_transform_buffer(node_);
-    tf_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
+    transform_manager_ = nav2::create_transform_manager(node_);
 
     filter_ = std::make_shared<nav2_costmap_2d::ZoneParameterFilter>();
-    filter_->initialize(layers_.get(), kFilterName, tf_buffer_.get(), node_, nullptr);
+    filter_->initialize(layers_.get(), kFilterName, transform_manager_.get(), node_, nullptr);
     filter_->initializeFilter(kInfoTopic);
 
     info_pub_ = std::make_shared<InfoPublisher>(info_type, kMaskTopic, 0.0, 1.0);
@@ -326,7 +334,7 @@ protected:
   std::shared_ptr<StateEventSubscriber> state_event_sub_;
   nav2::LifecycleNode::SharedPtr node_;
   std::shared_ptr<nav2_costmap_2d::LayeredCostmap> layers_;
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::shared_ptr<nav2_costmap_2d::ZoneParameterFilter> filter_;
   std::shared_ptr<InfoPublisher> info_pub_;
   std::shared_ptr<MaskPublisher> mask_pub_;
@@ -758,6 +766,83 @@ TEST_F(TestZpf, ParamWithoutNominalDefaultsPersistsAcrossTransitions)
   ASSERT_TRUE(waitForCond([this]() {return target_node_->getSpeed() == 0.5;}));
   EXPECT_DOUBLE_EQ(target_node_->getInflation(), 0.8)
     << "param without nominal_defaults legitimately persists across N→M";
+}
+
+
+class ZoneParameterFilterTFTestable : public nav2_costmap_2d::ZoneParameterFilter
+{
+public:
+  using ZoneParameterFilter::maskCallback;
+  int state() const {return current_state_;}
+};
+
+TEST(ZoneParameterFilterTF, StaleTransformPreservesState)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("tf_test");
+  node->declare_parameter("filter.filter_info_topic", "filter_info");
+  node->declare_parameter("filter.transform_staleness_threshold", 0.5);
+  node->declare_parameter("filter.states", std::vector<std::string>{"restricted"});
+  node->declare_parameter("filter.restricted.id", 1);
+  auto transform_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("odom", false, false);
+  ZoneParameterFilterTFTestable filter;
+  filter.initialize(&layers, "filter", transform_manager.get(), node, nullptr);
+  filter.initializeFilter("filter_info");
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "map";
+  mask->info.width = 2;
+  mask->info.height = 1;
+  mask->info.resolution = 1.0;
+  mask->info.origin.orientation.w = 1.0;
+  mask->data = {1, 0};
+  filter.maskCallback(mask);
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = pose.position.y = 0.5;
+  pose.orientation.w = 1.0;
+  nav2_costmap_2d::Costmap2D grid(2, 1, 1.0, 0.0, 0.0, 0);
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Missing TF cannot trigger a transition.
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "map";
+  transform.child_frame_id = "odom";
+  transform.transform.rotation.w = 1.0;
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Stale TF cannot enter the marked zone.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);
+
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);  // Stale TF must not reset the active state.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Fresh TF permits the transition.
+
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 0.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", true));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);  // Static transforms do not expire.
+
+  mask = std::make_shared<nav_msgs::msg::OccupancyGrid>(*mask);
+  mask->header.frame_id = "odom";
+  mask->data = {0, 0};
+  filter.maskCallback(mask);
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Same-frame poses need no TF.
+  filter.resetFilter();
 }
 
 int main(int argc, char ** argv)

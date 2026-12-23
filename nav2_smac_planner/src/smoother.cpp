@@ -53,11 +53,17 @@ bool Smoother::smooth(
   nav_msgs::msg::Path & path,
   const nav2_costmap_2d::Costmap2D * costmap,
   const double & max_time,
-  const std::vector<geometry_msgs::msg::Point> & footprint)
+  const std::vector<geometry_msgs::msg::Point> & footprint,
+  const GridCollisionChecker * collision_checker)
 {
   // by-pass path orientations approximation when skipping smac smoother
   if (max_its_ == 0) {
     return false;
+  }
+
+  collision_checker_ = collision_checker;
+  if (costmap && !footprint.empty()) {
+    footprint_checker_.setCostmap(const_cast<nav2_costmap_2d::Costmap2D *>(costmap));
   }
 
   steady_clock::time_point start = steady_clock::now();
@@ -94,8 +100,10 @@ bool Smoother::smooth(
 
       // Enforce boundary conditions
       if (!is_holonomic_ && local_success) {
-        enforceStartBoundaryConditions(start_pose, curr_path_segment, costmap, reversing_segment);
-        enforceEndBoundaryConditions(goal_pose, curr_path_segment, costmap, reversing_segment);
+        enforceStartBoundaryConditions(
+          start_pose, curr_path_segment, costmap, reversing_segment, footprint);
+        enforceEndBoundaryConditions(
+          goal_pose, curr_path_segment, costmap, reversing_segment, footprint);
       }
 
       // Assemble the path changes to the main path
@@ -174,29 +182,25 @@ bool Smoother::smoothImpl(
 
     // validate update is admissible, only checks cost if a valid costmap pointer is provided
     if (costmap) {
-      if (!footprint.empty()) {
-        footprint_checker_.setCostmap(
-          const_cast<nav2_costmap_2d::Costmap2D *>(costmap));
-      }
-
       for (unsigned int i = 1; i != path_size - 1; i++) {
-        float cost = 0.0;
-
-        if (footprint.empty()) {
-          costmap->worldToMap(
-            getFieldByDim(new_path.poses[i], 0),
-            getFieldByDim(new_path.poses[i], 1),
-            mx, my);
-          cost = static_cast<float>(costmap->getCost(mx, my));
-        } else {
-          cost = static_cast<float>(footprint_checker_.footprintCostAtPose(
+        // Center cost of the pose's cell, off the map is in collision
+        const bool in_map = costmap->worldToMap(
+          getFieldByDim(new_path.poses[i], 0),
+          getFieldByDim(new_path.poses[i], 1),
+          mx, my);
+        const float center_cost =
+          in_map ? static_cast<float>(costmap->getCost(mx, my)) : OCCUPIED_COST;
+        const float cost = footprint.empty() ?
+          center_cost :
+          static_cast<float>(footprint_checker_.footprintCostAtPose(
             new_path.poses[i].pose.position.x,
             new_path.poses[i].pose.position.y,
             tf2::getYaw(new_path.poses[i].pose.orientation),
             footprint));
-        }
 
-        if (cost > MAX_NON_OBSTACLE_COST && cost != UNKNOWN_COST) {
+        if ((cost > MAX_NON_OBSTACLE_COST && cost != UNKNOWN_COST) ||
+          exceedsMaxCost(center_cost, mx, my))
+        {
           RCLCPP_DEBUG(
             rclcpp::get_logger("SmacPlannerSmoother"),
             "Smoothing process resulted in an infeasible collision. "
@@ -272,7 +276,8 @@ void Smoother::findBoundaryExpansion(
   const geometry_msgs::msg::Pose & start,
   const geometry_msgs::msg::Pose & end,
   BoundaryExpansion & expansion,
-  const nav2_costmap_2d::Costmap2D * costmap)
+  const nav2_costmap_2d::Costmap2D * costmap,
+  const std::vector<geometry_msgs::msg::Point> & footprint)
 {
   ompl::base::ScopedState<> from(state_space_), to(state_space_), s(state_space_);
 
@@ -296,7 +301,7 @@ void Smoother::findBoundaryExpansion(
   }
 
   std::vector<double> reals;
-  double theta(0.0), x(0.0), y(0.0);
+  double x(0.0), y(0.0);
   double x_m = start.position.x;
   double y_m = start.position.y;
 
@@ -304,16 +309,21 @@ void Smoother::findBoundaryExpansion(
   for (double i = 0; i <= expansion.path_end_idx; i++) {
     state_space_->interpolate(from(), to(), i / expansion.path_end_idx, s());
     reals = s.reals();
-    // Make sure in range [0, 2PI)
-    theta = (reals[2] < 0.0) ? (reals[2] + 2.0 * M_PI) : reals[2];
-    theta = (theta > 2.0 * M_PI) ? (theta - 2.0 * M_PI) : theta;
     x = reals[0];
     y = reals[1];
 
-    // Check for collision
-    unsigned int mx, my;
-    costmap->worldToMap(x, y, mx, my);
-    if (static_cast<float>(costmap->getCost(mx, my)) >= INSCRIBED_COST) {
+    // Check for collision, off the map is in collision
+    unsigned int mx = 0, my = 0;
+    const bool in_map = costmap->worldToMap(x, y, mx, my);
+    const float center_cost =
+      in_map ? static_cast<float>(costmap->getCost(mx, my)) : OCCUPIED_COST;
+    if (!footprint.empty()) {
+      const double cost = footprint_checker_.footprintCostAtPose(x, y, reals[2], footprint);
+      if (static_cast<float>(cost) >= OCCUPIED_COST) {
+        expansion.in_collision = true;
+      }
+    }
+    if (!in_map || exceedsMaxCost(center_cost, mx, my)) {
       expansion.in_collision = true;
     }
 
@@ -323,7 +333,7 @@ void Smoother::findBoundaryExpansion(
     y_m = y;
 
     // Store point
-    expansion.pts.emplace_back(x, y, theta);
+    expansion.pts.emplace_back(x, y, reals[2]);
   }
 }
 
@@ -369,7 +379,8 @@ void Smoother::enforceStartBoundaryConditions(
   const geometry_msgs::msg::Pose & start_pose,
   nav_msgs::msg::Path & path,
   const nav2_costmap_2d::Costmap2D * costmap,
-  const bool & reversing_segment)
+  const bool & reversing_segment,
+  const std::vector<geometry_msgs::msg::Point> & footprint)
 {
   // Find range of points for testing
   BoundaryExpansions boundary_expansions =
@@ -385,11 +396,11 @@ void Smoother::enforceStartBoundaryConditions(
     if (!reversing_segment) {
       findBoundaryExpansion(
         start_pose, path.poses[expansion.path_end_idx].pose, expansion,
-        costmap);
+        costmap, footprint);
     } else {
       findBoundaryExpansion(
         path.poses[expansion.path_end_idx].pose, start_pose, expansion,
-        costmap);
+        costmap, footprint);
     }
   }
 
@@ -415,7 +426,8 @@ void Smoother::enforceEndBoundaryConditions(
   const geometry_msgs::msg::Pose & end_pose,
   nav_msgs::msg::Path & path,
   const nav2_costmap_2d::Costmap2D * costmap,
-  const bool & reversing_segment)
+  const bool & reversing_segment,
+  const std::vector<geometry_msgs::msg::Point> & footprint)
 {
   // Find range of points for testing
   BoundaryExpansions boundary_expansions =
@@ -430,9 +442,11 @@ void Smoother::enforceEndBoundaryConditions(
     }
     expansion_starting_idx = path.poses.size() - expansion.path_end_idx - 1;
     if (!reversing_segment) {
-      findBoundaryExpansion(path.poses[expansion_starting_idx].pose, end_pose, expansion, costmap);
+      findBoundaryExpansion(
+        path.poses[expansion_starting_idx].pose, end_pose, expansion, costmap, footprint);
     } else {
-      findBoundaryExpansion(end_pose, path.poses[expansion_starting_idx].pose, expansion, costmap);
+      findBoundaryExpansion(
+        end_pose, path.poses[expansion_starting_idx].pose, expansion, costmap, footprint);
     }
   }
 

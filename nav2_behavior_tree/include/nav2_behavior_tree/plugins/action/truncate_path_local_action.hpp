@@ -25,7 +25,8 @@
 #include "nav_msgs/msg/path.hpp"
 #include "nav2_behavior_tree/bt_utils.hpp"
 #include "nav2_behavior_tree/json_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 
 
@@ -76,9 +77,6 @@ public:
       BT::InputPort<std::string>(
         "robot_base_frame",
         "Robot base frame id"),
-      BT::InputPort<double>(
-        "transform_tolerance", 0.2,
-        "Transform lookup tolerance"),
       BT::InputPort<geometry_msgs::msg::PoseStamped>(
         "pose", "Manually specified pose to be used"
         "if overriding current robot pose"),
@@ -127,7 +125,8 @@ private:
     const geometry_msgs::msg::PoseStamped & pose2,
     const double angular_distance_weight);
 
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
+  nav2::TransformManager::SharedPtr transform_manager_;
+  double transform_staleness_threshold_{0.0};
 
   nav_msgs::msg::Path path_;
   nav_msgs::msg::Path::_poses_type::iterator closest_pose_detection_begin_;

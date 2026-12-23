@@ -20,7 +20,8 @@
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav_msgs/msg/path.hpp"
 #include "nav_msgs/msg/goals.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/utilities.hpp"
 #include "planner_tester.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_core/planner_exceptions.hpp"
@@ -88,12 +89,12 @@ void testSmallPathValidityAndNoOrientation(std::string plugin, double length)
   geometry_msgs::msg::PoseStamped goal;
   std::vector<geometry_msgs::msg::PoseStamped> no_viapoints;
 
-  start.pose.position.x = 0.5;
-  start.pose.position.y = 0.5;
+  start.pose.position.x = 0.55;
+  start.pose.position.y = 0.55;
   start.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(M_PI_2);
   start.header.frame_id = "map";
 
-  goal.pose.position.x = 0.5;
+  goal.pose.position.x = 0.55;
   goal.pose.position.y = start.pose.position.y + length;
   goal.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(-M_PI);
   goal.header.frame_id = "map";
@@ -121,9 +122,10 @@ void testSmallPathValidityAndNoOrientation(std::string plugin, double length)
   obj.reset();
 }
 
-void testCancel(std::string plugin)
+void testCancel(std::string plugin, double costmap_resolution = 0.1)
 {
   auto obj = std::make_shared<nav2_system_tests::NavFnPlannerTester>();
+  obj->setCostmapResolution(costmap_resolution);
   rclcpp_lifecycle::State state;
   obj->declare_parameter("GridBased.plugin", rclcpp::ParameterValue(plugin));
   obj->declare_parameter("GridBased.terminal_checking_interval", rclcpp::ParameterValue(1));
@@ -350,7 +352,8 @@ TEST(testPluginMap, Smac2dCancel)
 
 TEST(testPluginMap, SmacLatticeCancel)
 {
-  testCancel("nav2_smac_planner::SmacPlannerLattice");
+  // Match the resolution of the default lattice motion primitives.
+  testCancel("nav2_smac_planner::SmacPlannerLattice", 0.05);
 }
 
 TEST(testPluginMap, SmacHybridAStarCancel)

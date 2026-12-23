@@ -22,7 +22,8 @@
 #include <string>
 #include <vector>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/time.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
@@ -35,7 +36,7 @@
 #include "opennav_docking/navigator.hpp"
 #include "opennav_docking/parameter_handler.hpp"
 #include "opennav_docking_core/charging_dock.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace opennav_docking
 {
@@ -100,8 +101,15 @@ public:
   /**
    * @brief Perform a pure rotation to dock orientation.
    * @param dock_pose The target pose that will be used to rotate.
+   * @param action_server Action server to check for cancel and preemption requests.
+   * @param action_name Action name used in the cancel/preempt warning.
+   * @returns True if the rotation completed, False if cancelled or preempted.
    */
-  void rotateToDock(const geometry_msgs::msg::PoseStamped & dock_pose);
+  template<typename ActionT>
+  bool rotateToDock(
+    const geometry_msgs::msg::PoseStamped & dock_pose,
+    std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server,
+    const std::string & action_name);
 
   /**
    * @brief Wait for charging to begin.
@@ -121,7 +129,7 @@ public:
   /**
    * @brief Run a single iteration of the control loop to approach a pose.
    * @param cmd The return command.
-   * @param pose The pose to command towards.
+   * @param pose The pose to command towards, expressed in any TF-connected frame.
    * @param linear_tolerance Pose is reached when linear distance is within this tolerance.
    * @param angular_tolerance Pose is reached when angular distance is within this tolerance.
    * @param is_docking If true, the robot is docking. If false, the robot is undocking.
@@ -147,7 +155,7 @@ public:
    */
   template<typename ActionT>
   void getPreemptedGoalIfRequested(
-    typename std::shared_ptr<const typename ActionT::Goal> goal,
+    typename std::shared_ptr<const typename ActionT::Goal> & goal,
     const typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server);
 
   /**
@@ -243,8 +251,7 @@ protected:
   std::unique_ptr<Controller> controller_;
   std::string curr_dock_type_;
 
-  nav2::TransformBuffer::SharedPtr tf2_buffer_;
-  nav2::TransformListener::SharedPtr tf2_listener_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 };
 
 }  // namespace opennav_docking

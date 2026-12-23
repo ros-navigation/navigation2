@@ -37,6 +37,8 @@
 #include <functional>
 #include <mutex>
 
+#include "nav2_ros_common/validate_messages.hpp"
+
 using namespace std::placeholders;
 
 namespace nav2_map_server
@@ -180,8 +182,12 @@ bool MapSaver::saveMapTopicToFile(
     std::promise<nav_msgs::msg::OccupancyGrid::ConstSharedPtr> prom;
     std::future<nav_msgs::msg::OccupancyGrid::ConstSharedPtr> future_result = prom.get_future();
     // A callback function that receives map message from subscribed topic
-    auto mapCallback = [&prom](
+    auto mapCallback = [this, &prom](
       const nav_msgs::msg::OccupancyGrid::ConstSharedPtr & msg) -> void {
+        if (!nav2::validateMsg(*msg)) {
+          RCLCPP_ERROR(get_logger(), "Received map message is malformed. Rejecting.");
+          return;
+        }
         prom.set_value(msg);
       };
 

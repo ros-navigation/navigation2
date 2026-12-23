@@ -22,9 +22,17 @@
 #include <functional>
 #include <stdexcept>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/publisher.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 #include "nav2_costmap_2d/cost_values.hpp"
@@ -250,9 +258,7 @@ private:
   nav2::LifecycleNode::SharedPtr node_;
   rclcpp::executors::SingleThreadedExecutor node_executor_;
 
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
-  nav2::TransformListener::SharedPtr tf_listener_;
-  nav2::TransformBroadcaster::SharedPtr tf_broadcaster_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::unique_ptr<geometry_msgs::msg::TransformStamped> transform_;
 
   std::shared_ptr<TestMask> mask_;
@@ -355,9 +361,7 @@ void TestNode::setDefaultState(bool default_state)
 bool TestNode::createBinaryFilter(const std::string & global_frame, double flip_threshold)
 {
   node_ = std::make_shared<nav2::LifecycleNode>("test_node");
-  tf_buffer_ = nav2::create_transform_buffer(node_);
-  tf_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, node_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
   nav2_costmap_2d::LayeredCostmap layers(global_frame, false, false);
 
@@ -383,7 +387,7 @@ bool TestNode::createBinaryFilter(const std::string & global_frame, double flip_
     rclcpp::Parameter(std::string(FILTER_NAME) + ".flip_threshold", flip_threshold));
 
   binary_filter_ = std::make_shared<nav2_costmap_2d::BinaryFilter>();
-  binary_filter_->initialize(&layers, FILTER_NAME, tf_buffer_.get(), node_, nullptr);
+  binary_filter_->initialize(&layers, FILTER_NAME, transform_manager_.get(), node_, nullptr);
   binary_filter_->initializeFilter(INFO_TOPIC);
 
   binary_state_subscriber_ =
@@ -406,8 +410,6 @@ bool TestNode::createBinaryFilter(const std::string & global_frame, double flip_
 
 void TestNode::createTFBroadcaster(const std::string & mask_frame, const std::string & global_frame)
 {
-  tf_broadcaster_ = nav2::create_transform_broadcaster(node_);
-
   transform_ = std::make_unique<geometry_msgs::msg::TransformStamped>();
   transform_->header.frame_id = mask_frame;
   transform_->child_frame_id = global_frame;
@@ -421,17 +423,17 @@ void TestNode::createTFBroadcaster(const std::string & mask_frame, const std::st
   transform_->transform.rotation.z = 0.0;
   transform_->transform.rotation.w = 1.0;
 
-  tf_broadcaster_->sendTransform(*transform_);
+  transform_manager_->sendTransform(*transform_);
 
-  // Allow tf_buffer_ to be filled by listener
+  // Allow transform_manager_ to be filled by listener
   waitSome(100ms);
 }
 
 void TestNode::publishTransform()
 {
-  if (tf_broadcaster_) {
+  if (transform_) {
     transform_->header.stamp = node_->now() + rclcpp::Duration(100ms);
-    tf_broadcaster_->sendTransform(*transform_);
+    transform_manager_->sendTransform(*transform_);
   }
 }
 
@@ -723,9 +725,8 @@ void TestNode::reset()
   binary_state_subscriber_.reset();
   binary_filter_.reset();
   node_.reset();
-  tf_listener_.reset();
-  tf_broadcaster_.reset();
-  tf_buffer_.reset();
+  transform_.reset();
+  transform_manager_.reset();
 }
 
 TEST_F(TestNode, testBinaryState)
@@ -886,6 +887,120 @@ TEST_F(TestNode, testResetState)
   // Clean-up
   // do not need to resetFilter(): this was already done in testResetFilter()
   reset();
+}
+
+
+class BinaryFilterTFTestable : public nav2_costmap_2d::BinaryFilter
+{
+public:
+  using BinaryFilter::maskCallback;
+  int state() const {return binary_state_;}
+};
+
+TEST(BinaryFilterTF, StaleTransformPreservesState)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("tf_test");
+  node->declare_parameter("filter.filter_info_topic", "filter_info");
+  node->declare_parameter("filter.transform_staleness_threshold", 0.5);
+  auto transform_manager = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("odom", false, false);
+  BinaryFilterTFTestable filter;
+  filter.initialize(&layers, "filter", transform_manager.get(), node, nullptr);
+  filter.initializeFilter("filter_info");
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "map";
+  mask->info.width = 2;
+  mask->info.height = 1;
+  mask->info.resolution = 1.0;
+  mask->info.origin.orientation.w = 1.0;
+  mask->data = {100, 0};
+  filter.maskCallback(mask);
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = pose.position.y = 0.5;
+  pose.orientation.w = 1.0;
+  nav2_costmap_2d::Costmap2D grid(2, 1, 1.0, 0.0, 0.0, 0);
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Missing TF cannot trigger a transition.
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "map";
+  transform.child_frame_id = "odom";
+  transform.transform.rotation.w = 1.0;
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Stale TF cannot enter the marked zone.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);
+
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);  // Stale TF must not reset the active state.
+
+  transform.header.stamp = node->now();
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", false));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Fresh TF permits the transition.
+
+  transform_manager->getRawBuffer()->clear();
+  transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(5.0);
+  transform.transform.translation.x = 0.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(transform, "test", true));
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 1);  // Static transforms do not expire.
+
+  mask = std::make_shared<nav_msgs::msg::OccupancyGrid>(*mask);
+  mask->header.frame_id = "odom";
+  mask->data = {0, 0};
+  filter.maskCallback(mask);
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);  // Same-frame poses need no TF.
+  filter.resetFilter();
+}
+
+TEST(BinaryFilterState, DefaultStateOnStartupAndKeptOnReset)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("default_state_test");
+  node->declare_parameter("filter.filter_info_topic", "filter_info");
+  node->declare_parameter("filter.default_state", true);
+  auto buffer = nav2::create_transform_manager(node);
+  nav2_costmap_2d::LayeredCostmap layers("odom", false, false);
+  BinaryFilterTFTestable filter;
+  filter.initialize(&layers, "filter", buffer.get(), node, nullptr);
+  filter.initializeFilter("filter_info");
+  EXPECT_EQ(filter.state(), 1);  // default_state is applied on startup
+
+  // Flip the state away from the default. The mask is in the costmap frame, so no TF is needed.
+  auto mask = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  mask->header.frame_id = "odom";
+  mask->info.width = 2;
+  mask->info.height = 1;
+  mask->info.resolution = 1.0;
+  mask->info.origin.orientation.w = 1.0;
+  mask->data = {100, 0};
+  filter.maskCallback(mask);
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = pose.position.y = 0.5;
+  pose.orientation.w = 1.0;
+  nav2_costmap_2d::Costmap2D grid(2, 1, 1.0, 0.0, 0.0, 0);
+  filter.process(grid, 0, 0, 2, 1, pose);
+  EXPECT_EQ(filter.state(), 0);
+
+  // A costmap reset re-initializes the filter, but must keep the current state
+  filter.reset();
+  EXPECT_EQ(filter.state(), 0);
+
+  // Lifecycle deactivate/activate starts over from default_state
+  filter.deactivate();
+  filter.activate();
+  EXPECT_EQ(filter.state(), 1);
+  filter.resetFilter();
 }
 
 int main(int argc, char ** argv)

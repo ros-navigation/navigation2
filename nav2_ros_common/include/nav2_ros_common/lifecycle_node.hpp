@@ -27,7 +27,14 @@
 #include "rcl_interfaces/msg/parameter_descriptor.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/callback_group.hpp"
+#include "rclcpp/context.hpp"
+#include "rclcpp/create_timer.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/timer.hpp"
 #include "bondcpp/bond.hpp"
 #include "bond/msg/constants.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
@@ -265,8 +272,6 @@ public:
   create_action_server(
     const std::string & action_name,
     typename nav2::SimpleActionServer<ActionT>::ExecuteCallback execute_callback,
-    typename nav2::SimpleActionServer<ActionT>::GoalReceivedCallback goal_received_callback =
-    nullptr,
     typename nav2::SimpleActionServer<ActionT>::CompletionCallback compl_cb = nullptr,
     std::chrono::milliseconds server_timeout = std::chrono::milliseconds(500),
     bool spin_thread = false,
@@ -274,7 +279,7 @@ public:
   {
     return nav2::interfaces::create_action_server<ActionT>(
       shared_from_this(), action_name, execute_callback,
-      goal_received_callback, compl_cb, server_timeout, spin_thread, realtime);
+      compl_cb, server_timeout, spin_thread, realtime);
   }
 
   /**

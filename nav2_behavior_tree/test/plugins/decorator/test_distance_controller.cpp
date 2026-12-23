@@ -14,12 +14,11 @@
 // limitations under the License.
 
 #include <gtest/gtest.h>
-#include <cmath>
 #include <memory>
 #include <set>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_util/robot_utils.hpp"
 
 #include "utils/test_behavior_tree_fixture.hpp"
 #include "utils/test_dummy_tree_node.hpp"
@@ -30,7 +29,6 @@ class DistanceControllerTestFixture : public nav2_behavior_tree::BehaviorTreeTes
 public:
   void SetUp()
   {
-    node_->declare_parameter("transform_tolerance", rclcpp::ParameterValue{0.1});
     config_->input_ports["distance"] = 1.0;
     config_->input_ports["global_frame"] = "map";
     config_->input_ports["robot_base_frame"] = "base_link";
@@ -58,33 +56,30 @@ DistanceControllerTestFixture::dummy_node_ = nullptr;
 
 TEST_F(DistanceControllerTestFixture, test_behavior)
 {
+  // Stop the periodic broadcaster so the directly seeded poses remain authoritative.
+  transform_handler_->deactivate();
+  const auto transform_manager = transform_handler_->getTransformManager();
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "map";
+  pose.header.stamp = node_->now();
+  pose.pose.orientation.w = 1.0;
+  ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+    transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+
   EXPECT_EQ(bt_node_->status(), BT::NodeStatus::IDLE);
 
   dummy_node_->changeStatus(BT::NodeStatus::SUCCESS);
   EXPECT_EQ(bt_node_->executeTick(), BT::NodeStatus::SUCCESS);
   EXPECT_EQ(dummy_node_->status(), BT::NodeStatus::IDLE);
 
-  geometry_msgs::msg::PoseStamped pose;
-  pose.pose.position.x = 0;
-  pose.pose.position.y = 0;
-  pose.pose.orientation.w = 1;
-
-  double traveled = 0;
   for (int i = 1; i <= 20; i++) {
     pose.pose.position.x = i * 0.51;
-    transform_handler_->updateRobotPose(pose.pose);
-
-    // Wait for transforms to actually update
-    // updated pose is i * 0.55
-    // we wait for the traveled distance to reach a value > i * 0.5
-    // we can assume the current transform has been updated at this point
-    while (traveled < i * 0.5) {
-      if (nav2_util::getCurrentPose(pose, *transform_handler_->getBuffer())) {
-        traveled = std::sqrt(
-          pose.pose.position.x * pose.pose.position.x +
-          pose.pose.position.y * pose.pose.position.y);
-      }
-    }
+    pose.header.stamp = node_->now();
+    ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+      transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+    const auto current_pose = transform_manager->getLatestPose("map", "base_link");
+    ASSERT_TRUE(current_pose);
+    EXPECT_DOUBLE_EQ(current_pose->pose.position.x, pose.pose.position.x);
 
     dummy_node_->changeStatus(BT::NodeStatus::SUCCESS);
 
@@ -95,6 +90,49 @@ TEST_F(DistanceControllerTestFixture, test_behavior)
       EXPECT_EQ(dummy_node_->status(), BT::NodeStatus::IDLE);
     }
   }
+}
+
+// The distance port may be remapped to a blackboard entry that is only set
+// after the tree is created, so it must be read when the node is (re)started
+TEST_F(DistanceControllerTestFixture, test_distance_from_blackboard)
+{
+  config_->input_ports["distance"] = "{controller_distance}";
+  auto bt_node = std::make_shared<nav2_behavior_tree::DistanceController>(
+    "distance_controller_blackboard", *config_);
+  auto dummy_node = std::make_shared<nav2_behavior_tree::DummyNode>();
+  bt_node->setChild(dummy_node.get());
+
+  config_->blackboard->set("controller_distance", 3.0);
+
+  if (transform_handler_->isActive()) {
+    transform_handler_->deactivate();
+  }
+  const auto transform_manager = transform_handler_->getTransformManager();
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = "map";
+  const double start_x = 0.0;
+
+  auto move_robot_to = [&](double x) {
+      pose.pose.position.x = x;
+      pose.header.stamp = node_->now();
+      ASSERT_TRUE(transform_manager->getRawBuffer()->setTransform(
+        transform_manager->poseToTransformStamped(pose, "base_link"), "test", false));
+    };
+  move_robot_to(start_x);
+
+  // First tick always ticks the child and sets the starting pose
+  dummy_node->changeStatus(BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(bt_node->executeTick(), BT::NodeStatus::SUCCESS);
+
+  // 2m traveled is less than the 3m set on the blackboard
+  move_robot_to(start_x + 2.0);
+  dummy_node->changeStatus(BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(bt_node->executeTick(), BT::NodeStatus::RUNNING);
+
+  // 3.5m traveled exceeds it
+  move_robot_to(start_x + 3.5);
+  dummy_node->changeStatus(BT::NodeStatus::SUCCESS);
+  EXPECT_EQ(bt_node->executeTick(), BT::NodeStatus::SUCCESS);
 }
 
 int main(int argc, char ** argv)

@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "nav2_util/robot_utils.hpp"
 #include "nav2_velocity_smoother/velocity_smoother.hpp"
 
 using namespace std::chrono_literals;
@@ -332,8 +333,7 @@ void VelocitySmoother::smootherTimer()
       stopped_ = true;
       return;
     }
-    command_ = geometry_msgs::msg::TwistStamped();
-    command_.header.stamp = now();
+    command_.twist = geometry_msgs::msg::Twist();
   }
 
   stopped_ = false;
@@ -601,6 +601,10 @@ void VelocitySmoother::updateParametersCallback(const std::vector<rclcpp::Parame
         odom_smoother_ =
           std::make_unique<nav2_util::OdomSmoother>(
           shared_from_this(), odom_duration_, odom_topic_);
+      }
+    } else if (param_type == ParameterType::PARAMETER_BOOL) {
+      if (param_name == "scale_velocities") {
+        scale_velocities_ = parameter.as_bool();
       }
     } else if (param_type == ParameterType::PARAMETER_DOUBLE_ARRAY) {
       if (param_name == "max_velocity") {

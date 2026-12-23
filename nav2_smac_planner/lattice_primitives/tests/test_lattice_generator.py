@@ -90,5 +90,38 @@ class TestLatticeGenerator(unittest.TestCase):
                     self.assertLessEqual(angle, 2 * np.pi)
 
 
+class TestOmniLatticeGenerator(unittest.TestCase):
+    """Contains the unit tests for the omnidirectional motion model."""
+
+    def setUp(self):
+        config = {
+            'motion_model': 'omni',
+            'turning_radius': 0.2,
+            'grid_resolution': GRID_RESOLUTION,
+            'stopping_threshold': STOPPING_THRESHOLD,
+            'num_of_headings': NUM_OF_HEADINGS,
+            'trajectory_distinctness_ratio': TRAJECTORY_DISTINCTNESS_RATIO,
+        }
+
+        lattice_gen = LatticeGenerator(config)
+
+        self.spanning_set = lattice_gen.run()
+
+    def test_straight_lengths_match_displacement(self):
+        # Test that the length of every straight motion, including the
+        # sideways slides, equals the distance from the origin to its end pose
+
+        for start_angle in self.spanning_set.keys():
+            for trajectory in self.spanning_set[start_angle]:
+                if trajectory.parameters.arc_length > 0:
+                    continue
+
+                displacement = np.hypot(trajectory.path.xs[-1], trajectory.path.ys[-1])
+
+                self.assertAlmostEqual(
+                    trajectory.parameters.total_length, displacement, delta=0.00001
+                )
+
+
 if __name__ == '__main__':
     unittest.main()

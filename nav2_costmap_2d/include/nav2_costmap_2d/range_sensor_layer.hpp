@@ -45,7 +45,7 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav_msgs/msg/occupancy_grid.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/time.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 #include "sensor_msgs/msg/range.hpp"
 
@@ -199,6 +199,7 @@ protected:
 
   std::function<void(sensor_msgs::msg::Range & range_message)> processRangeMessageFunc_;
   std::mutex range_message_mutex_;
+  bool layer_active_{false};
   std::list<sensor_msgs::msg::Range> range_msgs_buffer_;
 
   double max_angle_, phi_v_;
@@ -209,7 +210,7 @@ protected:
   bool clear_on_max_reading_;
   bool was_reset_;
 
-  tf2::Duration transform_tolerance_;
+  double transform_tolerance_{0.0};
   double no_readings_timeout_;
   rclcpp::Time last_reading_time_;
   unsigned int buffered_readings_;

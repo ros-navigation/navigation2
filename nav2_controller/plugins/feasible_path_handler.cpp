@@ -15,13 +15,13 @@
 // limitations under the License.
 
 #include <memory>
+#include "nav2_ros_common/transform_manager.hpp"
 #include "angles/angles.h"
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_controller/plugins/feasible_path_handler.hpp"
 #include "nav2_util/path_utils.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_core/controller_exceptions.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
 
 
 using rcl_interfaces::msg::ParameterType;
@@ -49,14 +49,14 @@ void FeasiblePathHandler::initialize(
   const rclcpp::Logger & logger,
   const std::string & plugin_name,
   const std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros,
-  nav2::TransformBuffer::SharedPtr tf)
+  nav2::TransformManager::SharedPtr transform_manager)
 {
   logger_ = logger;
   plugin_name_ = plugin_name;
   node_ = parent;
   auto node = node_.lock();
   costmap_ros_ = costmap_ros;
-  tf_ = tf;
+  transform_manager_ = transform_manager;
   transform_tolerance_ = costmap_ros_->getTransformTolerance();
   reject_unit_path_ = node->declare_or_get_parameter(
     plugin_name + ".reject_unit_path", false);
@@ -113,7 +113,7 @@ bool FeasiblePathHandler::isWithinInversionTolerances(
   const geometry_msgs::msg::PoseStamped & robot_pose)
 {
   // Keep full path if we are within tolerance of the inversion pose
-  const auto last_pose = global_plan_up_to_constraint_.poses.back();
+  const auto last_pose = global_plan_up_to_constraint_.path.poses.back();
   float distance = hypotf(
     robot_pose.pose.position.x - last_pose.pose.position.x,
     robot_pose.pose.position.y - last_pose.pose.position.y);
@@ -130,34 +130,35 @@ void FeasiblePathHandler::setPlan(const nav_msgs::msg::Path & path)
 {
   std::lock_guard<std::mutex> lock_reinit(mutex_);
   global_plan_ = path;
-  global_plan_up_to_constraint_ = global_plan_;
+  global_plan_up_to_constraint_.set(global_plan_);
   if (enforce_path_inversion_ || enforce_path_rotation_) {
-    constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(global_plan_up_to_constraint_,
-      enforce_path_inversion_, minimum_rotation_angle_);
+    constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(
+      global_plan_up_to_constraint_.path, enforce_path_inversion_, minimum_rotation_angle_);
   }
 }
 
 geometry_msgs::msg::PoseStamped FeasiblePathHandler::transformToGlobalPlanFrame(
   const geometry_msgs::msg::PoseStamped & pose)
 {
-  if (global_plan_up_to_constraint_.poses.empty()) {
+  if (global_plan_up_to_constraint_.empty()) {
     throw nav2_core::InvalidPath("Received plan with zero length");
   }
 
-  if (reject_unit_path_ && global_plan_up_to_constraint_.poses.size() == 1) {
+  if (reject_unit_path_ && global_plan_up_to_constraint_.size() == 1u) {
     throw nav2_core::InvalidPath("Received plan with length of one");
   }
 
   // let's get the pose of the robot in the frame of the plan
-  geometry_msgs::msg::PoseStamped robot_pose;
-  if (!nav2_util::transformPoseInTargetFrame(pose, robot_pose, *tf_,
-      global_plan_up_to_constraint_.header.frame_id,
-      transform_tolerance_))
-  {
-    throw nav2_core::ControllerTFError("Unable to transform robot pose into global plan's frame");
-  }
 
-  return robot_pose;
+  std::string robot_pose_error;
+  const auto robot_pose = transform_manager_->transformStampedPose(
+    global_plan_up_to_constraint_.path.header.frame_id, pose,
+    transform_tolerance_, &robot_pose_error);
+  if (!robot_pose) {
+    throw nav2_core::ControllerTFError("Unable to transform robot pose into global plan's frame: " +
+        robot_pose_error);
+  }
+  return *robot_pose;
 }
 
 nav2_core::PathSegment FeasiblePathHandler::findPlanSegment(
@@ -169,7 +170,7 @@ nav2_core::PathSegment FeasiblePathHandler::findPlanSegment(
   // Limit the search for the closest pose up to max_robot_pose_search_dist on the path
   auto closest_pose_upper_bound =
     nav2_util::geometry_utils::first_after_integrated_distance(
-    global_plan_up_to_constraint_.poses.begin(), global_plan_up_to_constraint_.poses.end(),
+    global_plan_up_to_constraint_.begin(), global_plan_up_to_constraint_.end(),
       max_robot_pose_search_dist_);
 
   // First find the closest pose on the path to the robot
@@ -177,22 +178,22 @@ nav2_core::PathSegment FeasiblePathHandler::findPlanSegment(
   // portion of the path
   auto closest_point =
     nav2_util::geometry_utils::min_by(
-    global_plan_up_to_constraint_.poses.begin(), closest_pose_upper_bound,
+    global_plan_up_to_constraint_.begin(), closest_pose_upper_bound,
     [this](const geometry_msgs::msg::PoseStamped & ps) {
       return euclidean_distance(global_pose_, ps);
     });
 
   // Do not prune the global plan below 2 points, so there are enough points to interpolate the
   // end-of-path direction.
-  if (global_plan_up_to_constraint_.poses.size() > 1 &&
-    closest_point == std::prev(global_plan_up_to_constraint_.poses.end()))
+  if (global_plan_up_to_constraint_.size() > 1u &&
+    closest_point == std::prev(global_plan_up_to_constraint_.end()))
   {
     closest_point = std::prev(closest_point);
   }
 
   auto pruned_plan_end =
     nav2_util::geometry_utils::first_after_integrated_distance(
-    closest_point, global_plan_up_to_constraint_.poses.end(), prune_distance_);
+    closest_point, global_plan_up_to_constraint_.end(), prune_distance_);
 
   return {closest_point, pruned_plan_end};
 }
@@ -207,6 +208,17 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
   transformed_plan.header.frame_id = costmap_ros_->getGlobalFrameID();
   transformed_plan.header.stamp = global_pose_.header.stamp;
   unsigned int mx, my;
+
+  // Uses timestamp which has already been validated for staleness
+  std::string tf_error_details;
+  const auto plan_to_costmap = transform_manager_->getStampedTransform(
+    costmap_ros_->getGlobalFrameID(), global_plan_.header.frame_id,
+    rclcpp::Time(global_pose_.header.stamp), transform_tolerance_, &tf_error_details);
+  if (!plan_to_costmap) {
+    throw nav2_core::ControllerTFError(
+      "Unable to transform global plan into costmap frame: " + tf_error_details);
+  }
+
   // Find the furthest relevant pose on the path to consider within costmap
   // bounds
   // Transforming it to the costmap frame in the same loop
@@ -215,34 +227,30 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
   for (auto global_plan_pose = closest_point; global_plan_pose != pruned_plan_end;
     ++global_plan_pose)
   {
-    // Transform from global plan frame to costmap frame
+    geometry_msgs::msg::PoseStamped plan_pose = *global_plan_pose;
+    plan_pose.header = global_pose_.header;
     geometry_msgs::msg::PoseStamped costmap_plan_pose;
-    global_plan_pose->header.stamp = global_pose_.header.stamp;
-    global_plan_pose->header.frame_id = global_plan_.header.frame_id;
-    nav2_util::transformPoseInTargetFrame(*global_plan_pose, costmap_plan_pose, *tf_,
-      costmap_ros_->getGlobalFrameID(), transform_tolerance_);
-
-    // Check if pose is inside the costmap
+    tf2::doTransform(plan_pose, costmap_plan_pose, *plan_to_costmap);
     if (!costmap_ros_->getCostmap()->worldToMap(
-        costmap_plan_pose.pose.position.x, costmap_plan_pose.pose.position.y, mx, my))
+        costmap_plan_pose.pose.position.x,
+        costmap_plan_pose.pose.position.y, mx, my))
     {
       break;
     }
 
-    // Filling the transformed plan to return with the transformed pose
     transformed_plan.poses.push_back(costmap_plan_pose);
   }
 
   // Remove the portion of the global plan that we've already passed so we don't
   // process it on the next iteration (this is called path pruning)
-  prunePlan(global_plan_up_to_constraint_, closest_point);
+  global_plan_up_to_constraint_.prune(closest_point);
 
   if ((enforce_path_inversion_ || enforce_path_rotation_) && constraint_locale_ != 0u) {
     if (isWithinInversionTolerances(global_pose_)) {
       prunePlan(global_plan_, global_plan_.poses.begin() + constraint_locale_);
-      global_plan_up_to_constraint_ = global_plan_;
-      constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(global_plan_up_to_constraint_,
-        enforce_path_inversion_, minimum_rotation_angle_);
+      global_plan_up_to_constraint_.set(global_plan_);
+      constraint_locale_ = nav2_util::removePosesAfterFirstConstraint(
+        global_plan_up_to_constraint_.path, enforce_path_inversion_, minimum_rotation_angle_);
     }
   }
 
@@ -251,6 +259,12 @@ nav_msgs::msg::Path FeasiblePathHandler::transformLocalPlan(
   }
 
   return transformed_plan;
+}
+
+double FeasiblePathHandler::getRemainingPathLength()
+{
+  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  return global_plan_up_to_constraint_.remainingLength();
 }
 
 geometry_msgs::msg::PoseStamped FeasiblePathHandler::getTransformedGoal(
@@ -262,13 +276,15 @@ geometry_msgs::msg::PoseStamped FeasiblePathHandler::getTransformedGoal(
   if (goal.header.frame_id.empty()) {
     throw nav2_core::ControllerTFError("Goal pose has an empty frame_id");
   }
-  geometry_msgs::msg::PoseStamped transformed_goal;
-  if (!nav2_util::transformPoseInTargetFrame(goal, transformed_goal, *costmap_ros_->getTfBuffer(),
-      costmap_ros_->getGlobalFrameID(), transform_tolerance_))
-  {
-    throw nav2_core::ControllerTFError("Unable to transform goal pose into costmap frame");
+
+  std::string tf_error_details;
+  const auto transformed_goal = costmap_ros_->getTransformManager()->transformStampedPose(
+    costmap_ros_->getGlobalFrameID(), goal, transform_tolerance_, &tf_error_details);
+  if (!transformed_goal) {
+    throw nav2_core::ControllerTFError("Unable to transform goal pose into costmap frame: " +
+        tf_error_details);
   }
-  return transformed_goal;
+  return *transformed_goal;
 }
 
 rcl_interfaces::msg::SetParametersResult

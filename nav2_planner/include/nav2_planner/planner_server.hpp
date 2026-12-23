@@ -29,10 +29,9 @@
 #include "nav2_msgs/action/compute_path_to_pose.hpp"
 #include "nav2_msgs/action/compute_path_through_poses.hpp"
 #include "nav2_msgs/msg/costmap.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/service_server.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -119,14 +118,6 @@ protected:
   using ActionServerThroughPoses = nav2::SimpleActionServer<ActionThroughPoses>;
 
   /**
-   * @brief Goal received callback to validate a new goal before acceptance
-   * @param goal The incoming goal to validate
-   * @return true if goal should be accepted, false to reject
-   */
-  template<typename T>
-  bool goalReceived(std::shared_ptr<const typename T::Goal> goal);
-
-  /**
    * @brief Check if an action server is valid / active
    * @param action_server Action server to test
    * @return SUCCESS or FAILURE
@@ -158,7 +149,7 @@ protected:
   template<typename T>
   void getPreemptedGoalIfRequested(
     typename nav2::SimpleActionServer<T>::SharedPtr & action_server,
-    typename std::shared_ptr<const typename T::Goal> goal);
+    typename std::shared_ptr<const typename T::Goal> & goal);
 
   /**
    * @brief Get the starting pose from costmap or message, if valid
@@ -235,8 +226,8 @@ protected:
   pluginlib::ClassLoader<nav2_core::GlobalPlanner> gp_loader_;
   std::string planner_ids_concat_;
 
-  // TF buffer
-  nav2::TransformBuffer::SharedPtr tf_;
+  // Transform manager
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   // Global Costmap
   std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros_;

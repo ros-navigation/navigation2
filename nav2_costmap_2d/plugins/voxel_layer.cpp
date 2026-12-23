@@ -195,6 +195,11 @@ void VoxelLayer::updateBounds(
 
     const sensor_msgs::msg::PointCloud2 & cloud = obs.cloud_;
 
+    // the height filter of the observation buffer can leave a cloud without points
+    if (cloud.height == 0 || cloud.width == 0) {
+      continue;
+    }
+
     double sq_obstacle_max_range = obs.obstacle_max_range_ * obs.obstacle_max_range_;
     double sq_obstacle_min_range = obs.obstacle_min_range_ * obs.obstacle_min_range_;
 
@@ -592,6 +597,8 @@ VoxelLayer::updateParametersCallback(
       if (param_name == name_ + "." + "z_voxels" &&
         size_z_ != parameter.as_int())
       {
+        // unknown_threshold_ includes the (VOXEL_BITS - size_z_) unused bits, so shift it
+        unknown_threshold_ += size_z_ - parameter.as_int();
         size_z_ = parameter.as_int();
         resize_map_needed = true;
         setCurrent(false);

@@ -42,6 +42,7 @@
 #include <memory>
 #include <string>
 
+#include "nav2_ros_common/validate_messages.hpp"
 #include "nav2_costmap_2d/costmap_filters/filter_values.hpp"
 #include "nav2_util/occ_grid_values.hpp"
 #include "nav2_util/occ_grid_utils.hpp"
@@ -52,7 +53,7 @@ namespace nav2_costmap_2d
 BinaryFilter::BinaryFilter()
 : filter_info_sub_(nullptr), mask_sub_(nullptr),
   binary_state_pub_(nullptr), filter_mask_(nullptr), global_frame_(""),
-  default_state_(false), binary_state_(default_state_)
+  default_state_(false), binary_state_(false), binary_state_initialized_(false)
 {
 }
 
@@ -95,13 +96,24 @@ void BinaryFilter::initializeFilter(
   base_ = BASE_DEFAULT;
   multiplier_ = MULTIPLIER_DEFAULT;
 
-  // Initialize state binary_state_ which at start its equal to default_state_
+  // Start from default_state_ on the first initialization after construction or deactivation.
+  // A costmap reset calls resetFilter() and initializeFilter() again, and should keep the
+  // current binary state.
+  if (!binary_state_initialized_) {
+    binary_state_ = default_state_;
+    binary_state_initialized_ = true;
+  }
   changeState(binary_state_);
 }
 
 void BinaryFilter::filterInfoCallback(
   const nav2_msgs::msg::CostmapFilterInfo::ConstSharedPtr & msg)
 {
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "Received filter info message is malformed. Rejecting.");
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   nav2::LifecycleNode::SharedPtr node = node_.lock();
@@ -148,6 +160,11 @@ void BinaryFilter::maskCallback(
   const nav_msgs::msg::OccupancyGrid::ConstSharedPtr & msg)
 {
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
+
+  if (!nav2::validateMsg(*msg)) {
+    RCLCPP_ERROR(logger_, "BinaryFilter: Received malformed filter mask. Rejecting.");
+    return;
+  }
 
   if (!filter_mask_) {
     RCLCPP_INFO(
@@ -240,6 +257,12 @@ void BinaryFilter::resetFilter()
     binary_state_pub_->on_deactivate();
     binary_state_pub_.reset();
   }
+}
+
+void BinaryFilter::deactivate()
+{
+  CostmapFilter::deactivate();
+  binary_state_initialized_ = false;
 }
 
 bool BinaryFilter::isActive()

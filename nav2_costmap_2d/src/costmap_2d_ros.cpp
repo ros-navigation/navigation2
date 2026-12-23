@@ -41,18 +41,19 @@
 #include <memory>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <utility>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_costmap_2d/layered_costmap.hpp"
 #include "nav2_util/execution_timer.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/rate.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 
 using namespace std::chrono_literals;
@@ -123,6 +124,7 @@ void Costmap2DROS::init()
 
 Costmap2DROS::~Costmap2DROS()
 {
+  layered_costmap_.reset();
 }
 
 nav2::CallbackReturn
@@ -151,8 +153,8 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
   }
 
   // Create the transform-related objects
-  tf_buffer_ = nav2::create_transform_buffer(this, callback_group_);
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_);
+  // Keep TF reception on an auxiliary node, outside the costmap's child namespace.
+  transform_manager_ = nav2::create_transform_manager(this, true, true, callback_group_, true);
 
   // Then load and add the plug-ins to the costmap
   for (unsigned int i = 0; i < plugin_names_.size(); ++i) {
@@ -164,7 +166,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     try {
       plugin->initialize(
-        layered_costmap_.get(), plugin_names_[i], tf_buffer_.get(),
+        layered_costmap_.get(), plugin_names_[i], transform_manager_.get(),
         shared_from_this(), callback_group_);
     } catch (const std::exception & e) {
       RCLCPP_ERROR(
@@ -184,7 +186,7 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
     layered_costmap_->addFilter(filter);
 
     filter->initialize(
-      layered_costmap_.get(), filter_names_[i], tf_buffer_.get(),
+      layered_costmap_.get(), filter_names_[i], transform_manager_.get(),
       shared_from_this(), callback_group_);
 
     RCLCPP_INFO(get_logger(), "Initialized costmap filter \"%s\"", filter_names_[i].c_str());
@@ -194,11 +196,23 @@ Costmap2DROS::on_configure(const rclcpp_lifecycle::State & /*state*/)
   if (subscribe_to_stamped_footprint_) {
     footprint_stamped_sub_ = create_subscription<geometry_msgs::msg::PolygonStamped>(
       "footprint", [this](const geometry_msgs::msg::PolygonStamped::ConstSharedPtr & footprint)
-      {setRobotFootprintPolygon(footprint->polygon);});
+      {
+        if (!nav2::validateMsg(*footprint)) {
+          RCLCPP_ERROR(get_logger(), "Received footprint message is malformed. Rejecting.");
+          return;
+        }
+        setRobotFootprintPolygon(footprint->polygon);
+      });
   } else {
     footprint_sub_ = create_subscription<geometry_msgs::msg::Polygon>(
       "footprint", [this](const geometry_msgs::msg::Polygon::ConstSharedPtr & footprint)
-      {setRobotFootprintPolygon(*footprint);});
+      {
+        if (!nav2::validateMsg(*footprint)) {
+          RCLCPP_ERROR(get_logger(), "Received footprint message is malformed. Rejecting.");
+          return;
+        }
+        setRobotFootprintPolygon(*footprint);
+      });
   }
 
   footprint_pub_ = create_publisher<geometry_msgs::msg::PolygonStamped>(
@@ -256,20 +270,19 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
   // First, make sure that the transform between the robot base frame
   // and the global frame is available
 
-  std::string tf_error;
-
   RCLCPP_INFO(get_logger(), "Checking transform");
   rclcpp::Rate r(2);
   const auto initial_transform_timeout = rclcpp::Duration::from_seconds(
     initial_transform_timeout_);
   const auto initial_transform_timeout_point = now() + initial_transform_timeout;
+  std::string tf_error;
   while (rclcpp::ok() &&
-    !tf_buffer_->canTransform(
-      global_frame_, robot_base_frame_, tf2::TimePointZero, &tf_error))
+    !transform_manager_->getLatestTransform(global_frame_, robot_base_frame_,
+      transform_staleness_threshold_, &tf_error).has_value())
   {
     RCLCPP_INFO(
       get_logger(), "Timed out waiting for transform from %s to %s"
-      " to become available, tf error: %s",
+      " to become available: %s",
       robot_base_frame_.c_str(), global_frame_.c_str(), tf_error.c_str());
 
     // Check timeout
@@ -283,9 +296,6 @@ Costmap2DROS::on_activate(const rclcpp_lifecycle::State & /*state*/)
       return nav2::CallbackReturn::FAILURE;
     }
 
-    // The error string will accumulate and errors will typically be the same, so the last
-    // will do for the warning above. Reset the string here to avoid accumulation
-    tf_error.clear();
     r.sleep();
   }
 
@@ -356,11 +366,8 @@ Costmap2DROS::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   clear_costmap_service_.reset();
 
   layer_publishers_.clear();
-
+  transform_manager_.reset();
   layered_costmap_.reset();
-
-  tf_listener_.reset();
-  tf_buffer_.reset();
 
   footprint_sub_.reset();
   footprint_pub_.reset();
@@ -415,6 +422,8 @@ Costmap2DROS::getParameters()
     "track_unknown_space", false);
   transform_tolerance_ = declare_or_get_parameter(
     "transform_tolerance", 0.3);
+  transform_staleness_threshold_ = declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   initial_transform_timeout_ = declare_or_get_parameter(
     "initial_transform_timeout", 60.0);
   map_update_frequency_ = declare_or_get_parameter(
@@ -468,18 +477,25 @@ Costmap2DROS::getParameters()
   // 4. The width, height, and resolution of map cannot be negative or 0
   // (to avoid abnormal memory usage)
   if (map_width_meters_ <= 0) {
-    RCLCPP_ERROR(
-      get_logger(), "You try to set width of map to be negative or zero,"
-      " this isn't allowed, please give a positive value.");
+    throw std::invalid_argument(
+            "You try to set width of map to be negative or zero, "
+            "this isn't allowed, please give a positive value.");
   }
   if (map_height_meters_ <= 0) {
-    RCLCPP_ERROR(
-      get_logger(), "You try to set height of map to be negative or zero,"
-      " this isn't allowed, please give a positive value.");
-  }
-  if (resolution_ <= 0.0 || !std::isfinite(resolution_)) {
     throw std::invalid_argument(
-            "Costmap resolution must be a positive finite value.");
+            "You try to set height of map to be negative or zero, "
+            "this isn't allowed, please give a positive value.");
+  }
+  if (resolution_ <= 0.0) {
+    throw std::invalid_argument(
+            "Costmap resolution must be greater than zero.");
+  }
+
+  const double size_x = map_width_meters_ / resolution_;
+  const double size_y = map_height_meters_ / resolution_;
+  const double max_cells = std::numeric_limits<int>::max();
+  if (size_x > max_cells / size_y) {
+    throw std::invalid_argument("Costmap cell count exceeds the supported signed index range");
   }
 }
 
@@ -545,6 +561,9 @@ Costmap2DROS::mapUpdateLoop(double frequency)
   RCLCPP_DEBUG(get_logger(), "Entering loop");
 
   nav2::Rate r(this, frequency);    // 200ms by default
+  // Publication is checked once per update cycle, so a publish is due within half an update
+  // period of its scheduled time.
+  const rclcpp::Duration publish_tolerance = rclcpp::Duration::from_seconds(0.5 / frequency);
 
   while (rclcpp::ok() && !map_update_thread_shutdown_) {
     nav2_util::ExecutionTimer timer;
@@ -570,8 +589,10 @@ Costmap2DROS::mapUpdateLoop(double frequency)
         }
 
         auto current_time = now();
-        const bool publish_due = last_publish_ + publish_cycle_ < current_time ||
-          current_time < last_publish_;  // Time moved backwards, e.g. switching to sim_time.
+        const bool publish_due =
+          next_publish_time_ - current_time <= publish_tolerance ||
+          // Time moved backwards, e.g. switching to sim_time.
+          next_publish_time_ - current_time > publish_cycle_;
         if (publish_due || costmap_publisher_->isRepublishRequested()) {
           RCLCPP_DEBUG(get_logger(), "Publish costmap at %s", name_.c_str());
           costmap_publisher_->publishCostmap();
@@ -585,7 +606,13 @@ Costmap2DROS::mapUpdateLoop(double frequency)
 
         // Subscriber requests do not postpone the regular publication schedule.
         if (publish_due) {
-          last_publish_ = current_time;
+          next_publish_time_ += publish_cycle_;
+          // Resynchronize when more than a cycle behind or ahead, e.g. at startup or a time jump.
+          if (current_time > next_publish_time_ ||
+            next_publish_time_ - current_time > publish_cycle_ * 2.0)
+          {
+            next_publish_time_ = current_time + publish_cycle_;
+          }
         }
       }
     }
@@ -595,7 +622,7 @@ Costmap2DROS::mapUpdateLoop(double frequency)
 
 #if 0
     // TODO(bpwilcox): find ROS2 equivalent or port for r.cycletime()
-    if (r.period() > tf2::durationFromSec(1 / frequency)) {
+    if (r.period() > rclcpp::Duration::from_seconds(1 / frequency)) {
       RCLCPP_WARN(
         get_logger(),
         "Costmap2DROS: Map update loop missed its desired rate of %.4fHz... "
@@ -751,9 +778,16 @@ Costmap2DROS::resetLayers()
 bool
 Costmap2DROS::getRobotPose(geometry_msgs::msg::PoseStamped & global_pose)
 {
-  return nav2_util::getCurrentPose(
-    global_pose, *tf_buffer_,
-    global_frame_, robot_base_frame_, transform_tolerance_);
+  std::string tf_error_details;
+  const auto global_pose_result = transform_manager_->getLatestPose(
+    global_frame_, robot_base_frame_, transform_staleness_threshold_, &tf_error_details);
+  if (!global_pose_result) {
+    RCLCPP_ERROR(get_logger(), "Failed to obtain costmap pose: %s",
+      tf_error_details.c_str());
+    return false;
+  }
+  global_pose = *global_pose_result;
+  return true;
 }
 
 bool
@@ -761,14 +795,16 @@ Costmap2DROS::transformPoseToGlobalFrame(
   const geometry_msgs::msg::PoseStamped & input_pose,
   geometry_msgs::msg::PoseStamped & transformed_pose)
 {
-  if (input_pose.header.frame_id == global_frame_) {
-    transformed_pose = input_pose;
-    return true;
-  } else {
-    return nav2_util::transformPoseInTargetFrame(
-      input_pose, transformed_pose, *tf_buffer_,
-      global_frame_, transform_tolerance_);
+  std::string result_error;
+  const auto result = transform_manager_->transformStampedPose(
+    global_frame_, input_pose, transform_tolerance_, &result_error);
+  if (!result) {
+    RCLCPP_ERROR(get_logger(), "Failed to transform pose into costmap global frame: %s",
+      result_error.c_str());
+    return false;
   }
+  transformed_pose = *result;
+  return true;
 }
 
 rcl_interfaces::msg::SetParametersResult Costmap2DROS::validateParameterUpdatesCallback(
@@ -776,6 +812,7 @@ rcl_interfaces::msg::SetParametersResult Costmap2DROS::validateParameterUpdatesC
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -811,15 +848,15 @@ rcl_interfaces::msg::SetParametersResult Costmap2DROS::validateParameterUpdatesC
     } else if (param_type == ParameterType::PARAMETER_STRING && param_name == "robot_base_frame") {
       // First, make sure that the transform between the robot base frame
       // and the global frame is available
-      std::string tf_error;
       RCLCPP_INFO(get_logger(), "Checking transform");
-      if (!tf_buffer_->canTransform(
-          global_frame_, parameter.as_string(), tf2::TimePointZero,
-          tf2::durationFromSec(1.0), &tf_error))
+      std::string tf_error;
+      if (!transform_manager_->getStampedTransform(
+        global_frame_, parameter.as_string(), rclcpp::Time(0),
+          1.0, &tf_error).has_value())
       {
         RCLCPP_WARN(
           get_logger(), "Timed out waiting for transform from %s to %s"
-          " to become available, tf error: %s",
+          " to become available: %s",
           parameter.as_string().c_str(), global_frame_.c_str(), tf_error.c_str());
         RCLCPP_WARN(
           get_logger(), "Rejecting robot_base_frame change to %s , leaving it to its original"
@@ -828,6 +865,7 @@ rcl_interfaces::msg::SetParametersResult Costmap2DROS::validateParameterUpdatesC
       }
     }
   }
+
   return result;
 }
 
@@ -847,10 +885,8 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
     if (param_type == ParameterType::PARAMETER_DOUBLE) {
       if (param_name == "robot_radius") {
         robot_radius_ = parameter.as_double();
-        // Set the footprint
-        if (use_radius_) {
-          setRobotFootprint(makeFootprintFromRadius(robot_radius_));
-        }
+        use_radius_ = true;
+        setRobotFootprint(makeFootprintFromRadius(robot_radius_));
       } else if (param_name == "footprint_padding") {
         footprint_padding_ = parameter.as_double();
 #ifdef __cpp_lib_atomic_shared_ptr
@@ -867,6 +903,8 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
         layered_costmap_->setFootprint(*padded);
       } else if (param_name == "transform_tolerance") {
         transform_tolerance_ = parameter.as_double();
+      } else if (param_name == "transform_staleness_threshold") {
+        transform_staleness_threshold_ = parameter.as_double();
       } else if (param_name == "publish_frequency") {
         map_publish_frequency_ = parameter.as_double();
         publish_cycle_ = rclcpp::Duration::from_seconds(1 / map_publish_frequency_);
@@ -893,6 +931,7 @@ Costmap2DROS::updateParametersCallback(const std::vector<rclcpp::Parameter> & pa
         footprint_ = parameter.as_string();
         std::vector<geometry_msgs::msg::Point> new_footprint;
         if (makeFootprintFromString(footprint_, new_footprint)) {
+          use_radius_ = false;
           setRobotFootprint(new_footprint);
         }
       } else if (param_name == "robot_base_frame") {
@@ -939,10 +978,17 @@ void Costmap2DROS::getCostsCallback(
         get_logger(), "Received request to get cost at footprint pose (%.2f, %.2f, %.2f)",
         pose_transformed.pose.position.x, pose_transformed.pose.position.y, yaw);
 
-      response->costs.push_back(
-        collision_checker.footprintCostAtPose(
-          pose_transformed.pose.position.x,
-          pose_transformed.pose.position.y, yaw, footprint));
+      if (request->footprint_fill) {
+        response->costs.push_back(
+          collision_checker.footprintFillCostAtPose(
+            pose_transformed.pose.position.x,
+            pose_transformed.pose.position.y, yaw, footprint));
+      } else {
+        response->costs.push_back(
+          collision_checker.footprintCostAtPose(
+            pose_transformed.pose.position.x,
+            pose_transformed.pose.position.y, yaw, footprint));
+      }
     } else {
       RCLCPP_DEBUG(
         get_logger(), "Received request to get cost at point (%f, %f)",

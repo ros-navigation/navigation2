@@ -44,6 +44,8 @@ ParameterHandler::ParameterHandler(
   params_.max_retries = node->declare_or_get_parameter("max_retries", 3);
   params_.base_frame = node->declare_or_get_parameter("base_frame", std::string("base_link"));
   params_.fixed_frame = node->declare_or_get_parameter("fixed_frame", std::string("odom"));
+  params_.transform_staleness_threshold =
+    node->declare_or_get_parameter("transform_staleness_threshold", 0.0);
   params_.dock_prestaging_tolerance = node->declare_or_get_parameter("dock_prestaging_tolerance",
     0.5);
   params_.rotation_angular_tolerance = node->declare_or_get_parameter("rotation_angular_tolerance",
@@ -68,6 +70,17 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a docking action is running.");
+    result.successful = false;
+    result.reason =
+      "Unable to dynamically change parameters while a docking action is running.";
+    return result;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -99,7 +112,14 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a docking action is running.");
+    return;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -114,12 +134,20 @@ ParameterHandler::updateParametersCallback(
         params_.initial_perception_timeout = parameter.as_double();
       } else if (param_name == "wait_charge_timeout") {
         params_.wait_charge_timeout = parameter.as_double();
+      } else if (param_name == "dock_approach_timeout") {
+        params_.dock_approach_timeout = parameter.as_double();
+      } else if (param_name == "rotate_to_dock_timeout") {
+        params_.rotate_to_dock_timeout = parameter.as_double();
+      } else if (param_name == "dock_prestaging_tolerance") {
+        params_.dock_prestaging_tolerance = parameter.as_double();
       } else if (param_name == "undock_linear_tolerance") {
         params_.undock_linear_tolerance = parameter.as_double();
       } else if (param_name == "undock_angular_tolerance") {
         params_.undock_angular_tolerance = parameter.as_double();
       } else if (param_name == "rotation_angular_tolerance") {
         params_.rotation_angular_tolerance = parameter.as_double();
+      } else if (param_name == "transform_staleness_threshold") {
+        params_.transform_staleness_threshold = parameter.as_double();
       }
     } else if (param_type == ParameterType::PARAMETER_STRING) {
       if (param_name == "base_frame") {

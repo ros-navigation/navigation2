@@ -14,8 +14,19 @@
 
 #include <gtest/gtest.h>
 
-#include "rclcpp/rclcpp.hpp"
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "geometry_msgs/msg/pose_stamped.hpp"
+#include "geometry_msgs/msg/transform_stamped.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/utilities.hpp"
+#include "rclcpp_lifecycle/state.hpp"
 #include "nav2_costmap_2d/costmap_2d.hpp"
+#include "nav2_costmap_2d/costmap_2d_ros.hpp"
 
 
 /**
@@ -44,6 +55,57 @@ TEST(mapToWorldNoBounds, MapToWorldNoBoundsNegativeMapCoords)
   EXPECT_DOUBLE_EQ(wy, -15.0);
 }
 
+TEST(mapToWorldContinuous, InverseOfWorldToMapContinuous)
+{
+  nav2_costmap_2d::Costmap2D map(10, 10, 0.05, -1.0, 2.0);
+  double wx, wy;
+
+  map.mapToWorldContinuous(0.0f, 0.0f, wx, wy);
+  EXPECT_DOUBLE_EQ(wx, -1.0);
+  EXPECT_DOUBLE_EQ(wy, 2.0);
+
+  map.mapToWorldContinuous(3.5f, 7.25f, wx, wy);
+  EXPECT_NEAR(wx, -1.0 + 3.5 * 0.05, 1e-9);
+  EXPECT_NEAR(wy, 2.0 + 7.25 * 0.05, 1e-9);
+
+  float mx, my;
+  ASSERT_TRUE(map.worldToMapContinuous(wx, wy, mx, my));
+  EXPECT_NEAR(mx, 3.5f, 1e-4);
+  EXPECT_NEAR(my, 7.25f, 1e-4);
+}
+
+TEST(GetRobotPose, PreservesTransformAndRejectsStalePose)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    rclcpp::Parameter("plugins", std::vector<std::string>{}),
+    rclcpp::Parameter("transform_staleness_threshold", 10.0)});
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>(options);
+  costmap->on_configure(rclcpp_lifecycle::State());
+
+  geometry_msgs::msg::PoseStamped pose;
+  EXPECT_FALSE(costmap->getRobotPose(pose));
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = costmap->getGlobalFrameID();
+  transform.child_frame_id = costmap->getBaseFrameID();
+  transform.header.stamp = costmap->now() - rclcpp::Duration::from_seconds(30.0);
+  transform.transform.translation.x = 1.0;
+  transform.transform.translation.y = 2.0;
+  transform.transform.rotation.w = 1.0;
+  ASSERT_TRUE(costmap->getTransformManager()->getRawBuffer()->setTransform(transform, "test"));
+  EXPECT_FALSE(costmap->getRobotPose(pose));
+
+  transform.header.stamp = costmap->now();
+  ASSERT_TRUE(costmap->getTransformManager()->getRawBuffer()->setTransform(transform, "test"));
+  ASSERT_TRUE(costmap->getRobotPose(pose));
+  EXPECT_EQ(pose.header, transform.header);
+  EXPECT_DOUBLE_EQ(pose.pose.position.x, 1.0);
+  EXPECT_DOUBLE_EQ(pose.pose.position.y, 2.0);
+  EXPECT_EQ(pose.pose.orientation, transform.transform.rotation);
+
+  costmap->on_cleanup(rclcpp_lifecycle::State());
+}
 
 int main(int argc, char ** argv)
 {

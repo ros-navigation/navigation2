@@ -22,14 +22,15 @@
 #include <mutex>
 #include <limits>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/clock.hpp"
+#include "rclcpp/logger.hpp"
 #include "pluginlib/class_loader.hpp"
 #include "pluginlib/class_list_macros.hpp"
 #include "nav2_core/controller.hpp"
 #include "nav2_core/controller_exceptions.hpp"
 #include "nav2_costmap_2d/footprint_collision_checker.hpp"
 #include "nav2_rotation_shim_controller/parameter_handler.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_rotation_shim_controller
 {
@@ -55,12 +56,12 @@ public:
    * @brief Configure controller state machine
    * @param parent WeakPtr to node
    * @param name Name of plugin
-   * @param tf TF buffer
+   * @param transform_manager Transform manager
    * @param costmap_ros Costmap2DROS object of environment
    */
   void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    std::string name, nav2::TransformBuffer::SharedPtr tf,
+    std::string name, nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros) override;
 
   /**
@@ -122,7 +123,7 @@ protected:
    * @return pt location of the output point
    */
   geometry_msgs::msg::PoseStamped getSampledPathPt(
-    const geometry_msgs::msg::PoseStamped & global_goal);
+    const geometry_msgs::msg::PoseStamped & global_goal, const rclcpp::Time & control_time);
 
   /**
    * @brief Uses TF to find the location of the sampled path point in base frame
@@ -162,7 +163,7 @@ protected:
   bool isGoalChanged(const geometry_msgs::msg::PoseStamped & goal);
 
   nav2::LifecycleNode::WeakPtr node_;
-  nav2::TransformBuffer::SharedPtr tf_;
+  nav2::TransformManager::SharedPtr transform_manager_;
   std::string plugin_name_;
   rclcpp::Logger logger_ {rclcpp::get_logger("RotationShimController")};
   rclcpp::Clock::SharedPtr clock_;

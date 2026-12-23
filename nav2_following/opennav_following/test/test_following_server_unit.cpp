@@ -15,15 +15,24 @@
 
 #include <chrono>
 #include <cmath>
+#include <vector>
 #include "gtest/gtest.h"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/executors.hpp"
+#include "rclcpp/future_return_code.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_client.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/utilities.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "opennav_docking_core/docking_exceptions.hpp"
+#include "nav2_core/following_exceptions.hpp"
 #include "opennav_following/following_server.hpp"
 #include "nav2_ros_common/node_thread.hpp"
 #include "tf2/utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 // Testing unit functions in following server, smoke/system tests in python file
 
@@ -40,35 +49,43 @@ public:
   FollowingServerShim()
   : FollowingServer() {}
 
-  void setUsingDedicatedThread()
+  using FollowingServer::getRobotPose;
+
+  Parameters * getParams()
   {
-    tf2_buffer_->setUsingDedicatedThread(true);  // One-thread broadcasting-listening model
+    return params_;
+  }
+
+  void setTransform(const geometry_msgs::msg::TransformStamped & transform)
+  {
+    transform_manager_->getRawBuffer()->setTransform(transform, "test", false);
   }
 
   virtual bool approachObject(geometry_msgs::msg::PoseStamped &, const std::string &)
   {
-    // Mirror the production behavior of updating the iteration timestamp,
-    // used e.g. by the following feedback computation.
-    iteration_start_time_ = this->now();
     std::string exception;
     this->get_parameter("exception_to_throw", exception);
     if (exception == "TransformException") {
       throw tf2::TransformException("TransformException");
+    } else if (exception == "FollowingTFError") {
+      throw nav2_core::FollowingTFError("FollowingTFError");
     } else if (exception == "FailedToDetectObject") {
-      throw opennav_docking_core::FailedToDetectDock("FailedToDetectObject");
+      throw nav2_core::FailedToDetectObject("FailedToDetectObject");
     } else if (exception == "FailedToControl") {
-      throw opennav_docking_core::FailedToControl("FailedToControl");
-    } else if (exception == "DockingException") {
-      throw opennav_docking_core::DockingException("DockingException");
+      throw nav2_core::FailedToControl("FailedToControl");
+    } else if (exception == "FollowingException") {
+      throw nav2_core::FollowingException("FollowingException");
     } else if (exception == "exception") {
       throw std::exception();
     }
     return true;
   }
 
-  virtual bool getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+  virtual bool getRefinedPose(
+    geometry_msgs::msg::PoseStamped & pose,
+    const geometry_msgs::msg::PoseStamped & robot_pose)
   {
-    return FollowingServer::getRefinedPose(pose);
+    return FollowingServer::getRefinedPose(pose, robot_pose);
   }
 
   virtual bool getFramePose(geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id)
@@ -76,9 +93,11 @@ public:
     return FollowingServer::getFramePose(pose, frame_id);
   }
 
-  virtual bool getTrackingPose(geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id)
+  virtual bool getTrackingPose(
+    geometry_msgs::msg::PoseStamped & pose, const std::string & frame_id,
+    const geometry_msgs::msg::PoseStamped & robot_pose)
   {
-    return FollowingServer::getTrackingPose(pose, frame_id);
+    return FollowingServer::getTrackingPose(pose, frame_id, robot_pose);
   }
 
   virtual bool rotateToObject(geometry_msgs::msg::PoseStamped &, const std::string &)
@@ -87,19 +106,27 @@ public:
   }
 
   geometry_msgs::msg::PoseStamped getPoseAtDistance(
+    const geometry_msgs::msg::PoseStamped & robot_pose,
     const geometry_msgs::msg::PoseStamped & pose, double distance)
   {
-    return FollowingServer::getPoseAtDistance(pose, distance);
+    return FollowingServer::getPoseAtDistance(robot_pose, pose, distance);
   }
 
-  bool isGoalReached(const geometry_msgs::msg::PoseStamped & goal_pose)
+  bool isGoalReached(
+    const geometry_msgs::msg::PoseStamped & robot_pose,
+    const geometry_msgs::msg::PoseStamped & goal_pose)
   {
-    return FollowingServer::isGoalReached(goal_pose);
+    return FollowingServer::isGoalReached(robot_pose, goal_pose);
   }
 
   void setDynamicPose(const geometry_msgs::msg::PoseStamped & pose)
   {
     detected_dynamic_pose_ = pose;
+  }
+
+  void setIterationStartTime(const rclcpp::Time & stamp)
+  {
+    iteration_start_time_ = stamp;
   }
 };
 
@@ -117,7 +144,7 @@ TEST(FollowingServerTests, ObjectLifecycle)
 TEST(FollowingServerTests, ErrorExceptions)
 {
   auto node = std::make_shared<FollowingServerShim>();
-  auto node_thread = nav2::NodeThread(node);
+  auto node_thread = std::make_unique<nav2::NodeThread>(node);
   auto node2 = std::make_shared<rclcpp::Node>("client_node");
 
   auto pub = node2->create_publisher<geometry_msgs::msg::PoseStamped>(
@@ -134,9 +161,9 @@ TEST(FollowingServerTests, ErrorExceptions)
 
   // Error codes following
   std::vector<std::string> error_ids{
-    "TransformException", "FailedToDetectObject", "FailedToControl",
-    "DockingException", "exception"};
-  std::vector<int> error_codes{901, 902, 903, 999, 999};
+    "TransformException", "FollowingTFError", "FailedToDetectObject", "FailedToControl",
+    "FollowingException", "exception"};
+  std::vector<int> error_codes{801, 801, 802, 803, 899, 899};
 
   // Call action, check error code
   for (unsigned int i = 0; i != error_ids.size(); i++) {
@@ -172,6 +199,8 @@ TEST(FollowingServerTests, ErrorExceptions)
   // Set follow_action_called to true to simulate robot following object
   node->set_parameter(rclcpp::Parameter("follow_action_called", true));
 
+  // Stop the executor before tearing down the node's entities.
+  node_thread.reset();
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
   node->on_shutdown(rclcpp_lifecycle::State());
@@ -181,7 +210,7 @@ TEST(FollowingServerTests, ErrorExceptions)
 TEST(FollowingServerTests, SubscriptionReleasedOnStaticTimeout)
 {
   auto node = std::make_shared<FollowingServerShim>();
-  auto node_thread = nav2::NodeThread(node);
+  auto node_thread = std::make_unique<nav2::NodeThread>(node);
   auto node2 = std::make_shared<rclcpp::Node>("client_node_static_timeout");
 
   auto pub = node2->create_publisher<geometry_msgs::msg::PoseStamped>(
@@ -227,6 +256,8 @@ TEST(FollowingServerTests, SubscriptionReleasedOnStaticTimeout)
   }
   EXPECT_TRUE(released);
 
+  // Stop the executor before tearing down the node's entities.
+  node_thread.reset();
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
   node->on_shutdown(rclcpp_lifecycle::State());
@@ -238,7 +269,6 @@ TEST(FollowingServerTests, GetPoseAtDistance)
   auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->declare_parameter("base_frame", rclcpp::ParameterValue("my_frame"));
   node->on_configure(rclcpp_lifecycle::State());
-  node->setUsingDedicatedThread();
 
   geometry_msgs::msg::PoseStamped pose;
   pose.header.stamp = node->now();
@@ -246,19 +276,25 @@ TEST(FollowingServerTests, GetPoseAtDistance)
   pose.pose.position.x = 1.0;
   pose.pose.position.y = -1.0;
 
-  auto new_pose = node->getPoseAtDistance(pose, 0.2);
-  EXPECT_NEAR(new_pose.pose.position.x, 0.8585, 0.01);
-  EXPECT_NEAR(new_pose.pose.position.y, -0.8585, 0.01);
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header = pose.header;
+  robot_pose.pose.position.x = 0.5;
+  robot_pose.pose.orientation.w = 1.0;
+
+  auto new_pose = node->getPoseAtDistance(robot_pose, pose, 0.2);
+  EXPECT_NEAR(new_pose.pose.position.x, 0.9106, 0.01);
+  EXPECT_NEAR(new_pose.pose.position.y, -0.8211, 0.01);
 
   // Robot exactly at the tracked pose: the backwards projection is undefined
   // and must not propagate NaNs downstream
   geometry_msgs::msg::PoseStamped at_robot;
   at_robot.header.stamp = node->now();
   at_robot.header.frame_id = "my_frame";
-  auto zero_dist = node->getPoseAtDistance(at_robot, 0.5);
+  at_robot.pose.position.x = robot_pose.pose.position.x;
+  auto zero_dist = node->getPoseAtDistance(robot_pose, at_robot, 0.5);
   EXPECT_TRUE(std::isfinite(zero_dist.pose.position.x));
   EXPECT_TRUE(std::isfinite(zero_dist.pose.position.y));
-  EXPECT_EQ(zero_dist.pose.position.x, 0.0);
+  EXPECT_EQ(zero_dist.pose.position.x, 0.5);
   EXPECT_EQ(zero_dist.pose.position.y, 0.0);
 
   node->on_cleanup(rclcpp_lifecycle::State());
@@ -271,7 +307,6 @@ TEST(FollowingServerTests, IsGoalReached)
   auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->declare_parameter("base_frame", rclcpp::ParameterValue("my_frame"));
   node->on_configure(rclcpp_lifecycle::State());
-  node->setUsingDedicatedThread();
 
   geometry_msgs::msg::PoseStamped pose;
   pose.header.stamp = node->now();
@@ -279,12 +314,18 @@ TEST(FollowingServerTests, IsGoalReached)
   pose.pose.position.x = 1.0;
   pose.pose.position.y = -1.0;
 
-  EXPECT_FALSE(node->isGoalReached(pose));
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header = pose.header;
+  robot_pose.pose.position.x = 0.5;
+  robot_pose.pose.position.y = -0.5;
+  robot_pose.pose.orientation.w = 1.0;
+
+  EXPECT_FALSE(node->isGoalReached(robot_pose, pose));
 
   // Set the pose below the tolerance
-  pose.pose.position.x = 0.1;
-  pose.pose.position.y = 0.1;
-  EXPECT_TRUE(node->isGoalReached(pose));
+  pose.pose.position.x = 0.6;
+  pose.pose.position.y = -0.6;
+  EXPECT_TRUE(node->isGoalReached(robot_pose, pose));
 
   node->on_cleanup(rclcpp_lifecycle::State());
   node->on_shutdown(rclcpp_lifecycle::State());
@@ -303,7 +344,12 @@ TEST(FollowingServerTests, RefinedPose)
 
   // Timestamps are outdated; this is after timeout
   geometry_msgs::msg::PoseStamped pose;
-  EXPECT_FALSE(node->getRefinedPose(pose));
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = "my_frame";
+  robot_pose.pose.position.x = 0.1;
+  robot_pose.pose.position.y = -1.1;
+  robot_pose.pose.orientation.w = 1.0;
+  EXPECT_FALSE(node->getRefinedPose(pose, robot_pose));
 
   // Set skip orientation to false
   auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
@@ -325,21 +371,22 @@ TEST(FollowingServerTests, RefinedPose)
   results = rec_param->set_parameters_atomically(
     {rclcpp::Parameter("fixed_frame", rclcpp::ParameterValue("my_frame"))});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
-  EXPECT_TRUE(node->getRefinedPose(pose));
+  EXPECT_TRUE(node->getRefinedPose(pose, robot_pose));
   EXPECT_NEAR(pose.pose.position.x, 0.1, 0.01);
   EXPECT_NEAR(pose.pose.position.y, -0.1, 0.01);
 
   // Now, set skip orientation to true
   results = rec_param->set_parameters_atomically(
-    {rclcpp::Parameter("skip_orientation", false)});
+    {rclcpp::Parameter("skip_orientation", true)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
 
   detected_pose.header.stamp = node->now();
   node->setDynamicPose(detected_pose);
 
-  EXPECT_TRUE(node->getRefinedPose(pose));
+  EXPECT_TRUE(node->getRefinedPose(pose, robot_pose));
   EXPECT_NEAR(pose.pose.position.x, 0.1, 0.01);
   EXPECT_NEAR(pose.pose.position.y, -0.1, 0.01);
+  EXPECT_NEAR(tf2::getYaw(pose.pose.orientation), M_PI_2, 0.01);
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
@@ -369,9 +416,9 @@ TEST(FollowingServerTests, GetFramePose)
     {rclcpp::Parameter("fixed_frame", rclcpp::ParameterValue("fixed_frame_test"))});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_FALSE(node->getFramePose(pose, frame_test));
+  EXPECT_THROW(node->getRobotPose(), nav2_core::FollowingTFError);
 
   // Set transform between my_frame and fixed_frame_test
-  auto tf_broadcaster = nav2::create_transform_broadcaster(node);
   geometry_msgs::msg::TransformStamped frame_to_fixed;
   frame_to_fixed.header.frame_id = "fixed_frame_test";
   frame_to_fixed.header.stamp = node->get_clock()->now();
@@ -379,13 +426,22 @@ TEST(FollowingServerTests, GetFramePose)
   frame_to_fixed.transform.translation.x = 1.0;
   frame_to_fixed.transform.translation.y = 2.0;
   frame_to_fixed.transform.translation.z = 3.0;
-  tf_broadcaster->sendTransform(frame_to_fixed);
+  node->setTransform(frame_to_fixed);
 
   // Now, we should be able to get the pose in my_frame
   EXPECT_TRUE(node->getFramePose(pose, frame_test));
   EXPECT_EQ(pose.pose.position.x, 1.0);
   EXPECT_EQ(pose.pose.position.y, 2.0);
   EXPECT_EQ(pose.pose.position.z, 3.0);
+
+  geometry_msgs::msg::TransformStamped stale_transform;
+  stale_transform.header.frame_id = "fixed_frame_test";
+  stale_transform.header.stamp = node->now() - rclcpp::Duration::from_seconds(1.0);
+  stale_transform.child_frame_id = "stale_frame";
+  stale_transform.transform.rotation.w = 1.0;
+  node->setTransform(stale_transform);
+  node->setIterationStartTime(stale_transform.header.stamp);
+  EXPECT_TRUE(node->getFramePose(pose, stale_transform.child_frame_id));
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());
@@ -395,7 +451,7 @@ TEST(FollowingServerTests, GetFramePose)
 
 TEST(FollowingServerTests, DynamicParams)
 {
-  auto node = std::make_shared<opennav_following::FollowingServer>();
+  auto node = std::make_shared<opennav_following::FollowingServerShim>();
   node->on_configure(rclcpp_lifecycle::State());
   node->on_activate(rclcpp_lifecycle::State());
 
@@ -418,7 +474,9 @@ TEST(FollowingServerTests, DynamicParams)
       rclcpp::Parameter("skip_orientation", false),
       rclcpp::Parameter("search_by_rotating", true),
       rclcpp::Parameter("search_angle", 8.0),
-      rclcpp::Parameter("transform_tolerance", 9.0)
+      rclcpp::Parameter("transform_tolerance", 9.0),
+      rclcpp::Parameter("transform_staleness_threshold", 10.0),
+      rclcpp::Parameter("max_retries", 11)
     });
 
   // Spin
@@ -438,6 +496,9 @@ TEST(FollowingServerTests, DynamicParams)
   EXPECT_EQ(node->get_parameter("search_by_rotating").as_bool(), true);
   EXPECT_EQ(node->get_parameter("search_angle").as_double(), 8.0);
   EXPECT_EQ(node->get_parameter("transform_tolerance").as_double(), 9.0);
+  EXPECT_EQ(node->get_parameter("transform_staleness_threshold").as_double(), 10.0);
+  EXPECT_EQ(node->get_parameter("max_retries").as_int(), 11);
+  EXPECT_EQ(node->getParams()->max_retries, 11);
 
   // Now, set invalid parameters and check that they are not set
   results = params->set_parameters_atomically(
@@ -449,6 +510,11 @@ TEST(FollowingServerTests, DynamicParams)
     {rclcpp::Parameter("linear_tolerance", -1.0)});
   rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
   EXPECT_EQ(node->get_parameter("linear_tolerance").as_double(), 6.0);
+
+  results = params->set_parameters_atomically(
+    {rclcpp::Parameter("transform_staleness_threshold", -1.0)});
+  rclcpp::spin_until_future_complete(node->get_node_base_interface(), results);
+  EXPECT_EQ(node->get_parameter("transform_staleness_threshold").as_double(), 10.0);
 }
 
 }  // namespace opennav_following

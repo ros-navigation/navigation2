@@ -25,7 +25,6 @@
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/odometry_utils.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_util/twist_publisher.hpp"
 #include "nav2_util/twist_subscriber.hpp"
 #include "geometry_msgs/msg/twist.hpp"
@@ -162,7 +161,7 @@ protected:
   bool stopped_{true};
   bool scale_velocities_;
   bool is_6dof_;
-  bool received_first_command_;
+  bool received_first_command_{false};
   std::vector<double> max_velocities_;
   std::vector<double> min_velocities_;
   std::vector<double> max_accels_;

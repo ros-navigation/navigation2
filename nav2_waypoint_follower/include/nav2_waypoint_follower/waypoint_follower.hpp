@@ -28,7 +28,6 @@
 #include "nav2_msgs/action/navigate_to_pose.hpp"
 #include "nav2_msgs/action/follow_waypoints.hpp"
 #include "nav2_msgs/msg/waypoint_status.hpp"
-#include "nav_msgs/msg/path.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/string_utils.hpp"
@@ -38,8 +37,6 @@
 #include "nav2_waypoint_follower/parameter_handler.hpp"
 
 #include "robot_localization/srv/from_ll.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
-#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace nav2_waypoint_follower
 {
@@ -135,15 +132,6 @@ protected:
    */
   template<typename T, typename V, typename Z>
   void followWaypointsHandler(const T & action_server, const V & feedback, const Z & result);
-
-  /**
-   * @brief Goal received callbacks to validate a new goal before acceptance.
-   *        Rejects goals with empty waypoint lists.
-   * @param goal The incoming goal to validate
-   * @return true if goal should be accepted, false to reject
-   */
-  template<typename T>
-  bool goalReceived(std::shared_ptr<const typename T::Goal> goal);
 
   /**
    * @brief Action server callbacks

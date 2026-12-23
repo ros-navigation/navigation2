@@ -42,9 +42,8 @@ CollisionDetector::on_configure(const rclcpp_lifecycle::State & state)
 {
   RCLCPP_INFO(get_logger(), "Configuring");
 
-  // Transform buffer and listener initialization
-  tf_buffer_ = nav2::create_transform_buffer(this);
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, this, true);
+  // Transform manager initialization
+  transform_manager_ = nav2::create_transform_manager(this);
 
   state_pub_ = this->create_publisher<nav2_msgs::msg::CollisionDetectorState>(
     "collision_detector_state");
@@ -136,8 +135,7 @@ CollisionDetector::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   polygons_.clear();
   sources_.clear();
 
-  tf_listener_.reset();
-  tf_buffer_.reset();
+  transform_manager_.reset();
 
   return nav2::CallbackReturn::SUCCESS;
 }
@@ -152,7 +150,7 @@ CollisionDetector::on_shutdown(const rclcpp_lifecycle::State & /*state*/)
 bool CollisionDetector::getParameters()
 {
   std::string odom_frame_id;
-  tf2::Duration transform_tolerance;
+  double transform_tolerance;
   rclcpp::Duration source_timeout(2.0, 0.0);
 
   auto node = shared_from_this();
@@ -160,8 +158,7 @@ bool CollisionDetector::getParameters()
   frequency_ = node->declare_or_get_parameter("frequency", 10.0);
   base_frame_id_ = node->declare_or_get_parameter("base_frame_id", std::string("base_footprint"));
   odom_frame_id = node->declare_or_get_parameter("odom_frame_id", std::string("odom"));
-  transform_tolerance = tf2::durationFromSec(
-    node->declare_or_get_parameter("transform_tolerance", 0.1));
+  transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
   source_timeout = rclcpp::Duration::from_seconds(
     node->declare_or_get_parameter("source_timeout", 2.0));
   const bool base_shift_correction = node->declare_or_get_parameter("base_shift_correction", true);
@@ -183,7 +180,7 @@ bool CollisionDetector::getParameters()
 
 bool CollisionDetector::configurePolygons(
   const std::string & base_frame_id,
-  const tf2::Duration & transform_tolerance)
+  double transform_tolerance)
 {
   try {
     auto node = shared_from_this();
@@ -199,15 +196,18 @@ bool CollisionDetector::configurePolygons(
       if (polygon_type == "polygon") {
         polygons_.push_back(
           std::make_shared<Polygon>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+            node, polygon_name, transform_manager_, base_frame_id, transform_tolerance));
       } else if (polygon_type == "circle") {
         polygons_.push_back(
           std::make_shared<Circle>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+            node, polygon_name, transform_manager_, base_frame_id, transform_tolerance));
       } else if (polygon_type == "velocity_polygon") {
-        polygons_.push_back(
-          std::make_shared<VelocityPolygon>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+        // The detector has no cmd_vel, so no sub-polygon could ever be selected
+        RCLCPP_ERROR(
+          get_logger(),
+          "[%s]: velocity_polygon type is not supported by the Collision Detector",
+          polygon_name.c_str());
+        return false;
       } else {  // Error if something else
         RCLCPP_ERROR(
           get_logger(),
@@ -243,7 +243,7 @@ bool CollisionDetector::configurePolygons(
 bool CollisionDetector::configureSources(
   const std::string & base_frame_id,
   const std::string & odom_frame_id,
-  const tf2::Duration & transform_tolerance,
+  double transform_tolerance,
   const rclcpp::Duration & source_timeout,
   const bool base_shift_correction)
 {
@@ -259,7 +259,7 @@ bool CollisionDetector::configureSources(
 
       if (source_type == "scan") {
         std::shared_ptr<Scan> s = std::make_shared<Scan>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!s->configure()) {
@@ -269,7 +269,7 @@ bool CollisionDetector::configureSources(
         sources_.push_back(s);
       } else if (source_type == "pointcloud") {
         std::shared_ptr<PointCloud> p = std::make_shared<PointCloud>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!p->configure()) {
@@ -279,7 +279,7 @@ bool CollisionDetector::configureSources(
         sources_.push_back(p);
       } else if (source_type == "range") {
         std::shared_ptr<Range> r = std::make_shared<Range>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!r->configure()) {
@@ -289,7 +289,7 @@ bool CollisionDetector::configureSources(
         sources_.push_back(r);
       } else if (source_type == "polygon") {
         std::shared_ptr<PolygonSource> ps = std::make_shared<PolygonSource>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
         if (!ps->configure()) {
           return false;
@@ -298,7 +298,7 @@ bool CollisionDetector::configureSources(
         sources_.push_back(ps);
       } else if (source_type == "costmap") {
         auto src = std::make_shared<CostmapSource>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!src->configure()) {
@@ -390,7 +390,18 @@ void CollisionDetector::process()
       continue;
     }
     std::vector<Point> triggering_points;
-    const bool detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
+    bool detected = true;
+    if (polygon->isShapeSet()) {
+      detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
+    } else {
+      // No shape means no coverage: report a detection so consumers fail safe
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 2000,
+        "[%s]: Polygon shape is not set yet, reporting it as detected."
+        " Either the polygon topic was not published yet or the shape could not be"
+        " transformed to the base frame",
+        polygon->getName().c_str());
+    }
     state_msg->polygons.push_back(polygon->getName());
     state_msg->detections.push_back(detected);
     if (detected) {

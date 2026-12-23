@@ -25,18 +25,19 @@
 #include <thread>
 #include <utility>
 
-#include "rclcpp/rclcpp.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/utilities.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "nav2_util/robot_utils.hpp"
 #include "nav2_util/twist_publisher.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_ros_common/rate.hpp"
 #include "nav2_core/behavior.hpp"
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
 #include "tf2/utils.hpp"
-#pragma GCC diagnostic pop
 
 
 namespace nav2_behaviors
@@ -74,8 +75,7 @@ public:
   TimedBehavior()
   : action_server_(nullptr),
     cycle_frequency_(10.0),
-    enabled_(false),
-    transform_tolerance_(0.0)
+    enabled_(false)
   {
   }
 
@@ -114,7 +114,7 @@ public:
   // configure the server on lifecycle setup
   void configure(
     const nav2::LifecycleNode::WeakPtr & parent,
-    const std::string & name, nav2::TransformBuffer::SharedPtr tf,
+    const std::string & name, nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker,
     std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> global_collision_checker)
   override
@@ -127,17 +127,18 @@ public:
     RCLCPP_INFO(logger_, "Configuring %s", name.c_str());
 
     behavior_name_ = name;
-    tf_ = tf;
+    transform_manager_ = transform_manager;
 
     node->get_parameter("cycle_frequency", cycle_frequency_);
     node->get_parameter("local_frame", local_frame_);
     node->get_parameter("global_frame", global_frame_);
     node->get_parameter("robot_base_frame", robot_base_frame_);
-    node->get_parameter("transform_tolerance", transform_tolerance_);
+    transform_staleness_threshold_ = node->declare_or_get_parameter(
+      "transform_staleness_threshold", 0.0);
 
     action_server_ = node->create_action_server<ActionT>(
       behavior_name_,
-      std::bind(&TimedBehavior::execute, this), nullptr, nullptr, std::chrono::milliseconds(
+      std::bind(&TimedBehavior::execute, this), nullptr, std::chrono::milliseconds(
         500), false);
 
     local_collision_checker_ = local_collision_checker;
@@ -162,19 +163,37 @@ public:
     RCLCPP_INFO(logger_, "Activating %s", behavior_name_.c_str());
 
     vel_pub_->on_activate();
-    action_server_->activate();
     enabled_ = true;
+    action_server_->activate();
   }
 
   // Deactivate server on lifecycle transition
   void deactivate() override
   {
-    vel_pub_->on_deactivate();
     action_server_->deactivate();
+    vel_pub_->on_deactivate();
     enabled_ = false;
   }
 
 protected:
+  /**
+   * @brief Get one checked robot pose in the local frame, preserving the TF timestamp
+   * @param pose Pose to reuse throughout the current run initialization or cycle
+   * @param error_msg Optional TF failure details; cleared on success
+   * @return False if the transform is missing or stale; pose is unchanged on failure
+   */
+  bool getLatestPose(
+    geometry_msgs::msg::PoseStamped & pose, std::string * error_msg = nullptr)
+  {
+    const auto pose_result = transform_manager_->getLatestPose(
+      local_frame_, robot_base_frame_, transform_staleness_threshold_, error_msg);
+    if (!pose_result) {
+      return false;
+    }
+    pose = *pose_result;
+    return true;
+  }
+
   nav2::LifecycleNode::WeakPtr node_;
 
   std::string behavior_name_;
@@ -182,14 +201,14 @@ protected:
   typename ActionServer::SharedPtr action_server_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> local_collision_checker_;
   std::shared_ptr<nav2_costmap_2d::CostmapTopicCollisionChecker> global_collision_checker_;
-  nav2::TransformBuffer::SharedPtr tf_;
+  nav2::TransformManager::SharedPtr transform_manager_;
 
   double cycle_frequency_;
   double enabled_;
   std::string local_frame_;
   std::string global_frame_;
   std::string robot_base_frame_;
-  double transform_tolerance_;
+  double transform_staleness_threshold_{0.0};
   rclcpp::Duration elapsed_time_{0, 0};
 
   // Clock
@@ -242,6 +261,14 @@ protected:
 
     while (rclcpp::ok()) {
       elapsed_time_ = clock_->now() - start_time;
+      if (!action_server_->is_server_active()) {
+        stopRobot();
+        result->total_elapsed_time = elapsed_time_;
+        onActionCompletion(result);
+        action_server_->terminate_current(result);
+        return;
+      }
+
       // TODO(orduno) #868 Enable preempting a Behavior on-the-fly without stopping
       if (action_server_->is_preempt_requested()) {
         RCLCPP_ERROR(
@@ -276,6 +303,7 @@ protected:
           return;
 
         case Status::FAILED:
+          stopRobot();
           result->error_code = on_cycle_update_result.error_code;
           result->error_msg = behavior_name_ + " failed:" + on_cycle_update_result.error_msg;
           RCLCPP_WARN(logger_, "%s", result->error_msg.c_str());

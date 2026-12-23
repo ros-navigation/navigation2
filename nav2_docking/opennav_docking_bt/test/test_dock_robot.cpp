@@ -88,6 +88,7 @@ public:
   static void TearDownTestCase()
   {
     factory_.reset();
+    action_server_->stop();
     action_server_.reset();
     delete config_;
     config_ = nullptr;

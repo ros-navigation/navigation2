@@ -23,7 +23,14 @@
 #include <string>
 #include <limits>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/client.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/parameter.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/qos.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_msgs/msg/collision_monitor_state.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
@@ -34,7 +41,7 @@
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
 
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/collision_monitor_node.hpp"
@@ -508,8 +515,8 @@ void Tester::setGlobalHeightParams(const std::string & source_name, const double
 
 void Tester::sendTransforms(const rclcpp::Time & stamp)
 {
-  nav2::TransformBroadcaster::SharedPtr tf_broadcaster =
-    nav2::create_transform_broadcaster(cm_);
+  nav2::TransformManager::SharedPtr transform_manager =
+    nav2::create_transform_manager(cm_, false);
 
   geometry_msgs::msg::TransformStamped transform;
   transform.transform.rotation.x = 0.0;
@@ -525,12 +532,12 @@ void Tester::sendTransforms(const rclcpp::Time & stamp)
     // base_frame -> source_frame transform
     transform.header.frame_id = BASE_FRAME_ID;
     transform.child_frame_id = SOURCE_FRAME_ID;
-    tf_broadcaster->sendTransform(transform);
+    transform_manager->sendTransform(transform);
 
     // odom_frame -> base_frame transform
     transform.header.frame_id = ODOM_FRAME_ID;
     transform.child_frame_id = BASE_FRAME_ID;
-    tf_broadcaster->sendTransform(transform);
+    transform_manager->sendTransform(transform);
   }
 }
 
@@ -1291,6 +1298,60 @@ TEST_F(Tester, testSourceTimeout)
   cm_->stop();
 }
 
+TEST_F(Tester, testPolygonShapeNotSet)
+{
+  rclcpp::Time curr_time = cm_->now();
+
+  // Dynamic stop polygon subscribed to a topic, plus an approach footprint on the same topic.
+  // Neither has a shape until the topic is published.
+  setCommonParameters();
+  cm_->declare_parameter("Stop.type", rclcpp::ParameterValue("polygon"));
+  cm_->declare_parameter("Stop.polygon_sub_topic", rclcpp::ParameterValue(FOOTPRINT_TOPIC));
+  cm_->declare_parameter("Stop.action_type", rclcpp::ParameterValue("stop"));
+  cm_->declare_parameter("Stop.min_points", rclcpp::ParameterValue(MIN_POINTS));
+  addPolygon("Approach", POLYGON, 1.0, "approach");
+  addSource(SCAN_NAME, SCAN);
+  setVectors({"Stop", "Approach"}, {SCAN_NAME});
+
+  // Start Collision Monitor node
+  cm_->start();
+
+  // Share TF
+  sendTransforms(curr_time);
+
+  // Source is valid and far away, but no polygon shape was received yet: robot must stop
+  publishScan(3.0, curr_time);
+  ASSERT_TRUE(waitData(3.0, 500ms, curr_time));
+  publishCmdVel(0.5, 0.2, 0.1);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_NEAR(cmd_vel_out_->linear.x, 0.0, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->linear.y, 0.0, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->angular.z, 0.0, EPSILON);
+  ASSERT_TRUE(waitActionState(500ms));
+  ASSERT_EQ(action_state_->action_type, STOP);
+  ASSERT_EQ(action_state_->polygon_name, "Stop");
+
+  // Once the shapes arrive, normal operation resumes
+  publishFootprint(1.0, curr_time);
+  // Give the subscription time to process the polygon before the next cmd_vel
+  rclcpp::Time start_time = cm_->now();
+  while (cm_->now() - start_time <= 500ms) {
+    executor_->spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  publishCmdVel(0.5, 0.2, 0.1);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_NEAR(cmd_vel_out_->linear.x, 0.5, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->linear.y, 0.2, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->angular.z, 0.1, EPSILON);
+  ASSERT_TRUE(waitActionState(500ms));
+  ASSERT_EQ(action_state_->action_type, DO_NOTHING);
+  ASSERT_EQ(action_state_->polygon_name, "");
+
+  // Stop Collision Monitor node
+  cm_->stop();
+}
+
 TEST_F(Tester, testSourceTimeoutOverride)
 {
   rclcpp::Time curr_time = cm_->now();
@@ -1720,6 +1781,27 @@ TEST_F(Tester, testVelocityPolygonStop)
   ASSERT_EQ(action_state_->action_type, DO_NOTHING);
   ASSERT_EQ(action_state_->polygon_name, "");
 
+  // 3b. Velocity not covered by any sub-polygon: no zone applies, robot must stop
+  // even though the obstacle (ahead at 3.0 m) is outside every configured polygon
+  publishCmdVel(0.8, 0.0, 0.1);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_NEAR(cmd_vel_out_->linear.x, 0.0, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->linear.y, 0.0, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->angular.z, 0.0, EPSILON);
+  ASSERT_TRUE(waitActionState(500ms));
+  ASSERT_EQ(action_state_->action_type, STOP);
+  ASSERT_EQ(action_state_->polygon_name, "VelocityPolygon");
+
+  // 3c. Back to a covered velocity: normal operation resumes
+  publishCmdVel(-0.4, 0.0, 0.1);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_NEAR(cmd_vel_out_->linear.x, -0.4, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->linear.y, 0.0, EPSILON);
+  ASSERT_NEAR(cmd_vel_out_->angular.z, 0.1, EPSILON);
+  ASSERT_TRUE(waitActionState(500ms));
+  ASSERT_EQ(action_state_->action_type, DO_NOTHING);
+  ASSERT_EQ(action_state_->polygon_name, "");
+
   // 4. Obstacle is in Backward velocity polygon
   publishPointCloud(-1.5, curr_time);
   ASSERT_TRUE(waitData(std::hypot(-1.5, 0.01), 500ms, curr_time));
@@ -1834,6 +1916,31 @@ TEST_F(Tester, testSourceAssociatedToPolygon)
 
   // Stop Collision Monitor node
   cm_->stop();
+}
+
+TEST(SummariseTriggeringSources, CountsPerSourceMostPointsFirst)
+{
+  using nav2_collision_monitor::Point;
+  using nav2_collision_monitor::summariseTriggeringSources;
+
+  EXPECT_EQ(summariseTriggeringSources({}), "no points");
+
+  // Grouped by source, as from Polygon::getPointsInside.
+  std::vector<Point> points{
+    {0.1, 0.0, 0.0, "scan"},
+    {0.2, 0.0, 0.0, "pointcloud"}, {0.3, 0.0, 0.0, "pointcloud"}, {0.4, 0.0, 0.0, "pointcloud"},
+    {0.5, 0.0, 0.0, "range"}};
+  EXPECT_EQ(
+    summariseTriggeringSources(points),
+    "pointcloud (3 points), range (1 point), scan (1 point)");
+
+  // Ungrouped, with an unnamed source.
+  points = {
+    {0.1, 0.0, 0.0, "scan"}, {0.2, 0.0, 0.0, "range"}, {0.3, 0.0, 0.0, "scan"},
+    {0.4, 0.0, 0.0, ""}};
+  EXPECT_EQ(
+    summariseTriggeringSources(points),
+    "scan (2 points), range (1 point), unnamed source (1 point)");
 }
 
 int main(int argc, char ** argv)

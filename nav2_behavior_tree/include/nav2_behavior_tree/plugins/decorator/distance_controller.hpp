@@ -20,7 +20,8 @@
 #include <string>
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
+#include "rclcpp/clock.hpp"
 
 #include "behaviortree_cpp/decorator_node.h"
 #include "nav2_behavior_tree/bt_utils.hpp"
@@ -67,6 +68,11 @@ public:
 
 private:
   /**
+   * @brief Function to read parameters and initialize class variables
+   */
+  void initialize();
+
+  /**
    * @brief The main override required by a BT action
    * @return BT::NodeStatus Status of tick execution
    */
@@ -74,8 +80,8 @@ private:
 
   nav2::LifecycleNode::SharedPtr node_;
 
-  nav2::TransformBuffer::SharedPtr tf_;
-  double transform_tolerance_;
+  nav2::TransformManager::SharedPtr transform_manager_;
+  double transform_staleness_threshold_;
 
   geometry_msgs::msg::PoseStamped start_pose_;
   double distance_;

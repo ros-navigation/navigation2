@@ -49,6 +49,8 @@ ParameterHandler::ParameterHandler(
     "base_frame", std::string("base_link"));
   params_.fixed_frame = node->declare_or_get_parameter(
     "fixed_frame", std::string("odom"));
+  params_.transform_staleness_threshold = node->declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   params_.desired_distance = node->declare_or_get_parameter(
     "desired_distance", 1.0);
   params_.skip_orientation = node->declare_or_get_parameter(
@@ -63,8 +65,6 @@ ParameterHandler::ParameterHandler(
     "odom_topic", std::string("odom"));
   params_.odom_duration = node->declare_or_get_parameter(
     "odom_duration", 0.3);
-  params_.use_collision_detection = node->declare_or_get_parameter(
-    "controller.use_collision_detection", false);
   params_.filter_coef = node->declare_or_get_parameter("filter_coef", 0.1);
   RCLCPP_INFO(logger_, "Controller frequency set to %.4fHz", params_.controller_frequency);
 }
@@ -74,6 +74,17 @@ rcl_interfaces::msg::SetParametersResult ParameterHandler::validateParameterUpda
 {
   rcl_interfaces::msg::SetParametersResult result;
   result.successful = true;
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a following action is running.");
+    result.successful = false;
+    result.reason =
+      "Unable to dynamically change parameters while a following action is running.";
+    return result;
+  }
+
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
     const auto & param_name = parameter.get_name();
@@ -108,7 +119,13 @@ void
 ParameterHandler::updateParametersCallback(
   const std::vector<rclcpp::Parameter> & parameters)
 {
-  std::lock_guard<std::mutex> lock_reinit(mutex_);
+  std::unique_lock<std::mutex> param_lock(mutex_, std::try_to_lock);
+  if (!param_lock.owns_lock()) {
+    RCLCPP_WARN(
+      logger_,
+      "Unable to dynamically change parameters while a following action is running.");
+    return;
+  }
 
   for (const auto & parameter : parameters) {
     const auto & param_type = parameter.get_type();
@@ -133,6 +150,8 @@ ParameterHandler::updateParametersCallback(
         params_.desired_distance = parameter.as_double();
       } else if (param_name == "transform_tolerance") {
         params_.transform_tolerance = parameter.as_double();
+      } else if (param_name == "transform_staleness_threshold") {
+        params_.transform_staleness_threshold = parameter.as_double();
       } else if (param_name == "search_angle") {
         params_.search_angle = parameter.as_double();
       }
@@ -141,6 +160,10 @@ ParameterHandler::updateParametersCallback(
         params_.base_frame = parameter.as_string();
       } else if (param_name == "fixed_frame") {
         params_.fixed_frame = parameter.as_string();
+      }
+    } else if (param_type == ParameterType::PARAMETER_INTEGER) {
+      if (param_name == "max_retries") {
+        params_.max_retries = parameter.as_int();
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == "skip_orientation") {

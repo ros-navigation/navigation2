@@ -48,18 +48,18 @@ protected:
     node_->declare_parameter("trinary_costmap", true);
     node_->declare_parameter("transform_tolerance", 0.0);
     node_->declare_parameter("static.footprint_clearing_enabled", footprint_clearing);
-    tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
+    transform_manager_ = std::make_shared<nav2::TransformManager>(node_, false);
     geometry_msgs::msg::TransformStamped transform;
     transform.header.frame_id = "odom";
     transform.child_frame_id = "map";
     transform.transform.translation.x = odom_to_map_x;
     transform.transform.rotation.w = 1.0;
-    ASSERT_TRUE(tf_->setTransform(transform, "test", true));
+    ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test", true));
     layers_ = std::make_shared<nav2_costmap_2d::LayeredCostmap>("odom", true, true);
     layers_->resizeMap(10, 10, 1.0, 0.0, 0.0);
     layer_ = std::make_shared<TestStaticLayer>();
     layers_->addPlugin(layer_);
-    layer_->initialize(layers_.get(), "static", tf_.get(), node_, nullptr);
+    layer_->initialize(layers_.get(), "static", transform_manager_.get(), node_, nullptr);
     layer_->activate();
   }
 
@@ -70,7 +70,7 @@ protected:
   }
 
   nav2::LifecycleNode::SharedPtr node_;
-  std::shared_ptr<tf2_ros::Buffer> tf_;
+  std::shared_ptr<nav2::TransformManager> transform_manager_;
   std::shared_ptr<nav2_costmap_2d::LayeredCostmap> layers_;
   std::shared_ptr<TestStaticLayer> layer_;
 };
@@ -98,6 +98,42 @@ TEST_F(StaticLayerRollingTest, MaximumMergeTreatsUnknownAsTransparent)
   layer_->updateCosts(*master, 0, 0, 10, 10);
   EXPECT_EQ(master->getCost(5, 5), nav2_costmap_2d::LETHAL_OBSTACLE);
   EXPECT_EQ(master->getCost(0, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+TEST_F(StaticLayerRollingTest, FailedTransformMarksLayerNotCurrentAndRecovers)
+{
+  auto map = std::make_shared<nav_msgs::msg::OccupancyGrid>();
+  map->header.frame_id = "map";
+  map->info.width = map->info.height = 10;
+  map->info.resolution = 1.0;
+  map->info.origin.orientation.w = 1.0;
+  map->data.assign(100, 0);
+  map->data[0] = 100;
+  layer_->incomingMap(map);
+
+  layers_->updateMap(5.0, 5.0, 0.0);
+  auto * master = layers_->getCostmap();
+  ASSERT_EQ(master->getCost(0, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  ASSERT_TRUE(layer_->isCurrent());
+  ASSERT_TRUE(layers_->isCurrent());
+
+  // A rolling update clears the master window before asking each plugin to repopulate it.
+  // If the map transform is unavailable, the static obstacle is therefore absent this cycle.
+  transform_manager_->getRawBuffer()->clear();
+  layers_->updateMap(5.0, 5.0, 0.0);
+  EXPECT_EQ(master->getCost(0, 0), nav2_costmap_2d::NO_INFORMATION);
+  EXPECT_FALSE(layer_->isCurrent());
+  EXPECT_FALSE(layers_->isCurrent());
+
+  geometry_msgs::msg::TransformStamped transform;
+  transform.header.frame_id = "odom";
+  transform.child_frame_id = "map";
+  transform.transform.rotation.w = 1.0;
+  ASSERT_TRUE(transform_manager_->getRawBuffer()->setTransform(transform, "test", true));
+  layers_->updateMap(5.0, 5.0, 0.0);
+  EXPECT_EQ(master->getCost(0, 0), nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_TRUE(layer_->isCurrent());
+  EXPECT_TRUE(layers_->isCurrent());
 }
 
 class StaticLayerRollingFootprintTest : public StaticLayerRollingTest
@@ -157,7 +193,7 @@ protected:
     node_->declare_parameter("unknown_cost_value", 255);
     node_->declare_parameter("trinary_costmap", true);
     node_->declare_parameter("transform_tolerance", 0.0);
-    tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
+    transform_manager_ = std::make_shared<nav2::TransformManager>(node_, false);
     layers_ = std::make_shared<nav2_costmap_2d::LayeredCostmap>("map", false, true);
     layers_->resizeMap(20, 20, 1.0, 0.0, 0.0);
   }
@@ -172,7 +208,7 @@ protected:
     node_->declare_parameter(name + ".resize_master", resize_master);
     auto layer = std::make_shared<TestStaticLayer>();
     layers_->addPlugin(layer);
-    layer->initialize(layers_.get(), name, tf_.get(), node_, nullptr);
+    layer->initialize(layers_.get(), name, transform_manager_.get(), node_, nullptr);
     layer->activate();
     return layer;
   }
@@ -193,7 +229,7 @@ protected:
   }
 
   nav2::LifecycleNode::SharedPtr node_;
-  std::shared_ptr<tf2_ros::Buffer> tf_;
+  std::shared_ptr<nav2::TransformManager> transform_manager_;
   std::shared_ptr<nav2_costmap_2d::LayeredCostmap> layers_;
 };
 

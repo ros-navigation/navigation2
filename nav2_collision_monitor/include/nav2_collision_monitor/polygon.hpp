@@ -20,11 +20,14 @@
 #include <vector>
 #include <unordered_map>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/clock.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/node_interfaces/node_parameters_interface.hpp"
+#include "rclcpp/parameter.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 
 #include "tf2/time.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
+#include "nav2_ros_common/transform_manager.hpp"
 
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
@@ -48,16 +51,16 @@ public:
    * @brief Polygon constructor
    * @param node Collision Monitor node pointer
    * @param polygon_name Name of polygon
-   * @param tf_buffer Shared pointer to a TF buffer
+   * @param transform_manager Shared pointer to a TF manager
    * @param base_frame_id Robot base frame ID
    * @param transform_tolerance Transform tolerance
    */
   Polygon(
     const nav2::LifecycleNode::WeakPtr & node,
     const std::string & polygon_name,
-    const nav2::TransformBuffer::SharedPtr tf_buffer,
+    const nav2::TransformManager::SharedPtr transform_manager,
     const std::string & base_frame_id,
-    const tf2::Duration & transform_tolerance);
+    double transform_tolerance);
   /**
    * @brief Polygon destructor
    */
@@ -162,45 +165,39 @@ public:
   virtual void updatePolygon(const Velocity & /*cmd_vel_in*/);
 
   /**
-   * @brief Gets number of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param out_triggering_points Output array of triggering points.
+   * @brief Gets number of points inside the polygon as if it was moved to the given pose.
+   * @param points Input array of points to be checked, in the initial frame
+   * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon. If there are no points,
    * returns zero value.
    */
   virtual int getPointsInside(
     const std::vector<Point> & points,
+    const Pose & pose,
     std::vector<Point> & out_triggering_points) const;
 
   /**
-   * @brief Gets indices of points inside given polygon
-   * @param points Input array of points to be checked
-   * @param out_triggering_indices Output array of triggering points indices
-   * @return Number of points inside polygon. If there are no points,
-   * returns zero value.
-   */
-  virtual int getPointsInside(
-    const std::vector<Point> & points,
-    std::vector<std::size_t> & out_triggering_indices) const;
-
-  /**
-   * @brief Gets number of points inside given polygon
+   * @brief Gets number of points inside the polygon as if it was moved to the given pose
    * @param sources_collision_points_map Map containing source name as key,
    * and input array of source's points to be checked as value
-   * @param out_triggering_points Output array of triggering points.
+   * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
+   * @param out_triggering_points Output array of triggering points, in the initial frame
    * @return Number of points inside polygon,
    * for sources in map that are associated with current polygon.
    * If there are no points, returns zero value.
    */
   virtual int getPointsInside(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+    const Pose & pose,
     std::vector<Point> & out_triggering_points) const;
 
 
   /**
    * @brief Obtains estimated (simulated) time before a collision.
    * Applicable for APPROACH model.
-   * @param collision_points Input 2D obstacle points
+   * @param sources_collision_points_map Map containing source name as key,
+   * and input array of source's points to be checked as value
    * @param velocity Simulated robot velocity
    * @param out_triggering_points Output vector receiving the original points
    * responsible for the collision (populated only on a triggering step)
@@ -349,12 +346,14 @@ protected:
   std::vector<std::string> sources_names_;
 
   // Global variables
-  /// @brief TF buffer
-  nav2::TransformBuffer::SharedPtr tf_buffer_;
+  /// @brief Transform manager
+  nav2::TransformManager::SharedPtr transform_manager_;
   /// @brief Base frame ID
   std::string base_frame_id_;
   /// @brief Transform tolerance
-  tf2::Duration transform_tolerance_;
+  double transform_tolerance_;
+  /// @brief Maximum transform age in seconds; non-positive disables the check
+  double transform_staleness_threshold_;
   /// @brief Collision monitor node's clock
   rclcpp::Clock::SharedPtr node_clock_;
 

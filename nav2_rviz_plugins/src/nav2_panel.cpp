@@ -28,9 +28,18 @@
 #include <fstream>
 #include <string>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_rviz_plugins/goal_common.hpp"
 #include "nav2_rviz_plugins/utils.hpp"
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/future_return_code.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/parameter_value.hpp"
+#include "rclcpp/qos.hpp"
 #include "rviz_common/display_context.hpp"
 #include "rviz_common/load_resource.hpp"
 #include "yaml-cpp/yaml.h"
@@ -667,8 +676,7 @@ Nav2Panel::Nav2Panel(QWidget * parent)
     "navigate_through_poses");
 
   // Setting up tf for initial pose
-  tf2_buffer_ = nav2::create_transform_buffer(client_node_);
-  transform_listener_ = nav2::create_transform_listener(*tf2_buffer_);
+  transform_manager_ = nav2::create_transform_manager(client_node_);
 
   navigation_goal_ = nav2_msgs::action::NavigateToPose::Goal();
   waypoint_follower_goal_ = nav2_msgs::action::FollowWaypoints::Goal();
@@ -720,7 +728,7 @@ bool Nav2Panel::isLoopValueValid(std::string & loop_value)
   }
 
   try {
-    stoi(loop_value);
+    static_cast<void>(stoi(loop_value));
   } catch (std::invalid_argument const & ex) {
     // Handling special symbols
     waypoint_status_indicator_->setText("<b> Note: </b> Set a valid value for the loop");
@@ -1133,35 +1141,21 @@ Nav2Panel::onAccumulatedWp()
     // Setting the final loop value on the text box for sanity
     nr_of_loops_->setText(QString::fromStdString(loop_no_));
 
-    // Variable to store initial pose
-    geometry_msgs::msg::TransformStamped init_transform;
-
     // Looking up transform to get initial pose
     if (store_initial_pose_) {
-      try {
-        init_transform = tf2_buffer_->lookupTransform(
-          acummulated_poses_.goals[0].header.frame_id, base_frame_,
-          tf2::TimePointZero);
-      } catch (const tf2::TransformException & ex) {
+      std::string initial_pose_error;
+      const auto initial_pose = transform_manager_->getLatestPose(
+        acummulated_poses_.goals[0].header.frame_id, base_frame_, 0.0, &initial_pose_error);
+      if (!initial_pose) {
         RCLCPP_INFO(
           client_node_->get_logger(), "Could not transform %s to %s: %s",
-          acummulated_poses_.goals[0].header.frame_id.c_str(), base_frame_.c_str(), ex.what());
+          acummulated_poses_.goals[0].header.frame_id.c_str(), base_frame_.c_str(),
+            initial_pose_error.c_str());
         return;
       }
 
-      // Converting TransformStamped to PoseStamped
-      geometry_msgs::msg::PoseStamped initial_pose;
-      initial_pose.header = init_transform.header;
-      initial_pose.pose.position.x = init_transform.transform.translation.x;
-      initial_pose.pose.position.y = init_transform.transform.translation.y;
-      initial_pose.pose.position.z = init_transform.transform.translation.z;
-      initial_pose.pose.orientation.x = init_transform.transform.rotation.x;
-      initial_pose.pose.orientation.y = init_transform.transform.rotation.y;
-      initial_pose.pose.orientation.z = init_transform.transform.rotation.z;
-      initial_pose.pose.orientation.w = init_transform.transform.rotation.w;
-
       // inserting the acummulated pose
-      acummulated_poses_.goals.insert(acummulated_poses_.goals.begin(), initial_pose);
+      acummulated_poses_.goals.insert(acummulated_poses_.goals.begin(), *initial_pose);
       syncTabsWithAccumulatedPoses();
       updateWpNavigationMarkers();
       initial_pose_stored_ = true;
@@ -1223,8 +1217,10 @@ Nav2Panel::timerEvent(QTimerEvent * event)
         return;
       }
 
+      // Keep the goal alive if spin_some() clears the member.
+      auto goal_handle = waypoint_follower_goal_handle_;
       executor_->spin_some();
-      auto status = waypoint_follower_goal_handle_->get_status();
+      auto status = goal_handle->get_status();
 
       // Check if the goal is still executing
       if (status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
@@ -1246,8 +1242,10 @@ Nav2Panel::timerEvent(QTimerEvent * event)
         return;
       }
 
+      // Keep the goal alive if spin_some() clears the member.
+      auto goal_handle = nav_through_poses_goal_handle_;
       executor_->spin_some();
-      auto status = nav_through_poses_goal_handle_->get_status();
+      auto status = goal_handle->get_status();
 
       // Check if the goal is still executing
       if (status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
@@ -1269,8 +1267,10 @@ Nav2Panel::timerEvent(QTimerEvent * event)
         return;
       }
 
+      // Keep the goal alive if spin_some() clears the member.
+      auto goal_handle = navigation_goal_handle_;
       executor_->spin_some();
-      auto status = navigation_goal_handle_->get_status();
+      auto status = goal_handle->get_status();
 
       // Check if the goal is still executing
       if (status == action_msgs::msg::GoalStatus::STATUS_ACCEPTED ||
@@ -1318,8 +1318,14 @@ Nav2Panel::startWaypointFollowing(std::vector<geometry_msgs::msg::PoseStamped> p
   // Enable result awareness by providing an empty lambda function
   auto send_goal_options =
     nav2::ActionClient<nav2_msgs::action::FollowWaypoints>::SendGoalOptions();
-  send_goal_options.result_callback = [this](auto) {
-      waypoint_follower_goal_handle_.reset();
+  send_goal_options.result_callback = [this](const auto & result) {
+      // Only clear the handle if it still refers to the goal that finished; a preempted goal's
+      // result can arrive after the handle has been replaced by the new goal's handle.
+      if (waypoint_follower_goal_handle_ &&
+        waypoint_follower_goal_handle_->get_goal_id() == result.goal_id)
+      {
+        waypoint_follower_goal_handle_.reset();
+      }
     };
 
   send_goal_options.feedback_callback = [this](
@@ -1385,8 +1391,14 @@ Nav2Panel::startNavThroughPoses(nav_msgs::msg::Goals poses)
   // Enable result awareness by providing an empty lambda function
   auto send_goal_options =
     nav2::ActionClient<nav2_msgs::action::NavigateThroughPoses>::SendGoalOptions();
-  send_goal_options.result_callback = [this](auto) {
-      nav_through_poses_goal_handle_.reset();
+  send_goal_options.result_callback = [this](const auto & result) {
+      // Only clear the handle if it still refers to the goal that finished; a preempted goal's
+      // result can arrive after the handle has been replaced by the new goal's handle.
+      if (nav_through_poses_goal_handle_ &&
+        nav_through_poses_goal_handle_->get_goal_id() == result.goal_id)
+      {
+        nav_through_poses_goal_handle_.reset();
+      }
     };
 
   auto future_goal_handle =
@@ -1439,8 +1451,12 @@ Nav2Panel::startNavigation(geometry_msgs::msg::PoseStamped pose)
   // Enable result awareness by providing an empty lambda function
   auto send_goal_options =
     nav2::ActionClient<nav2_msgs::action::NavigateToPose>::SendGoalOptions();
-  send_goal_options.result_callback = [this](auto) {
-      navigation_goal_handle_.reset();
+  send_goal_options.result_callback = [this](const auto & result) {
+      // Only clear the handle if it still refers to the goal that finished; a preempted goal's
+      // result can arrive after the handle has been replaced by the new goal's handle.
+      if (navigation_goal_handle_ && navigation_goal_handle_->get_goal_id() == result.goal_id) {
+        navigation_goal_handle_.reset();
+      }
     };
 
   auto future_goal_handle =
@@ -1633,8 +1649,12 @@ Nav2Panel::onSendNavToPose()
 
   auto send_goal_options =
     nav2::ActionClient<nav2_msgs::action::NavigateToPose>::SendGoalOptions();
-  send_goal_options.result_callback = [this](auto) {
-      navigation_goal_handle_.reset();
+  send_goal_options.result_callback = [this](const auto & result) {
+      // Only clear the handle if it still refers to the goal that finished; a preempted goal's
+      // result can arrive after the handle has been replaced by the new goal's handle.
+      if (navigation_goal_handle_ && navigation_goal_handle_->get_goal_id() == result.goal_id) {
+        navigation_goal_handle_.reset();
+      }
     };
 
   auto future_goal_handle =

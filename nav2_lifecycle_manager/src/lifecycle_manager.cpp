@@ -20,7 +20,15 @@
 #include <string>
 #include <vector>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/callback_group.hpp"
+#include "rclcpp/context.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/executors/single_threaded_executor.hpp"
+#include "rclcpp/logging.hpp"
+#include "rclcpp/node.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/time.hpp"
+#include "rclcpp/utilities.hpp"
 #include "nav2_ros_common/interface_factories.hpp"
 
 using namespace std::chrono_literals;
@@ -104,6 +112,12 @@ LifecycleManager::~LifecycleManager()
 {
   RCLCPP_INFO(get_logger(), "Destroying %s", get_name());
   service_thread_.reset();
+
+  if (rcl_preshutdown_cb_handle_) {
+    rclcpp::Context::SharedPtr context = get_node_base_interface()->get_context();
+    context->remove_pre_shutdown_callback(*(rcl_preshutdown_cb_handle_.get()));
+    rcl_preshutdown_cb_handle_.reset();
+  }
 }
 
 void
@@ -525,9 +539,9 @@ LifecycleManager::registerRclPreshutdownCallback()
 {
   rclcpp::Context::SharedPtr context = get_node_base_interface()->get_context();
 
-  context->add_pre_shutdown_callback(
-    std::bind(&LifecycleManager::onRclPreshutdown, this)
-  );
+  rcl_preshutdown_cb_handle_ = std::make_unique<rclcpp::PreShutdownCallbackHandle>(
+    context->add_pre_shutdown_callback(
+      std::bind(&LifecycleManager::onRclPreshutdown, this)));
 }
 
 void

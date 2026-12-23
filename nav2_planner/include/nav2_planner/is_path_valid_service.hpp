@@ -19,7 +19,9 @@
 #include <limits>
 #include <string>
 
-#include "rclcpp/rclcpp.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/logging.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "nav2_msgs/srv/is_path_valid.hpp"
 #include "nav2_costmap_2d/costmap_2d_ros.hpp"
@@ -28,6 +30,7 @@
 #include "nav2_costmap_2d/costmap_layer.hpp"
 #include "nav2_util/geometry_utils.hpp"
 #include "nav2_ros_common/service_server.hpp"
+#include "nav2_ros_common/validate_messages.hpp"
 #include "tf2/utils.hpp"
 
 namespace nav2_planner
@@ -177,6 +180,13 @@ private:
   {
     response->success = true;
     response->is_valid = true;
+
+    if (!nav2::validateMsg(request->path)) {
+      RCLCPP_ERROR(logger_, "Received is path valid request is malformed. Rejecting.");
+      response->success = false;
+      response->is_valid = false;
+      return;
+    }
 
     if (request->path.poses.empty()) {
       RCLCPP_ERROR(logger_, "Received empty path. Cannot validate path.");

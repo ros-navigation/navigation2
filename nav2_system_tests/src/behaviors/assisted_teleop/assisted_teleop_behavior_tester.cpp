@@ -22,9 +22,9 @@
 #include <sstream>
 #include <iomanip>
 
+#include "nav2_ros_common/transform_manager.hpp"
 #include "assisted_teleop_behavior_tester.hpp"
 #include "nav2_util/geometry_utils.hpp"
-#include "nav2_ros_common/tf2_factories.hpp"
 
 using namespace std::chrono_literals;
 using namespace std::chrono;  // NOLINT
@@ -41,8 +41,7 @@ AssistedTeleopBehaviorTester::AssistedTeleopBehaviorTester()
     rclcpp::NodeOptions().parameter_overrides(
       {rclcpp::Parameter("use_sim_time", true)}));
 
-  tf_buffer_ = nav2::create_transform_buffer(node_);
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_);
+  transform_manager_ = nav2::create_transform_manager(node_);
 
   client_ptr_ = rclcpp_action::create_client<AssistedTeleop>(
     node_->get_node_base_interface(),
@@ -79,7 +78,7 @@ AssistedTeleopBehaviorTester::AssistedTeleopBehaviorTester()
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
     node_,
     footprint_topic,
-    *tf_buffer_);
+    *transform_manager_);
 
   collision_checker_ = std::make_unique<nav2_costmap_2d::CostmapTopicCollisionChecker>(
     *costmap_sub_,
@@ -167,17 +166,25 @@ bool AssistedTeleopBehaviorTester::defaultAssistedTeleopTest(
   // Wait for the server to be done with the goal
   auto result_future = client_ptr_->async_get_result(goal_handle);
 
-  rclcpp::Rate r(1);
+  // Stream commands faster than the behavior's teleop_command_timeout (0.25s)
+  rclcpp::Rate r(20);
 
   counter_ = 0;
   auto start_time = std::chrono::system_clock::now();
+  auto stopped_time = std::chrono::system_clock::now();
   while (rclcpp::ok()) {
     geometry_msgs::msg::TwistStamped cmd_vel = geometry_msgs::msg::TwistStamped();
+    cmd_vel.header.stamp = node_->now();
     cmd_vel.twist.linear.x = lin_vel;
     cmd_vel.twist.angular.z = ang_vel;
     cmd_vel_pub_->publish(cmd_vel);
 
-    if (counter_ > 1) {
+    // Only preempt once the behavior has held the robot stopped for a while. A single
+    // zero command is transient while it creeps up to the obstacle and the pose is
+    // then still marginal for the collision check below.
+    if (counter_ == 0) {
+      stopped_time = std::chrono::system_clock::now();
+    } else if (std::chrono::system_clock::now() - stopped_time > 1s) {
       break;
     }
 
@@ -221,13 +228,16 @@ bool AssistedTeleopBehaviorTester::defaultAssistedTeleopTest(
 
   RCLCPP_INFO(node_->get_logger(), "result received");
 
-  geometry_msgs::msg::PoseStamped current_pose;
-  if (!nav2_util::getCurrentPose(current_pose, *tf_buffer_, "odom")) {
-    RCLCPP_ERROR(node_->get_logger(), "Current robot pose is not available.");
+  std::string current_pose_error;
+  const auto current_pose = transform_manager_->getLatestPose("odom", "base_link", 0.0,
+      &current_pose_error);
+  if (!current_pose) {
+    RCLCPP_ERROR(node_->get_logger(), "Current robot pose is not available: %s",
+        current_pose_error.c_str());
     return false;
   }
 
-  if (!collision_checker_->isCollisionFree(current_pose.pose)) {
+  if (!collision_checker_->isCollisionFree(current_pose->pose)) {
     RCLCPP_ERROR(node_->get_logger(), "Ended in collision");
     return false;
   }

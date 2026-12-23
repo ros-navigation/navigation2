@@ -43,3 +43,7 @@ target_link_libraries(test_path_utils ${library_name} rclcpp::rclcpp geometry_ms
 
 ament_add_gtest(test_parameter_handler test_parameter_handler.cpp)
 target_link_libraries(test_parameter_handler ${library_name} rclcpp::rclcpp)
+
+nav2_add_gtest(test_pose_filter test_pose_filter.cpp)
+target_link_libraries(test_pose_filter ${library_name} rclcpp::rclcpp geometry_msgs::geometry_msgs
+  tf2::tf2 tf2_geometry_msgs::tf2_geometry_msgs)

@@ -765,8 +765,8 @@ class LatticeGenerator:
                 angle,
                 angle,
                 params_r.left_turn,
-                parmas_l.arc_start_point,
-                parmas_l.arc_end_point,
+                params_r.arc_start_point,
+                params_r.arc_end_point,
             )
 
             left_motion = Trajectory(

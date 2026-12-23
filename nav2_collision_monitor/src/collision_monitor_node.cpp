@@ -48,9 +48,8 @@ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & state)
 {
   RCLCPP_INFO(get_logger(), "Configuring");
 
-  // Transform buffer and listener initialization
-  tf_buffer_ = nav2::create_transform_buffer(this);
-  tf_listener_ = nav2::create_transform_listener(*tf_buffer_, this, true);
+  // Transform manager initialization
+  transform_manager_ = nav2::create_transform_manager(this);
 
   std::string cmd_vel_in_topic;
   std::string cmd_vel_out_topic;
@@ -66,7 +65,8 @@ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & state)
     shared_from_this(),
     cmd_vel_in_topic,
     std::bind(&CollisionMonitor::cmdVelInCallbackUnstamped, this, std::placeholders::_1),
-    std::bind(&CollisionMonitor::cmdVelInCallbackStamped, this, std::placeholders::_1));
+    std::bind(&CollisionMonitor::cmdVelInCallbackStamped, this, std::placeholders::_1),
+    nav2::qos::StandardTopicQoS(1));
 
   auto node = shared_from_this();
   cmd_vel_out_pub_ = std::make_unique<nav2_util::TwistPublisher>(node, cmd_vel_out_topic);
@@ -194,8 +194,7 @@ CollisionMonitor::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   polygons_.clear();
   sources_.clear();
 
-  tf_listener_.reset();
-  tf_buffer_.reset();
+  transform_manager_.reset();
 
   return nav2::CallbackReturn::SUCCESS;
 }
@@ -258,7 +257,7 @@ bool CollisionMonitor::getParameters(
   std::string & state_topic)
 {
   std::string odom_frame_id;
-  tf2::Duration transform_tolerance;
+  double transform_tolerance;
   rclcpp::Duration source_timeout(2.0, 0.0);
 
   auto node = shared_from_this();
@@ -272,8 +271,7 @@ bool CollisionMonitor::getParameters(
   base_frame_id_ = node->declare_or_get_parameter(
     "base_frame_id", std::string("base_footprint"));
   odom_frame_id = node->declare_or_get_parameter("odom_frame_id", std::string("odom"));
-  transform_tolerance = tf2::durationFromSec(
-    node->declare_or_get_parameter("transform_tolerance", 0.1));
+  transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
   source_timeout = rclcpp::Duration::from_seconds(
     node->declare_or_get_parameter("source_timeout", 2.0));
   const bool base_shift_correction = node->declare_or_get_parameter("base_shift_correction", true);
@@ -298,7 +296,7 @@ bool CollisionMonitor::getParameters(
 
 bool CollisionMonitor::configurePolygons(
   const std::string & base_frame_id,
-  const tf2::Duration & transform_tolerance)
+  double transform_tolerance)
 {
   try {
     auto node = shared_from_this();
@@ -314,15 +312,15 @@ bool CollisionMonitor::configurePolygons(
       if (polygon_type == "polygon") {
         polygons_.push_back(
           std::make_shared<Polygon>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+            node, polygon_name, transform_manager_, base_frame_id, transform_tolerance));
       } else if (polygon_type == "circle") {
         polygons_.push_back(
           std::make_shared<Circle>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+            node, polygon_name, transform_manager_, base_frame_id, transform_tolerance));
       } else if (polygon_type == "velocity_polygon") {
         polygons_.push_back(
           std::make_shared<VelocityPolygon>(
-            node, polygon_name, tf_buffer_, base_frame_id, transform_tolerance));
+            node, polygon_name, transform_manager_, base_frame_id, transform_tolerance));
       } else {  // Error if something else
         RCLCPP_ERROR(
           get_logger(),
@@ -347,7 +345,7 @@ bool CollisionMonitor::configurePolygons(
 bool CollisionMonitor::configureSources(
   const std::string & base_frame_id,
   const std::string & odom_frame_id,
-  const tf2::Duration & transform_tolerance,
+  double transform_tolerance,
   const rclcpp::Duration & source_timeout,
   const bool base_shift_correction)
 {
@@ -363,7 +361,7 @@ bool CollisionMonitor::configureSources(
 
       if (source_type == "scan") {
         std::shared_ptr<Scan> s = std::make_shared<Scan>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!s->configure()) {
@@ -373,7 +371,7 @@ bool CollisionMonitor::configureSources(
         sources_.push_back(s);
       } else if (source_type == "pointcloud") {
         std::shared_ptr<PointCloud> p = std::make_shared<PointCloud>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!p->configure()) {
@@ -383,7 +381,7 @@ bool CollisionMonitor::configureSources(
         sources_.push_back(p);
       } else if (source_type == "range") {
         std::shared_ptr<Range> r = std::make_shared<Range>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!r->configure()) {
@@ -393,7 +391,7 @@ bool CollisionMonitor::configureSources(
         sources_.push_back(r);
       } else if (source_type == "polygon") {
         std::shared_ptr<PolygonSource> ps = std::make_shared<PolygonSource>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
         if (!ps->configure()) {
           return false;
@@ -402,7 +400,7 @@ bool CollisionMonitor::configureSources(
         sources_.push_back(ps);
       } else if (source_type == "costmap") {
         auto src = std::make_shared<CostmapSource>(
-          node, source_name, tf_buffer_, base_frame_id, odom_frame_id,
+          node, source_name, transform_manager_, base_frame_id, odom_frame_id,
           transform_tolerance, source_timeout, base_shift_correction);
 
         if (!src->configure()) {
@@ -456,6 +454,7 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
       {
         action_polygon = nullptr;
         robot_action.polygon_name = "invalid source";
+        robot_action.invalid_source = source->getSourceName();
         robot_action.action_type = STOP;
         robot_action.req_vel.x = 0.0;
         robot_action.req_vel.y = 0.0;
@@ -507,6 +506,18 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     // Update polygon coordinates
     polygon->updatePolygon(cmd_vel_in);
 
+    if (!polygon->isShapeSet()) {
+      // A dynamic polygon/footprint with no valid shape yet gives no protection: stop
+      action_polygon = polygon;
+      robot_action.polygon_name = polygon->getName();
+      robot_action.action_type = STOP;
+      robot_action.req_vel.x = 0.0;
+      robot_action.req_vel.y = 0.0;
+      robot_action.req_vel.tw = 0.0;
+      robot_action.triggering_points.clear();
+      break;
+    }
+
     const ActionType at = polygon->getActionType();
     if (at == STOP || at == SLOWDOWN || at == LIMIT) {
       // Process STOP/SLOWDOWN for the selected polygon
@@ -547,10 +558,6 @@ bool CollisionMonitor::processStopSlowdownLimit(
   const Velocity & velocity,
   Action & robot_action) const
 {
-  if (!polygon->isShapeSet()) {
-    return false;
-  }
-
   // Single pass: collect in-polygon points while isTriggered counts them.
   std::vector<Point> triggering_points;
   if (polygon->isTriggered(sources_collision_points_map, triggering_points)) {
@@ -611,10 +618,6 @@ bool CollisionMonitor::processApproach(
   const Velocity & velocity,
   Action & robot_action) const
 {
-  if (!polygon->isShapeSet()) {
-    return false;
-  }
-
   // Obtain time before a collision, capturing the responsible points at the collision step.
   std::vector<Point> triggering_points;
   const double collision_time = polygon->getCollisionTime(sources_collision_points_map, velocity,
@@ -644,31 +647,44 @@ void CollisionMonitor::notifyActionState(
     if (robot_action.polygon_name == "invalid source") {
       RCLCPP_WARN(
         get_logger(),
-        "Robot to stop due to invalid source."
+        "Robot to stop due to invalid source: %s."
         " Either due to data not published yet, or to lack of new data received within the"
-        " sensor timeout, or if impossible to transform data to base frame");
+        " sensor timeout, or if impossible to transform data to base frame",
+        robot_action.invalid_source.c_str());
+    } else if (!action_polygon->isShapeSet()) {
+      RCLCPP_WARN(
+        get_logger(),
+        "Robot to stop due to %s polygon whose shape is not set yet."
+        " Either the polygon/footprint topic was not published yet, the shape could not"
+        " be transformed to the base frame, or no velocity polygon covers the current velocity",
+        action_polygon->getName().c_str());
     } else {
       RCLCPP_INFO(
         get_logger(),
-        "Robot to stop due to %s polygon",
-        action_polygon->getName().c_str());
+        "Robot to stop due to %s polygon, triggered by: %s",
+        action_polygon->getName().c_str(),
+        summariseTriggeringSources(robot_action.triggering_points).c_str());
     }
   } else if (robot_action.action_type == SLOWDOWN) {
     RCLCPP_INFO(
       get_logger(),
-      "Robot to slowdown for %f percents due to %s polygon",
+      "Robot to slowdown for %f percents due to %s polygon, triggered by: %s",
       action_polygon->getSlowdownRatio() * 100,
-      action_polygon->getName().c_str());
+      action_polygon->getName().c_str(),
+      summariseTriggeringSources(robot_action.triggering_points).c_str());
   } else if (robot_action.action_type == LIMIT) {
     RCLCPP_INFO(
       get_logger(),
-      "Robot to limit speed due to %s polygon",
-      action_polygon->getName().c_str());
+      "Robot to limit speed due to %s polygon, triggered by: %s",
+      action_polygon->getName().c_str(),
+      summariseTriggeringSources(robot_action.triggering_points).c_str());
   } else if (robot_action.action_type == APPROACH) {
     RCLCPP_INFO(
       get_logger(),
-      "Robot to approach for %f seconds away from collision",
-      action_polygon->getTimeBeforeCollision());
+      "Robot to approach for %f seconds away from collision due to %s polygon, triggered by: %s",
+      action_polygon->getTimeBeforeCollision(),
+      action_polygon->getName().c_str(),
+      summariseTriggeringSources(robot_action.triggering_points).c_str());
   } else {  // robot_action.action_type == DO_NOTHING
     RCLCPP_INFO(
       get_logger(),
