@@ -278,6 +278,10 @@ void KeepoutFilter::process(
   int min_i, int min_j, int max_i, int max_j,
   const geometry_msgs::msg::Pose & /*pose*/)
 {
+  if (min_i >= max_i || min_j >= max_j) {
+    return;
+  }
+
   std::lock_guard<CostmapFilter::mutex_t> guard(*getMutex());
 
   if (!filter_mask_costmap_) {
