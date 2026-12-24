@@ -105,12 +105,12 @@ public:
   /**
    * @brief Temporal debounce for min_points trigger.
    * @param points Input array of points to be checked.
-   * @param out_triggering_points Output array of triggering points.
+   * @param out_triggering_points Output triggering points, grouped by data source.
    * @return true if trigger should be considered active after debounce/hold logic.
    */
   bool isTriggered(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-    std::vector<Point> & out_triggering_points);
+    std::vector<SourcePoints> & out_triggering_points);
 
   /**
    * @brief Reset temporal debounce state.
@@ -182,7 +182,8 @@ public:
    * @param sources_collision_points_map Map containing source name as key,
    * and input array of source's points to be checked as value
    * @param pose Pose of the polygon in the initial frame: {0, 0, 0} for the polygon as it is
-   * @param out_triggering_points Output array of triggering points, in the initial frame
+   * @param out_triggering_points Output triggering points, grouped by data source,
+   * in the initial frame
    * @return Number of points inside polygon,
    * for sources in map that are associated with current polygon.
    * If there are no points, returns zero value.
@@ -190,7 +191,7 @@ public:
   virtual int getPointsInside(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     const Pose & pose,
-    std::vector<Point> & out_triggering_points) const;
+    std::vector<SourcePoints> & out_triggering_points) const;
 
 
   /**
@@ -200,14 +201,14 @@ public:
    * and input array of source's points to be checked as value
    * @param velocity Simulated robot velocity
    * @param out_triggering_points Output vector receiving the original points
-   * responsible for the collision (populated only on a triggering step)
+   * responsible for the collision (populated only on a triggering step), grouped by data source
    * @return Estimated time before a collision. If there is no collision,
    * return value will be negative.
    */
   double getCollisionTime(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
     const Velocity & velocity,
-    std::vector<Point> & out_triggering_points) const;
+    std::vector<SourcePoints> & out_triggering_points) const;
 
   /**
    * @brief Publishes polygon message into a its own topic

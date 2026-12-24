@@ -1920,26 +1920,27 @@ TEST_F(Tester, testSourceAssociatedToPolygon)
 
 TEST(SummariseTriggeringSources, CountsPerSourceMostPointsFirst)
 {
-  using nav2_collision_monitor::Point;
+  using nav2_collision_monitor::SourcePoints;
   using nav2_collision_monitor::summariseTriggeringSources;
 
   EXPECT_EQ(summariseTriggeringSources({}), "no points");
+  EXPECT_EQ(summariseTriggeringSources({{"scan", {}}}), "no points");
 
   // Grouped by source, as from Polygon::getPointsInside.
-  std::vector<Point> points{
-    {0.1, 0.0, 0.0, "scan"},
-    {0.2, 0.0, 0.0, "pointcloud"}, {0.3, 0.0, 0.0, "pointcloud"}, {0.4, 0.0, 0.0, "pointcloud"},
-    {0.5, 0.0, 0.0, "range"}};
+  std::vector<SourcePoints> triggering_points{
+    {"scan", {{0.1, 0.0, 0.0}}},
+    {"pointcloud", {{0.2, 0.0, 0.0}, {0.3, 0.0, 0.0}, {0.4, 0.0, 0.0}}},
+    {"range", {{0.5, 0.0, 0.0}}}};
   EXPECT_EQ(
-    summariseTriggeringSources(points),
+    summariseTriggeringSources(triggering_points),
     "pointcloud (3 points), range (1 point), scan (1 point)");
 
-  // Ungrouped, with an unnamed source.
-  points = {
-    {0.1, 0.0, 0.0, "scan"}, {0.2, 0.0, 0.0, "range"}, {0.3, 0.0, 0.0, "scan"},
-    {0.4, 0.0, 0.0, ""}};
+  // A source in two groups, and an unnamed source.
+  triggering_points = {
+    {"scan", {{0.1, 0.0, 0.0}}}, {"range", {{0.2, 0.0, 0.0}}}, {"scan", {{0.3, 0.0, 0.0}}},
+    {"", {{0.4, 0.0, 0.0}}}};
   EXPECT_EQ(
-    summariseTriggeringSources(points),
+    summariseTriggeringSources(triggering_points),
     "scan (2 points), range (1 point), unnamed source (1 point)");
 }
 

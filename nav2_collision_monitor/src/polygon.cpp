@@ -164,7 +164,7 @@ int Polygon::getMinPoints() const
 
 bool Polygon::isTriggered(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-  std::vector<Point> & out_triggering_points)
+  std::vector<SourcePoints> & out_triggering_points)
 {
   const int points_inside =
     getPointsInside(sources_collision_points_map, {0.0, 0.0, 0.0}, out_triggering_points);
@@ -346,7 +346,7 @@ int Polygon::getPointsInside(
 int Polygon::getPointsInside(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
   const Pose & pose,
-  std::vector<Point> & out_triggering_points) const
+  std::vector<SourcePoints> & out_triggering_points) const
 {
   int num = 0;
 
@@ -354,7 +354,11 @@ int Polygon::getPointsInside(
   for (const auto & source_name : sources_names_) {
     const auto iter = sources_collision_points_map.find(source_name);
     if (iter != sources_collision_points_map.end()) {
-      num += getPointsInside(iter->second, pose, out_triggering_points);
+      std::vector<Point> points_inside;
+      num += getPointsInside(iter->second, pose, points_inside);
+      if (!points_inside.empty()) {
+        out_triggering_points.push_back({source_name, std::move(points_inside)});
+      }
     }
   }
 
@@ -364,13 +368,13 @@ int Polygon::getPointsInside(
 double Polygon::getCollisionTime(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
   const Velocity & velocity,
-  std::vector<Point> & out_triggering_points) const
+  std::vector<SourcePoints> & out_triggering_points) const
 {
   // Initial robot pose is {0,0} in base_footprint coordinates
   Pose pose = {0.0, 0.0, 0.0};
   Velocity vel = velocity;
   // Points inside the polygon on the current simulation step
-  std::vector<Point> step_points;
+  std::vector<SourcePoints> step_points;
 
   // Check static polygon
   if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
