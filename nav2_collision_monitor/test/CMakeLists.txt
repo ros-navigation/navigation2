@@ -1,3 +1,10 @@
+nav2_add_gtest(static_feature_map_test static_feature_map_test.cpp)
+target_link_libraries(static_feature_map_test static_feature_map)
+
+# Fixed-frame scan feature tracking
+nav2_add_gtest(static_features_test static_features_test.cpp)
+target_link_libraries(static_features_test ${monitor_library_name})
+
 # Kinematics test
 nav2_add_gtest(kinematics_test kinematics_test.cpp)
 target_link_libraries(kinematics_test
@@ -7,6 +14,8 @@ target_link_libraries(kinematics_test
 
 # Data sources test
 nav2_add_gtest(sources_test sources_test.cpp)
+target_compile_definitions(sources_test PRIVATE
+  TEST_FEATURE_FILE="${CMAKE_CURRENT_SOURCE_DIR}/poles/static_features.yaml")
 target_link_libraries(sources_test
   ${monitor_library_name}
   rclcpp::rclcpp

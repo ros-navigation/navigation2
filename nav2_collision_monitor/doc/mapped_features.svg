@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="460" viewBox="0 0 864 460"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Mapped features in Collision Monitor</title>
+  <desc id="desc">
+    Scan tags returns using PoleTracker and StaticFeatures. The active velocity polygon
+    supplies the retained point count and nearest confirmed return to StopZoneResponse.
+    StaticRecovery limits acceleration after a slowdown.
+  </desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto">
+      <path d="M0 0 L8 4 L0 8 Z" fill="#666"/>
+    </marker>
+    <style>
+      text {font: 17px Arial, sans-serif; text-anchor: middle}
+      .label {font-size: 15px; text-anchor: start}
+      .box {fill: #eee; stroke: #666; stroke-width: .8}
+      .link {fill: none; stroke: #666; stroke-width: 1; marker-end: url(#arrow)}
+    </style>
+    <path id="scan" d="M0 0 H112 V52 C68 52 49 76 0 63 Z" fill="red" stroke="#666" stroke-width=".8"/>
+    <path id="shape" d="M0 0 H164 V52 C95 52 76 76 0 63 Z" fill="#ffc000" stroke="#666" stroke-width=".8"/>
+  </defs>
+  <rect width="864" height="460" fill="white"/>
+  <rect x="16" y="85" width="580" height="287" rx="18" fill="white" stroke="#666" stroke-width=".8"/>
+  <text x="306" y="109">Collision Monitor</text>
+
+  <rect x="52" y="11" width="174" height="39" rx="6" class="box"/>
+  <text x="139" y="36">Controller Server</text>
+  <path d="M139 50 V124" class="link"/>
+  <text x="149" y="71" class="label">cmd_vel_in</text>
+
+  <use href="#shape" x="65" y="124"/>
+  <use href="#shape" x="58" y="131"/>
+  <use href="#shape" x="51" y="138"/>
+  <text x="133" y="169">VelocityPolygon</text>
+
+  <use href="#scan" x="429" y="124"/>
+  <use href="#scan" x="422" y="131"/>
+  <use href="#scan" x="415" y="138"/>
+  <text x="471" y="169">Scan</text>
+  <path d="M633 158 H541" class="link"/>
+  <text x="641" y="153" class="label">sensor_msgs/msg/LaserScan</text>
+  <text x="641" y="173" class="label">TF at scan time</text>
+  <path d="M415 158 H229" class="link"/>
+  <text x="246" y="149" class="label">Point[]</text>
+  <text x="246" y="177" class="label">confirmed_static</text>
+
+  <rect x="380" y="228" width="187" height="60" rx="7" class="box"/>
+  <text x="474" y="252">PoleTracker</text>
+  <text x="474" y="274">StaticFeatures</text>
+  <path d="M474 228 V194" class="link"/>
+  <path d="M633 258 H567" class="link"/>
+  <text x="641" y="253" class="label">static_features.poles</text>
+  <text x="641" y="273" class="label">static_features.segments</text>
+
+  <path d="M139 201 V248" class="link"/>
+  <text x="149" y="219" class="label">Stop trigger</text>
+  <text x="149" y="238" class="label">Nearest confirmed return</text>
+  <rect x="40" y="248" width="198" height="39" rx="6" class="box"/>
+  <text x="139" y="273">StopZoneResponse</text>
+  <path d="M139 287 V316" class="link"/>
+  <text x="149" y="307" class="label">Selected action</text>
+  <rect x="40" y="316" width="198" height="39" rx="6" class="box"/>
+  <text x="139" y="341">StaticRecovery</text>
+  <path d="M139 355 V403" class="link"/>
+  <text x="149" y="392" class="label">cmd_vel</text>
+  <rect x="40" y="403" width="198" height="42" rx="6" class="box"/>
+  <text x="139" y="429">Robot Base Controller</text>
+</svg>

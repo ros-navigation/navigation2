@@ -6,6 +6,7 @@ find_package(action_msgs REQUIRED)
 find_package(backward_ros REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
+find_package(nav2_collision_monitor REQUIRED)
 find_package(nav2_lifecycle_manager REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_util REQUIRED)
@@ -93,6 +94,7 @@ add_library(${library_name} SHARED
   src/nav2_panel.cpp
   src/route_tool.cpp
   src/selector.cpp
+  src/static_feature_panel.cpp
   src/utils.cpp
   src/particle_cloud_display/flat_weighted_arrows_array.cpp
   src/particle_cloud_display/particle_cloud_display.cpp
@@ -123,6 +125,7 @@ target_link_libraries(${library_name} PUBLIC
   ${QT_LIBRARIES}
 )
 target_link_libraries(${library_name} PRIVATE
+  nav2_collision_monitor::static_feature_map
   pluginlib::pluginlib
   Qt${QT_VERSION_MAJOR}::Concurrent
   yaml-cpp::yaml-cpp

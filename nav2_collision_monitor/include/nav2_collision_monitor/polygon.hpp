@@ -32,6 +32,7 @@
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "nav2_costmap_2d/footprint_subscriber.hpp"
 
+#include "nav2_collision_monitor/static_slowdown.hpp"
 #include "nav2_collision_monitor/types.hpp"
 
 using rcl_interfaces::msg::ParameterType;
@@ -102,15 +103,22 @@ public:
    */
   int getMinPoints() const;
 
+  /// Return the policy for the currently active shape.
+  const StaticObstaclePolicy & getStaticPolicy() const
+  {
+    return static_policy_;
+  }
+
   /**
    * @brief Temporal debounce for min_points trigger.
-   * @param points Input array of points to be checked.
+   * @param sources_collision_points_map Input points grouped by observation source.
+   * @param slowdown Optional accumulator for the nearest confirmed return in this zone.
    * @param out_triggering_points Output array of triggering points.
    * @return true if trigger should be considered active after debounce/hold logic.
    */
   bool isTriggered(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-    std::vector<Point> & out_triggering_points);
+    std::vector<Point> & out_triggering_points, StopZoneResponse * slowdown = nullptr);
 
   /**
    * @brief Reset temporal debounce state.
@@ -218,6 +226,12 @@ private:
   bool isTriggeredInternal(int points_inside);
 
 protected:
+  StaticObstaclePolicy static_policy_;
+
+  /// Read and validate the parent or velocity-specific policy.
+  StaticObstaclePolicy readStaticPolicy(
+    const std::string & prefix, const StaticObstaclePolicy & fallback) const;
+
   /**
    * @brief Supporting routine obtaining ROS-parameters common for all shapes
    * @param polygon_pub_topic Output name of polygon or radius subscription topic.

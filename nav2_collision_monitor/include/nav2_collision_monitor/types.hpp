@@ -57,6 +57,14 @@ struct Point
   double y;  // y-coordinate of point
   double z = 0.0;  // z-coordinate of point (0 for inherently-2D sources)
   std::string source = "";  // name of the data source
+  bool confirmed_static = false;  // Matched a configured feature over multiple scans
+
+  /// Apply the active polygon's distance threshold in the base frame.
+  bool keepForCollision(double static_keep_distance) const
+  {
+    return !confirmed_static || static_keep_distance == 0.0 ||
+           x * x + y * y <= static_keep_distance * static_keep_distance;
+  }
 };
 
 /// @brief 2D Pose
@@ -85,6 +93,7 @@ struct Action
   std::string polygon_name;
   std::vector<Point> triggering_points;
   std::string invalid_source = "";
+  double slowdown_ratio = 1.0;  // Effective fraction for a SLOWDOWN action
 };
 
 /**
