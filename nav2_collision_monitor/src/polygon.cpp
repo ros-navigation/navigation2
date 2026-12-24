@@ -361,11 +361,16 @@ int Polygon::getPointsInside(
   return num;
 }
 
-double Polygon::getCollisionTime(
+CollisionRolloutResult Polygon::getCollisionRollout(
   const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-  const Velocity & velocity,
-  std::vector<Point> & out_triggering_points) const
+  const Velocity & velocity) const
 {
+  CollisionRolloutResult result;
+  result.time_before_collision = time_before_collision_;
+  result.simulation_time_step = simulation_time_step_;
+  result.poses.reserve(
+    static_cast<std::size_t>(time_before_collision_ / simulation_time_step_) + 2);
+
   // Initial robot pose is {0,0} in base_footprint coordinates
   Pose pose = {0.0, 0.0, 0.0};
   Velocity vel = velocity;
@@ -374,11 +379,10 @@ double Polygon::getCollisionTime(
 
   // Check static polygon
   if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
-    out_triggering_points.insert(
-      out_triggering_points.end(),
-      std::make_move_iterator(step_points.begin()),
-      std::make_move_iterator(step_points.end()));
-    return 0.0;
+    result.time_of_collision = 0.0;
+    result.triggering_points = std::move(step_points);
+    result.poses.push_back(pose);
+    return result;
   }
 
   // Robot movement simulation
@@ -386,20 +390,19 @@ double Polygon::getCollisionTime(
     // Shift the robot pose towards to the vel during simulation_time_step_ time interval
     // NOTE: vel is changing during the simulation
     projectState(simulation_time_step_, pose, vel);
+    result.poses.push_back(pose);
     // If the collision occurred on this stage, return the actual time before a collision
     // as if robot was moved with given velocity
     step_points.clear();
     if (getPointsInside(sources_collision_points_map, pose, step_points) >= min_points_) {
-      out_triggering_points.insert(
-        out_triggering_points.end(),
-        std::make_move_iterator(step_points.begin()),
-        std::make_move_iterator(step_points.end()));
-      return time;
+      result.time_of_collision = time;
+      result.triggering_points = std::move(step_points);
+      return result;
     }
   }
 
   // There is no collision
-  return -1.0;
+  return result;
 }
 
 void Polygon::publish()

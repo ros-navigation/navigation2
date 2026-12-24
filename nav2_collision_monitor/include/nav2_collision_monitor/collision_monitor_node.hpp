@@ -37,6 +37,7 @@
 #include "nav2_msgs/srv/toggle.hpp"
 
 #include "nav2_collision_monitor/types.hpp"
+#include "nav2_collision_monitor/approach_visualizer.hpp"
 #include "nav2_collision_monitor/polygon.hpp"
 #include "nav2_collision_monitor/circle.hpp"
 #include "nav2_collision_monitor/velocity_polygon.hpp"
@@ -176,17 +177,17 @@ protected:
     Action & robot_action) const;
 
   /**
-   * @brief Processes APPROACH action type
+   * @brief Processes APPROACH action type.
    * @param polygon Polygon to process
-   * @param sources_collision_points_map Map containing source name as key and
-   * array of source's 2D obstacle points as value
+   * @param rollout Result of polygon->getCollisionRollout() for the desired velocity.
+   * Its triggering points are moved into robot_action if the polygon causes the action.
    * @param velocity Desired robot velocity
    * @param robot_action Output processed robot action
    * @return True if returned action is caused by current polygon, otherwise false
    */
   bool processApproach(
     const std::shared_ptr<Polygon> polygon,
-    const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+    CollisionRolloutResult & rollout,
     const Velocity & velocity,
     Action & robot_action) const;
 
@@ -247,6 +248,9 @@ protected:
   /// @brief Triggering points marker publisher (points inside the active triggering zone)
   nav2::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
     triggering_points_pub_;
+
+  /// @brief Publisher of the robot movement simulated by APPROACH polygons
+  std::unique_ptr<ApproachVisualizer> approach_visualizer_;
 
   /// @brief Enable/disable collision monitor service
   nav2::ServiceServer<nav2_msgs::srv::Toggle>::SharedPtr toggle_cm_service_;
