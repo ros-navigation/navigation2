@@ -1,0 +1,8 @@
+# Set or replace the operational geofence that a costmap is sized to.
+# The polygon is transformed into the costmap's global frame and takes effect on the
+# next costmap update cycle. At least three points are required.
+
+geometry_msgs/PolygonStamped geofence
+---
+bool success
+string message
