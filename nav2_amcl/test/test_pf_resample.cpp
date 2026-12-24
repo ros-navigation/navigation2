@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Anubhav Kalita (nixnord)
+//
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
@@ -25,7 +27,7 @@ TEST(PfResample, SkipsZeroWeightsAtExactBoundary)
   pf->w_slow = pf->w_fast = 1.0;
 
   // The first draw checks recovery. Make the second draw an exact CDF boundary.
-  constexpr long seed = 42;
+  constexpr int seed = 42;
   srand48(seed);
   (void)drand48();
   const double boundary = drand48();
