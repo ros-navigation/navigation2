@@ -242,6 +242,7 @@ void VelocitySmoother::inputCommandStampedCallback(
   command_ = *msg;
   if (msg->header.stamp.sec == 0 && msg->header.stamp.nanosec == 0) {
     last_command_time_ = now();
+    command_.header.stamp = last_command_time_;
   } else {
     last_command_time_ = msg->header.stamp;
   }
