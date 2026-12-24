@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include <condition_variable>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -161,6 +162,63 @@ TEST(WaypointFollowerTest, PhotoAtWaypoint)
 
   // plugin is not enabled, should exit
   EXPECT_TRUE(paw->processAtWaypoint(pose, 0));
+}
+
+TEST(WaypointFollowerTest, PhotoAtWaypointCreatesNestedSaveDir)
+{
+  const auto root = std::filesystem::temp_directory_path() / "nav2_photo_nested_test";
+  const auto save_dir = root / "parent" / "images";
+  std::filesystem::remove_all(root);
+
+  auto node = std::make_shared<nav2::LifecycleNode>("testPhotoNestedNode");
+  node->declare_parameter("PAW.save_dir", save_dir.string());
+
+  nav2_waypoint_follower::PhotoAtWaypoint paw;
+  paw.initialize(node, std::string("PAW"));
+  EXPECT_TRUE(std::filesystem::is_directory(save_dir));
+
+  std::filesystem::remove_all(root);
+}
+
+TEST(WaypointFollowerTest, PhotoAtWaypointReportsFailedSave)
+{
+  const auto save_dir = std::filesystem::temp_directory_path() / "nav2_photo_save_test";
+  std::filesystem::remove_all(save_dir);
+
+  auto node = std::make_shared<nav2::LifecycleNode>("testPhotoSaveNode");
+  node->declare_parameter("PAW.save_dir", save_dir.string());
+  node->declare_parameter("PAW.image_topic", std::string("photo_save_test/image"));
+  auto pub = node->create_publisher<sensor_msgs::msg::Image>("photo_save_test/image");
+  pub->on_activate();
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(node->get_node_base_interface());
+
+  nav2_waypoint_follower::PhotoAtWaypoint paw;
+  paw.initialize(node, std::string("PAW"));
+
+  sensor_msgs::msg::Image msg;
+  msg.encoding = "rgb8";
+  msg.height = 2;
+  msg.width = 2;
+  msg.step = 6;
+  msg.data.assign(12, 100);
+
+  // Once an image is received, the photo is saved
+  geometry_msgs::msg::PoseStamped pose;
+  bool saved = false;
+  rclcpp::WallRate r(20);
+  for (int i = 0; i < 100 && !saved; ++i) {
+    pub->publish(msg);
+    r.sleep();
+    executor.spin_some();
+    saved = paw.processAtWaypoint(pose, 0);
+  }
+  ASSERT_TRUE(saved);
+  EXPECT_TRUE(std::filesystem::exists(save_dir / "0_0.png"));
+
+  // The photo cannot be saved anymore, this must not be reported as a success
+  std::filesystem::remove_all(save_dir);
+  EXPECT_FALSE(paw.processAtWaypoint(pose, 0));
 }
 
 int main(int argc, char ** argv)
