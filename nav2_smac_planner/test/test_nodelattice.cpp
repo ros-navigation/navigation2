@@ -447,6 +447,71 @@ TEST(NodeLatticeTest, test_node_lattice_custom_footprint)
   delete costmap;
 }
 
+TEST(NodeLatticeTest, test_rotation_in_place_checks_swept_corners)
+{
+  auto lnode = std::make_shared<nav2::LifecycleNode>("test");
+  nav2_smac_planner::SearchInfo info;
+  info.minimum_turning_radius = 0.5;
+  info.lattice_filepath = nav2::get_package_share_directory("nav2_smac_planner") +
+    "/sample_primitives/5cm_resolution/0.5m_turning_radius/diff/output.json";
+  nav2_smac_planner::AStarAlgorithm<nav2_smac_planner::NodeLattice> a_star(
+    nav2_smac_planner::MotionModel::STATE_LATTICE, info);
+  int max_iterations = 10000;
+  int terminal_checking_interval = 5000;
+  a_star.initialize(
+    false, max_iterations, std::numeric_limits<int>::max(), terminal_checking_interval, 120.0, 401,
+    16);
+
+  nav2_costmap_2d::Costmap2D costmap(80, 80, 0.05, 0.0, 0.0, 0);
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>();
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+  *costmap_ros->getCostmap() = costmap;
+  nav2_smac_planner::GridCollisionChecker checker(costmap_ros, 72, lnode);
+
+  // Long and thin, so that it only touches the obstacle midway through the rotation
+  nav2_costmap_2d::Footprint footprint;
+  for (const auto & [x, y] : std::vector<std::pair<double, double>>{
+    {1.0, 0.05}, {1.0, -0.05}, {-0.1, -0.05}, {-0.1, 0.05}})
+  {
+    geometry_msgs::msg::Point p;
+    p.x = x;
+    p.y = y;
+    footprint.push_back(p);
+  }
+  checker.setFootprint(footprint, false, 0.0);
+  a_star.setCollisionChecker(&checker);
+  auto ctx = a_star.getContext();
+
+  nav2_smac_planner::NodeLattice start(0, ctx);
+  start.pose = nav2_smac_planner::NodeLattice::Coordinates(20.5, 20.5, 0.0);
+  unsigned int direction_change_index = 0;
+  auto primitives = ctx->motion_table.getMotionPrimitives(&start, direction_change_index);
+  int rotations = 0;
+  for (auto * primitive : primitives) {
+    if (primitive->trajectory_length > 1e-4) {
+      continue;
+    }
+    ++rotations;
+    const double from = ctx->motion_table.getAngleFromBin(primitive->start_angle);
+    const double to = ctx->motion_table.getAngleFromBin(primitive->end_angle);
+    const double middle = from + std::remainder(to - from, 2.0 * M_PI) / 2.0;
+    const unsigned int mx = 20.5 + 18.0 * std::cos(middle), my = 20.5 + 18.0 * std::sin(middle);
+
+    nav2_smac_planner::NodeLattice free(1, ctx), blocked(1, ctx);
+    free.pose = blocked.pose = nav2_smac_planner::NodeLattice::Coordinates(
+      20.5, 20.5, primitive->end_angle);
+    EXPECT_TRUE(free.isNodeValid(false, &checker, primitive, false));
+    costmap_ros->getCostmap()->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+    // Valid at the end of the rotation, but not on the way
+    EXPECT_FALSE(
+      checker.inCollision(20.5, 20.5, static_cast<float>(
+        std::fmod(to + 2.0 * M_PI, 2.0 * M_PI) / (2.0 * M_PI / 72.0)), false));
+    EXPECT_FALSE(blocked.isNodeValid(false, &checker, primitive, false));
+    costmap_ros->getCostmap()->setCost(mx, my, nav2_costmap_2d::FREE_SPACE);
+  }
+  EXPECT_EQ(rotations, 2);
+}
+
 TEST(NodeLatticeTest, test_node_lattice_traversal_costs)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("test");

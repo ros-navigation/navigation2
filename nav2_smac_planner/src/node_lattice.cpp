@@ -254,8 +254,28 @@ bool NodeLattice::isNodeValid(
   // Set the cost of a node to the highest cost across the primitive
   float max_cell_cost = collision_checker->getCost();
 
-  // If valid motion primitives are set, check intermediary poses > 1 cell apart
-  if (motion_primitive) {
+  if (motion_primitive && motion_primitive->trajectory_length < 1e-4) {
+    // A rotation in place does not move the center, but sweeps the corners of the footprint:
+    // check each heading of the collision checker between the start and the end
+    const double start = _ctx->motion_table.getAngleFromBin(motion_primitive->start_angle);
+    const double end = _ctx->motion_table.getAngleFromBin(motion_primitive->end_angle);
+    const double rotation = std::remainder(end - start, 2.0 * M_PI);
+    const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(rotation) / bin_size)));
+    for (int i = 0; i < steps; ++i) {
+      const double heading = std::fmod(
+        start + rotation * i / steps + (is_backwards ? M_PI : 0.0) + 2.0 * M_PI, 2.0 * M_PI);
+      if (collision_checker->inCollision(
+          this->pose.x, this->pose.y, heading / bin_size /*bin in collision checker*/,
+          traverse_unknown))
+      {
+        _is_node_valid = false;
+        _cell_cost = std::max(max_cell_cost, collision_checker->getCost());
+        return false;
+      }
+      max_cell_cost = std::max(max_cell_cost, collision_checker->getCost());
+    }
+  } else if (motion_primitive) {
+    // If valid motion primitives are set, check intermediary poses > 1 cell apart
     const float & grid_resolution = _ctx->motion_table.lattice_metadata.grid_resolution;
     const float & resolution_diag_sq = 2.0 * grid_resolution * grid_resolution;
     MotionPose last_pose(1e9, 1e9, 1e9, TurnDirection::UNKNOWN);
