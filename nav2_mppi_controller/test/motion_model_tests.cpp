@@ -380,6 +380,26 @@ TEST(MotionModelTests, ClampRawControlsRewritesRawCommand)
   EXPECT_TRUE(state.cwz.col(1).isApproxToConstant(2.0f));
 }
 
+TEST(MotionModelTests, ZeroVelocityUsesSymmetricAccelerationLimits)
+{
+  models::State state;
+  state.reset(1, 2);
+
+  // The reverse acceleration limit is intentionally larger than the forward
+  // limit. Starting from rest must still use the configured forward limit.
+  models::ControlConstraints constraints{
+    100.0f, -100.0f, 100.0f, 100.0f, 1.0f, -4.0f, 1.0f, -4.0f, 1.0f};
+  OmniMotionModel model;
+  model.setConstraints(constraints, 0.05f, 0.0f, 0.0f, 0.0f, false);
+
+  state.cvx.col(0).setConstant(0.5f);
+  state.cvy.col(0).setConstant(0.5f);
+  model.predict(state);
+
+  EXPECT_TRUE(state.vx.col(1).isApproxToConstant(0.05f));
+  EXPECT_TRUE(state.vy.col(1).isApproxToConstant(0.05f));
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
