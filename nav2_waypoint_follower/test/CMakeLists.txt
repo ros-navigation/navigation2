@@ -24,3 +24,14 @@ target_link_libraries(test_dynamic_parameters
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
 )
+
+# Test goal index validation
+nav2_add_gtest(test_goal_index
+  test_goal_index.cpp
+)
+target_link_libraries(test_goal_index
+  ${library_name}
+  nav2_msgs::nav2_msgs
+  rclcpp::rclcpp
+  rclcpp_action::rclcpp_action
+)
