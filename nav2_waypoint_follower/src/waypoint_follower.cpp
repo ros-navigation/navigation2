@@ -207,6 +207,21 @@ void WaypointFollower::followWaypointsHandler(
   uint32_t goal_index = goal->goal_index;
   bool new_goal = true;
 
+  auto terminate_on_invalid_goal_index = [&]() {
+      result->error_code =
+        nav2_msgs::action::FollowWaypoints::Result::NO_VALID_WAYPOINTS;
+      result->error_msg =
+        "Goal index " + std::to_string(goal_index) + " is out of range for a list of " +
+        std::to_string(poses.size()) + " waypoints.";
+      RCLCPP_ERROR(get_logger(), "%s", result->error_msg.c_str());
+      action_server->terminate_current(result);
+    };
+
+  if (goal_index >= poses.size()) {
+    terminate_on_invalid_goal_index();
+    return;
+  }
+
   while (rclcpp::ok()) {
     // Check if asked to stop processing action
     if (action_server->is_cancel_requested()) {
@@ -237,6 +252,15 @@ void WaypointFollower::followWaypointsHandler(
       no_of_loops = goal->number_of_loops;
       current_loop_no = 0;
       result->missed_waypoints.clear();
+      if (goal_index >= poses.size()) {
+        // Stop navigating to the waypoint of the goal that was preempted
+        auto cancel_future = nav_to_pose_client_->async_cancel_all_goals();
+        callback_group_executor_.spin_until_future_complete(cancel_future);
+        // for result callback processing
+        callback_group_executor_.spin_some();
+        terminate_on_invalid_goal_index();
+        return;
+      }
       new_goal = true;
     }
 
