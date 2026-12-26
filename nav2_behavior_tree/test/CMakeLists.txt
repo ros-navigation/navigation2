@@ -1,3 +1,8 @@
+nav2_add_gtest(test_bt_action_server test_bt_action_server.cpp)
+target_link_libraries(test_bt_action_server ${library_name})
+target_compile_definitions(test_bt_action_server PRIVATE
+  TEST_BT_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/behavior_trees")
+
 nav2_add_gtest(test_bt_utils test_bt_utils.cpp)
 target_link_libraries(test_bt_utils
   ${library_name}

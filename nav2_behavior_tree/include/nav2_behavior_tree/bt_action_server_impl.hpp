@@ -448,7 +448,10 @@ void BtActionServer<ActionT, NodeT>::executeCallback()
   // an indication that the action is complete.
   auto result = std::make_shared<typename ActionT::Result>();
 
-  populateErrorCode(result);
+  // A successful tree may still have errors on the blackboard from recovered failures.
+  if (rc != nav2_behavior_tree::BtStatus::SUCCEEDED) {
+    populateErrorCode(result);
+  }
 
   on_completion_callback_(result, rc);
 
