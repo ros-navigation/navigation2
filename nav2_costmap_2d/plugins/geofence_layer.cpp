@@ -113,9 +113,9 @@ GeofenceLayer::onInitialize()
   if (polygon.empty() || polygon == "[]") {
     configured_polygon_ = polygon;
   } else {
-    loadPolygon(polygon, enabled_);
+    loadPolygon(polygon);
   }
-  setCurrent(!pending_bounds_);
+  setCurrent(!enabled_ || !resize_pending_);
 
   // The costmap executor can dispatch requests until cleanup, even while inactive.
   set_fence_service_ = node->create_service<nav2_msgs::srv::SetFence>(
@@ -125,7 +125,7 @@ GeofenceLayer::onInitialize()
 }
 
 void
-GeofenceLayer::loadPolygon(const std::string & polygon, bool enabled)
+GeofenceLayer::loadPolygon(const std::string & polygon)
 {
   WorldBounds bounds;
   std::string reason;
@@ -137,9 +137,8 @@ GeofenceLayer::loadPolygon(const std::string & polygon, bool enabled)
   if (!computeMapGeometry(bounds, geometry, reason)) {
     throw std::runtime_error{"Invalid fence_polygon: " + reason};
   }
-  if (enabled) {
-    pending_bounds_ = bounds;
-  }
+  fence_bounds_ = bounds;
+  resize_pending_ = true;
   configured_polygon_ = polygon;
 }
 
@@ -157,10 +156,11 @@ GeofenceLayer::activate()
   const auto polygon = node->get_parameter(name_ + ".fence_polygon").as_string();
   // Replaying an unchanged parameter would undo a later service request.
   if (polygon != configured_polygon_) {
-    if (!enabled) {
-      throw std::runtime_error{"Cannot update fence_polygon while GeofenceLayer is disabled"};
+    try {
+      loadPolygon(polygon);
+    } catch (const std::runtime_error & e) {
+      RCLCPP_ERROR(logger_, "%s. Ignoring fence update.", e.what());
     }
-    loadPolygon(polygon, enabled);
   }
 
   on_set_params_handler_ = node->add_on_set_parameters_callback(
@@ -169,11 +169,8 @@ GeofenceLayer::activate()
     std::bind(&GeofenceLayer::updateParametersCallback, this, std::placeholders::_1));
   std::lock_guard<Costmap2D::mutex_t> lock(*layered_costmap_->getCostmap()->getMutex());
   enabled_ = enabled;
-  if (!enabled_) {
-    pending_bounds_.reset();
-  }
   active_ = true;
-  setCurrent(!pending_bounds_);
+  setCurrent(!enabled_ || !resize_pending_);
 }
 
 void
@@ -183,7 +180,6 @@ GeofenceLayer::deactivate()
     std::lock_guard<Costmap2D::mutex_t> lock(*layered_costmap_->getCostmap()->getMutex());
     ++activation_;
     active_ = false;
-    pending_bounds_.reset();
     setCurrent(true);
   }
   auto node = node_.lock();
@@ -239,7 +235,8 @@ GeofenceLayer::setFenceCallback(
   }
   MapGeometry geometry;
   if (computeMapGeometry(bounds, geometry, response->message)) {
-    pending_bounds_ = bounds;
+    fence_bounds_ = bounds;
+    resize_pending_ = true;
     setCurrent(false);
     response->success = true;
     response->message = "Costmap bounds accepted";
@@ -287,19 +284,27 @@ GeofenceLayer::computeBounds(
 }
 
 void
+GeofenceLayer::matchSize()
+{
+  if (fence_bounds_) {
+    resize_pending_ = true;
+    setCurrent(!active_ || !enabled_);
+  }
+}
+
+void
 GeofenceLayer::updateBounds(
   double, double, double,
   double * min_x, double * min_y, double * max_x, double * max_y)
 {
-  if (!active_ || !enabled_ || !pending_bounds_) {
+  if (!active_ || !enabled_ || !resize_pending_) {
     return;
   }
   // Resolution and size ownership can change while a request is pending.
-  const auto bounds = *pending_bounds_;
-  pending_bounds_.reset();
   MapGeometry geometry;
   std::string reason;
-  if (!computeMapGeometry(bounds, geometry, reason)) {
+  if (!computeMapGeometry(*fence_bounds_, geometry, reason)) {
+    resize_pending_ = false;
     RCLCPP_WARN(logger_, "%s", reason.c_str());
     setCurrent(true);
     return;
@@ -323,6 +328,8 @@ GeofenceLayer::updateBounds(
     *max_x = std::max(*max_x, geometry.origin_x + master->getSizeInMetersX());
     *max_y = std::max(*max_y, geometry.origin_y + master->getSizeInMetersY());
   }
+  // resizeMap() calls matchSize() on this layer too.
+  resize_pending_ = false;
   setCurrent(true);
 }
 
@@ -357,12 +364,6 @@ GeofenceLayer::validateParameterUpdatesCallback(const std::vector<rclcpp::Parame
     return result;
   }
   std::lock_guard<Costmap2D::mutex_t> lock(*layered_costmap_->getCostmap()->getMutex());
-  const bool will_be_enabled = enabled ? enabled->as_bool() : enabled_;
-  if (!will_be_enabled) {
-    result.successful = false;
-    result.reason = "GeofenceLayer is disabled";
-    return result;
-  }
   MapGeometry geometry;
   result.successful = computeMapGeometry(bounds, geometry, result.reason);
   return result;
@@ -389,13 +390,12 @@ GeofenceLayer::updateParametersCallback(const std::vector<rclcpp::Parameter> & p
   if (enabled) {
     enabled_ = enabled->as_bool();
   }
-  if (!enabled_) {
-    pending_bounds_.reset();
-  } else if (polygon) {
+  if (polygon) {
     configured_polygon_ = polygon->as_string();
-    pending_bounds_ = bounds;
+    fence_bounds_ = bounds;
+    resize_pending_ = true;
   }
-  setCurrent(!pending_bounds_);
+  setCurrent(!enabled_ || !resize_pending_);
 }
 
 }  // namespace nav2_costmap_2d

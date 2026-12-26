@@ -34,11 +34,11 @@ namespace nav2_costmap_2d
 
 /**
  * @brief Size a non-rolling costmap to the bounding box of a supplied polygon.
- * Load first so later layers see the new grid. A request resizes the map once,
+ * Load first so later layers see the new grid. The layer restores the fence after a resize
  * without locking its size or marking obstacles. The upper grid edges are exclusive.
  * The read-only max_cells parameter limits each grid (default 16,777,216 cells).
  * An empty startup polygon leaves the map unchanged. Changes made while inactive
- * are checked on activation. Disabling the layer discards pending requests.
+ * are checked on activation. Disabled layers retain the fence until enabled.
  */
 class GeofenceLayer : public Layer
 {
@@ -48,8 +48,8 @@ public:
 
   void onInitialize() override;
   void activate() override;
-  /// Discard unapplied requests without changing the current grid.
   void deactivate() override;
+  void matchSize() override;
 
   void reset() override {}
   bool isClearable() override {return false;}
@@ -69,7 +69,7 @@ protected:
 
 private:
   /// Check configured bounds before startup or after an inactive parameter change.
-  void loadPolygon(const std::string & polygon, bool enabled);
+  void loadPolygon(const std::string & polygon);
 
   /// Validate the complete parameter transaction without changing the pending request.
   rcl_interfaces::msg::SetParametersResult validateParameterUpdatesCallback(
@@ -107,7 +107,8 @@ private:
     const WorldBounds & bounds, MapGeometry & geometry, std::string & reason) const;
 
   bool active_{false};
-  std::optional<WorldBounds> pending_bounds_;
+  std::optional<WorldBounds> fence_bounds_;
+  bool resize_pending_{false};
   uint64_t activation_{0};
   int64_t max_cells_{0};
   std::string configured_polygon_;
