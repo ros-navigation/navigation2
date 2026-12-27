@@ -194,7 +194,9 @@ public:
   explicit TrackingClient(const std::string & action_name)
   : node_(std::make_shared<rclcpp::Node>(action_name + "_client")),
     client_(rclcpp_action::create_client<ActionT>(node_, action_name))
-  {}
+  {
+    executor_.add_node(node_);
+  }
 
   void sendGoal(
     const typename ActionT::Goal & goal,
@@ -213,7 +215,7 @@ public:
       };
     auto future = client_->async_send_goal(goal, options);
     ASSERT_EQ(
-      rclcpp::spin_until_future_complete(node_, future, std::chrono::seconds(5)),
+      executor_.spin_until_future_complete(future, std::chrono::seconds(5)),
       rclcpp::FutureReturnCode::SUCCESS);
     goal_handle_ = future.get();
     ASSERT_NE(goal_handle_, nullptr);
@@ -226,7 +228,7 @@ public:
       if (!feedback.empty() && feedback.back().next_node_id == node_id) {
         return true;
       }
-      rclcpp::spin_some(node_);
+      executor_.spin_some();
       rclcpp::sleep_for(std::chrono::milliseconds(5));
     }
     return false;
@@ -235,7 +237,7 @@ public:
   typename GoalHandle::WrappedResult getResult()
   {
     auto future = client_->async_get_result(goal_handle_);
-    if (rclcpp::spin_until_future_complete(node_, future, std::chrono::seconds(5)) !=
+    if (executor_.spin_until_future_complete(future, std::chrono::seconds(5)) !=
       rclcpp::FutureReturnCode::SUCCESS)
     {
       throw std::runtime_error("No result received");
@@ -252,6 +254,7 @@ public:
 
 protected:
   rclcpp::Node::SharedPtr node_;
+  rclcpp::executors::SingleThreadedExecutor executor_;
   typename rclcpp_action::Client<ActionT>::SharedPtr client_;
   typename GoalHandle::SharedPtr goal_handle_;
 };
