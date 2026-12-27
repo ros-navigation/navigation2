@@ -9,6 +9,7 @@ set(TEST_NAMES
   utils_test
   critic_manager_test
   optimizer_unit_tests
+  closed_loop_test
 )
 
 foreach(name IN LISTS TEST_NAMES)
