@@ -61,6 +61,7 @@ This process is then repeated a number of times and returns a converged solution
  | regenerate_noises          | bool   | Default false. Whether to regenerate noises each iteration or use single noise distribution computed on initialization and reset. Practically, this is found to work fine since the trajectories are being sampled stochastically from a normal distribution and reduces compute jittering at run-time due to thread wake-ups to resample normal distribution. |
  | publish_optimal_trajectory | bool   | Publishes the full optimal trajectory sequence each control iteration for downstream  control systems, collision checkers, etc to have context beyond the next timestep. |
  | open_loop        | bool    | Default false. Useful when using low accelerations and when wheel odometry's latency causes issues in initial state estimation. |
+ | feedback_delay   | double  | Default 0.0. How old (s) the measured speed is compared to the commands, from the reaction time of the robot and the averaging of the odometry (about half of `odom_duration` of the controller server). MPPI plans from the last command, as far as the robot can have followed it in this time. Set it when using low accelerations: without it, the delay limits how fast the robot speeds up. Unlike `open_loop`, MPPI still notices when the robot does not follow. Not used with `open_loop`. |
 
 #### Trajectory Visualizer
  | Parameter             | Type   | Definition                                                                                                  |
