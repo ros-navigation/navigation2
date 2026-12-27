@@ -386,6 +386,24 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     linear_vel, sign);
   EXPECT_NEAR(linear_vel, 0.05, 0.01);  // min out on min approach velocity
 
+  // Approach with a constant deceleration, which replaces the velocity scaling
+  ctrl->activate();  // to receive parameter updates
+  node->set_parameter(rclcpp::Parameter(name + ".approach_linear_decel", 0.25));
+  auto approachVel = [&](double dist_left) {
+      auto path = path_utils::generate_path(
+        geometry_msgs::msg::PoseStamped(), 0.05, {
+      std::make_unique<path_utils::Straight>(dist_left)
+      });
+      double vel = 0.5;
+      double forward = 1.0;
+      ctrl->applyConstraintsWrapper(0.0, curr_speed, pose_cost, path, vel, forward);
+      return vel;
+    };
+  EXPECT_NEAR(approachVel(1.0), 0.5, 1e-6);  // Stopping takes 0.5 m, so no slow down yet
+  EXPECT_NEAR(approachVel(0.4), std::sqrt(2.0 * 0.25 * 0.4), 0.01);
+  EXPECT_NEAR(approachVel(0.1), std::sqrt(2.0 * 0.25 * 0.1), 0.01);
+  EXPECT_NEAR(approachVel(0.0), 0.05, 1e-6);  // Never below the min approach velocity
+
   // now try with cost regulation (turn off velocity and only cost)
   // ctrl->setCostRegulationScaling();
   // ctrl->resetVelocityRegulationScaling();
