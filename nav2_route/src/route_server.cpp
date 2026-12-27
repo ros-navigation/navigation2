@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License. Reserved.
 
+#include <algorithm>
+
 #include "nav2_route/route_server.hpp"
 
 using std::placeholders::_1;
@@ -48,6 +50,11 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
     std::bind(&RouteServer::computeAndTrackRoute, this),
     nullptr, std::chrono::milliseconds(500), true);
 
+  track_precomputed_route_server_ = create_action_server<TrackPrecomputedRoute>(
+    "track_precomputed_route",
+    std::bind(&RouteServer::trackPrecomputedRoute, this),
+    nullptr, std::chrono::milliseconds(500), true);
+
   set_graph_service_ = node->create_service<nav2_msgs::srv::SetRouteGraph>(
     std::string(node->get_name()) + "/set_route_graph",
     std::bind(
@@ -82,8 +89,7 @@ RouteServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
 
     route_tracker_ = std::make_shared<RouteTracker>();
     route_tracker_->configure(
-      node, transform_manager_, costmap_subscriber_, compute_and_track_route_server_, route_frame_,
-        base_frame_);
+      node, transform_manager_, costmap_subscriber_, route_frame_, base_frame_);
 
     path_converter_ = std::make_shared<PathConverter>();
     path_converter_->configure(node);
@@ -101,6 +107,7 @@ RouteServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
   RCLCPP_INFO(get_logger(), "Activating");
   compute_route_server_->activate();
   compute_and_track_route_server_->activate();
+  track_precomputed_route_server_->activate();
   graph_vis_publisher_->on_activate();
   graph_vis_publisher_->publish(utils::toMsg(graph_, route_frame_, this->now()));
   route_publisher_->on_activate();
@@ -114,6 +121,7 @@ RouteServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   RCLCPP_INFO(get_logger(), "Deactivating");
   compute_route_server_->deactivate();
   compute_and_track_route_server_->deactivate();
+  track_precomputed_route_server_->deactivate();
   graph_vis_publisher_->on_deactivate();
   route_publisher_->on_deactivate();
   destroyBond();
@@ -126,6 +134,7 @@ RouteServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   RCLCPP_INFO(get_logger(), "Cleaning up");
   compute_route_server_.reset();
   compute_and_track_route_server_.reset();
+  track_precomputed_route_server_.reset();
   set_graph_service_.reset();
   graph_loader_.reset();
   route_planner_.reset();
@@ -205,6 +214,15 @@ void RouteServer::populateActionResult(
   result->execution_duration = execution_duration;
 }
 
+void RouteServer::populateActionResult(
+  std::shared_ptr<TrackPrecomputedRoute::Result> result,
+  const Route &,
+  const nav_msgs::msg::Path &,
+  const rclcpp::Duration & execution_duration)
+{
+  result->execution_duration = execution_duration;
+}
+
 template<typename GoalT>
 Route RouteServer::findRoute(
   const std::shared_ptr<const GoalT> goal,
@@ -241,22 +259,93 @@ Route RouteServer::findRoute(
   return goal_intent_extractor_->pruneStartandGoal(route, goal, rerouting_info);
 }
 
+Route RouteServer::findRoute(
+  const std::shared_ptr<const TrackPrecomputedRouteGoal> goal,
+  ReroutingState & rerouting_info)
+{
+  // The route is only looked up again without a new goal if an operation requested a reroute
+  if (!rerouting_info.first_time) {
+    std::string msg = "Rerouting was requested, but precomputed routes are not replanned.";
+    for (const unsigned int id : rerouting_info.blocked_ids) {
+      msg += " Edge " + std::to_string(id) + " is blocked.";
+    }
+    throw nav2_core::OperationFailed(msg);
+  }
+  rerouting_info.first_time = false;
+
+  const auto & nodes = goal->route.nodes;
+  const auto & edges = goal->route.edges;
+  if (nodes.size() != edges.size() + 1) {
+    throw nav2_core::NoValidRouteCouldBeFound(
+            "Route must have one more node than edges, but has " + std::to_string(nodes.size()) +
+            " nodes and " + std::to_string(edges.size()) + " edges.");
+  }
+
+  const auto start = id_to_graph_map_.find(nodes.front().nodeid);
+  if (start == id_to_graph_map_.end()) {
+    throw nav2_core::NoValidRouteCouldBeFound(
+            "Start node " + std::to_string(nodes.front().nodeid) + " is not in the graph.");
+  }
+
+  Route route;
+  route.route_cost = goal->route.route_cost;
+  route.start_node = &graph_.at(start->second);
+
+  NodePtr node = route.start_node;
+  for (size_t i = 0; i != edges.size(); i++) {
+    const unsigned int edge_id = edges[i].edgeid;
+    const unsigned int end_id = nodes[i + 1].nodeid;
+    auto edge = std::find_if(
+      node->neighbors.begin(), node->neighbors.end(), [&](const DirectionalEdge & neighbor) {
+        return neighbor.edgeid == edge_id && neighbor.end->nodeid == end_id;
+      });
+    if (edge == node->neighbors.end()) {
+      throw nav2_core::NoValidRouteCouldBeFound(
+              "Edge " + std::to_string(edge_id) + " does not connect node " +
+              std::to_string(node->nodeid) + " to node " + std::to_string(end_id) + ".");
+    }
+    route.edges.push_back(&(*edge));
+    node = edge->end;
+  }
+
+  // If preempted along an edge which leads into the new route, continue tracking that edge.
+  // As when rerouting, it is then not part of the route itself.
+  EdgePtr & curr_edge = rerouting_info.curr_edge;
+  if (!route.edges.empty() && route.edges.front() == curr_edge) {
+    route.start_node = curr_edge->end;
+    route.edges.erase(route.edges.begin());
+  } else if (curr_edge && curr_edge->end != route.start_node) {
+    curr_edge = nullptr;
+  }
+
+  if (curr_edge) {
+    rerouting_info.closest_pt_on_edge = utils::findClosestPoint(
+      route_tracker_->getRobotPose(), curr_edge->start->coords, curr_edge->end->coords);
+  }
+
+  return route;
+}
+
 template<typename ActionT>
 void
 RouteServer::processRouteRequest(
   typename nav2::SimpleActionServer<ActionT>::SharedPtr & action_server)
 {
   std::shared_lock<std::shared_mutex> graph_lock(graph_mutex_);
+  std::unique_lock<std::mutex> tracking_lock(tracking_mutex_, std::defer_lock);
   auto goal = action_server->get_current_goal();
   auto result = std::make_shared<typename ActionT::Result>();
   ReroutingState rerouting_info;
   auto start_time = this->now();
 
-  if (std::is_same<ActionT, ComputeAndTrackRoute>::value) {
-    route_tracker_->reset();
-  }
-
   try {
+    if constexpr (!std::is_same<ActionT, ComputeRoute>::value) {
+      if (!tracking_lock.try_lock()) {
+        throw nav2_core::RouteException("Another action is already tracking a route.");
+      }
+      route_tracker_->reset();
+    }
+
     while (rclcpp::ok()) {
       if (!isRequestValid<ActionT>(action_server)) {
         return;
@@ -265,7 +354,11 @@ RouteServer::processRouteRequest(
       if (action_server->is_preempt_requested()) {
         RCLCPP_INFO(get_logger(), "Computing new preempted route to goal.");
         goal = action_server->accept_pending_goal();
+        const EdgePtr curr_edge = rerouting_info.curr_edge;
         rerouting_info.reset();
+        if constexpr (std::is_same<ActionT, TrackPrecomputedRoute>::value) {
+          rerouting_info.curr_edge = curr_edge;
+        }
       }
 
       // Find the route
@@ -276,9 +369,9 @@ RouteServer::processRouteRequest(
       publishRoute(route);
       auto path = path_converter_->densify(route, rerouting_info, route_frame_, this->now());
 
-      if (std::is_same<ActionT, ComputeAndTrackRoute>::value) {
+      if constexpr (!std::is_same<ActionT, ComputeRoute>::value) {
         // blocks until re-route requested or task completion, publishes feedback
-        switch (route_tracker_->trackRoute(route, path, rerouting_info)) {
+        switch (route_tracker_->trackRoute(route, path, rerouting_info, action_server)) {
           case TrackerResult::COMPLETED:
             populateActionResult(result, route, path, this->now() - start_time);
             action_server->succeeded_current(result);
@@ -328,7 +421,7 @@ RouteServer::processRouteRequest(
     result->error_msg = ex.what();
     action_server->terminate_current(result);
   } catch (nav2_core::OperationFailed & ex) {
-    // A special case since Operation Failed is only in Compute & Track
+    // A special case since Operation Failed is only in the tracking
     // actions, specifying it to allow otherwise fully shared code
     exceptionWarning(goal, ex);
     result->error_code = ComputeAndTrackRoute::Result::OPERATION_FAILED;
@@ -359,6 +452,13 @@ RouteServer::computeAndTrackRoute()
 {
   RCLCPP_INFO(get_logger(), "Computing and tracking route to goal.");
   processRouteRequest<ComputeAndTrackRoute>(compute_and_track_route_server_);
+}
+
+void
+RouteServer::trackPrecomputedRoute()
+{
+  RCLCPP_INFO(get_logger(), "Tracking precomputed route.");
+  processRouteRequest<TrackPrecomputedRoute>(track_precomputed_route_server_);
 }
 
 void RouteServer::setRouteGraph(
@@ -418,10 +518,21 @@ void RouteServer::exceptionWarning(
     goal->goal.pose.position.x, goal->goal.pose.position.y, goal->goal_id, ex.what());
 }
 
+void RouteServer::exceptionWarning(
+  const std::shared_ptr<const TrackPrecomputedRouteGoal> goal,
+  const std::exception & ex)
+{
+  RCLCPP_WARN(
+    get_logger(), "Route server failed on precomputed route with %zu nodes and %zu edges: \"%s\"",
+    goal->route.nodes.size(), goal->route.edges.size(), ex.what());
+}
+
 template bool RouteServer::isRequestValid<RouteServer::ComputeRoute>(
   nav2::SimpleActionServer<RouteServer::ComputeRoute>::SharedPtr & action_server);
 template bool RouteServer::isRequestValid<RouteServer::ComputeAndTrackRoute>(
   nav2::SimpleActionServer<RouteServer::ComputeAndTrackRoute>::SharedPtr & action_server);
+template bool RouteServer::isRequestValid<RouteServer::TrackPrecomputedRoute>(
+  nav2::SimpleActionServer<RouteServer::TrackPrecomputedRoute>::SharedPtr & action_server);
 template Route RouteServer::findRoute<RouteServer::ComputeRouteGoal>(
   const std::shared_ptr<const RouteServer::ComputeRouteGoal> goal,
   ReroutingState & rerouting_info);
@@ -432,6 +543,8 @@ template void RouteServer::processRouteRequest<RouteServer::ComputeRoute>(
   nav2::SimpleActionServer<RouteServer::ComputeRoute>::SharedPtr & action_server);
 template void RouteServer::processRouteRequest<RouteServer::ComputeAndTrackRoute>(
   nav2::SimpleActionServer<RouteServer::ComputeAndTrackRoute>::SharedPtr & action_server);
+template void RouteServer::processRouteRequest<RouteServer::TrackPrecomputedRoute>(
+  nav2::SimpleActionServer<RouteServer::TrackPrecomputedRoute>::SharedPtr & action_server);
 template void RouteServer::exceptionWarning<RouteServer::ComputeRouteGoal>(
   const std::shared_ptr<const RouteServer::ComputeRouteGoal> goal,
   const std::exception & ex);

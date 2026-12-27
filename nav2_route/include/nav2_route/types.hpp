@@ -302,14 +302,16 @@ struct ReroutingState
   std::vector<unsigned int> blocked_ids;
 
   // Used to determine if this is the first planning iteration in the goal intent extractor
-  // to bypass pruning. Fully managed in the goal intent extractor.
+  // to bypass pruning. Managed by whichever finds the route: the goal intent extractor when
+  // planning, or the route server for precomputed routes.
   bool first_time{true};
 
   // Used to mark current edge being tracked by the route, if progress was made before rerouting.
   // It is reset in the goal intent extractor if the previous progressed edge is different from
   // the new edge from planning. Otherwise, used in the path converter to create new dense path
   // with partial progress information and in the tracker to seed the state to continue.
-  // It is managed by both the goal intent extractor and the route tracker.
+  // It is managed by both the goal intent extractor and the route tracker, or the route server
+  // for precomputed routes, which also use it to continue along the current edge when preempted.
   EdgePtr curr_edge{nullptr};
   Coordinates closest_pt_on_edge;
 

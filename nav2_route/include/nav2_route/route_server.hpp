@@ -30,6 +30,7 @@
 #include "nav2_ros_common/service_server.hpp"
 #include "nav2_msgs/action/compute_route.hpp"
 #include "nav2_msgs/action/compute_and_track_route.hpp"
+#include "nav2_msgs/action/track_precomputed_route.hpp"
 #include "nav2_msgs/msg/route.hpp"
 #include "nav2_msgs/msg/route_node.hpp"
 #include "nav2_msgs/srv/set_route_graph.hpp"
@@ -64,6 +65,12 @@ public:
   using ComputeAndTrackRouteFeedback = ComputeAndTrackRoute::Feedback;
   using ComputeAndTrackRouteResult = ComputeAndTrackRoute::Result;
   using ComputeAndTrackRouteServer = nav2::SimpleActionServer<ComputeAndTrackRoute>;
+
+  using TrackPrecomputedRoute = nav2_msgs::action::TrackPrecomputedRoute;
+  using TrackPrecomputedRouteGoal = TrackPrecomputedRoute::Goal;
+  using TrackPrecomputedRouteFeedback = TrackPrecomputedRoute::Feedback;
+  using TrackPrecomputedRouteResult = TrackPrecomputedRoute::Result;
+  using TrackPrecomputedRouteServer = nav2::SimpleActionServer<TrackPrecomputedRoute>;
 
   /**
    * @brief A constructor for nav2_route::RouteServer
@@ -116,6 +123,7 @@ protected:
    */
   void computeRoute();
   void computeAndTrackRoute();
+  void trackPrecomputedRoute();
 
   /**
    * @brief Compute a route to the goal, incorporating rerouting information.
@@ -140,7 +148,18 @@ protected:
     ReroutingState & rerouting_info);
 
   /**
-   * @brief Main processing called by both action server callbacks to centralize
+   * @brief Look up a precomputed route in the graph, rather than planning one
+   * @param goal The request goal information.
+   * @param rerouting_info Contains the edge being tracked when preempted, to continue along
+   * it if it leads into the new route. Throws if rerouting, since these are not replanned.
+   * @return The requested route
+   */
+  Route findRoute(
+    const std::shared_ptr<const TrackPrecomputedRouteGoal> goal,
+    ReroutingState & rerouting_info);
+
+  /**
+   * @brief Main processing called by all action server callbacks to centralize
    * the great deal of shared code between them
    */
   template<typename ActionT>
@@ -189,6 +208,19 @@ protected:
     const rclcpp::Duration & /*planning_duration*/);
 
   /**
+   * @brief Populate result for track precomputed route action
+   * @param result Result to populate
+   * @param route Route to use to populate result
+   * @param path Path to use to populate result
+   * @param execution_duration Time to track the route
+   */
+  void populateActionResult(
+    std::shared_ptr<TrackPrecomputedRoute::Result> result,
+    const Route & route,
+    const nav_msgs::msg::Path & path,
+    const rclcpp::Duration & execution_duration);
+
+  /**
    * @brief The service callback to set a new route graph
    * @param request_header to the service
    * @param request to the service
@@ -213,8 +245,17 @@ protected:
   template<typename GoalT>
   void exceptionWarning(const std::shared_ptr<const GoalT> goal, const std::exception & ex);
 
+  /**
+   * @brief Log exception warnings for precomputed routes
+   * @param goal Goal that failed
+   * @param exception Exception message
+   */
+  void exceptionWarning(
+    const std::shared_ptr<const TrackPrecomputedRouteGoal> goal, const std::exception & ex);
+
   typename ComputeRouteServer::SharedPtr compute_route_server_;
   typename ComputeAndTrackRouteServer::SharedPtr compute_and_track_route_server_;
+  typename TrackPrecomputedRouteServer::SharedPtr track_precomputed_route_server_;
 
   // TF
   nav2::TransformManager::SharedPtr transform_manager_;
@@ -240,6 +281,7 @@ protected:
 
   // State Data
   std::shared_mutex graph_mutex_;
+  std::mutex tracking_mutex_;  // The tracking actions share the route tracker
   Graph graph_;
   GraphToIDMap id_to_graph_map_;
   std::string route_frame_, base_frame_;
