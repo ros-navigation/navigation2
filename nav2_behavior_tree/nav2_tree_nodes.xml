@@ -64,6 +64,11 @@
       <input_port name="server_timeout" type="chrono::milliseconds">Action server timeout (ms). If not provided, uses the BT Navigator's `default_server_timeout` parameter value (20 ms by default).</input_port>
     </Action>
 
+    <Action ID="CancelTrackPrecomputedRoute">
+      <input_port name="server_name" type="string">Action server name to cancel tracking a precomputed route. If not specified, `track_precomputed_route` is used.</input_port>
+      <input_port name="server_timeout" type="chrono::milliseconds">Action server timeout (ms). If not provided, uses the BT Navigator's `default_server_timeout` parameter value (20 ms by default).</input_port>
+    </Action>
+
     <Action ID="CancelFollowObject">
       <input_port name="server_name" type="string">Action server name to cancel the follow object behavior. If not specified, `follow_object` is used.</input_port>
       <input_port name="server_timeout" type="chrono::milliseconds">Action server timeout (ms). If not provided, uses the BT Navigator's `default_server_timeout` parameter value (20 ms by default).</input_port>
@@ -157,6 +162,21 @@
       <output_port name="operations_triggered" type="vector&lt;string&gt;">Route operations triggered since the last feedback.</output_port>
       <output_port name="error_code_id" type="uint16">Compute route error code. See `ComputeAndTrackRoute` action message for the enumerated set of error codes.</output_port>
       <output_port name="error_msg" type="string">Compute route error message. See `ComputeAndTrackRoute` action message for the enumerated set of error codes.</output_port>
+    </Action>
+
+    <Action ID="TrackPrecomputedRoute">
+      <input_port name="route" type="nav2_msgs::msg::Route">Route to track. Takes in a blackboard variable, e.g. "{route}".</input_port>
+      <input_port name="server_name" type="string">Action server name. If not specified, `track_precomputed_route` is used.</input_port>
+      <input_port name="server_timeout" type="chrono::milliseconds">Action server timeout (ms). If not provided, uses the BT Navigator's `default_server_timeout` parameter value (20 ms by default).</input_port>
+      <output_port name="execution_duration" type="builtin_interfaces::msg::Duration">Time it took to track the route.</output_port>
+      <output_port name="last_node_id" type="uint16">ID of the previous node.</output_port>
+      <output_port name="next_node_id" type="uint16">ID of the next node.</output_port>
+      <output_port name="current_edge_id" type="uint16">ID of the current edge.</output_port>
+      <output_port name="path" type="nav_msgs::msg::Path">Dense path along the route.</output_port>
+      <output_port name="rerouted" type="bool">Whether a new route was accepted.</output_port>
+      <output_port name="operations_triggered" type="vector&lt;string&gt;">Route operations triggered since the last feedback.</output_port>
+      <output_port name="error_code_id" type="uint16">Track route error code. See `TrackPrecomputedRoute` action message for the enumerated set of error codes.</output_port>
+      <output_port name="error_msg" type="string">Track route error message. See `TrackPrecomputedRoute` action message for the enumerated set of error codes.</output_port>
     </Action>
 
     <Action ID="RemovePassedGoals">
