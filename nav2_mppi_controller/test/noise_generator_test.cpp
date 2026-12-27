@@ -25,6 +25,7 @@
 #include "nav2_mppi_controller/models/optimizer_settings.hpp"
 #include "nav2_mppi_controller/models/state.hpp"
 #include "nav2_mppi_controller/models/control_sequence.hpp"
+#include "nav2_mppi_controller/motion_models.hpp"
 
 // Tests noise generator object
 
@@ -255,6 +256,58 @@ TEST(NoiseGeneratorTest, ResetUsesUpdatedSamplingStd)
     EXPECT_NEAR(std::sqrt(state.cvy.square().mean()), settings.sampling_std.vy, 0.007f);
     EXPECT_NEAR(std::sqrt(state.cwz.square().mean()), settings.sampling_std.wz, 0.009f);
   }
+}
+
+TEST(NoiseGeneratorTest, AccelerationNoiseKeepsUnequalLimitsUnbiased)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("node");
+  node->declare_parameter("test.regenerate_noises", rclcpp::ParameterValue(false));
+  std::string name = "test";
+  ParametersHandler handler(node, name);
+  models::OptimizerSettings settings;
+  settings.batch_size = 5000;
+  settings.time_steps = 50;
+  settings.model_dt = 0.1f;
+  settings.sampling_std = {0.2f, 0.2f, 0.4f};
+  models::ControlConstraints limits{};
+  limits.ax_max = 0.25f;
+  limits.ax_min = -0.5f;
+  limits.az_max = 1.2f;
+
+  // The plan is to hold the current velocity
+  constexpr float speed = 0.4f;
+  models::ControlSequence control_sequence;
+  control_sequence.reset(settings.time_steps);
+  control_sequence.vx.setConstant(speed);
+
+  auto sampleRollouts = [&]() {
+      NoiseGenerator generator;
+      generator.initialize(settings, false, name, &handler);
+      generator.reset(settings, false);
+      models::State state;
+      state.reset(settings.batch_size, settings.time_steps);
+      generator.setNoisedControls(state, control_sequence);
+      generator.shutdown();
+      state.vx.col(0).setConstant(speed);
+      DiffDriveMotionModel model;
+      model.setConstraints(limits, settings.model_dt, 0.0f, 0.0f, 0.0f, false);
+      model.predict(state);
+      return state;
+    };
+
+  // Velocity noise: most changes are clipped, by less when slowing down, so rollouts are slower
+  EXPECT_LT(sampleRollouts().vx.rightCols(25).mean(), speed - 0.05f);
+
+  settings.accel_sampling_std.vx = 0.125f;
+  const auto state = sampleRollouts();
+  EXPECT_NEAR(state.vx.rightCols(25).mean(), speed, 0.01f);
+
+  // The velocity changes are independent, with the requested acceleration
+  const Eigen::ArrayXXf steps = state.cvx.rightCols(49) - state.cvx.leftCols(49);
+  EXPECT_NEAR(std::sqrt(steps.square().mean()) / settings.model_dt, 0.125f, 0.002f);
+  EXPECT_NEAR((steps.leftCols(48) * steps.rightCols(48)).mean() / steps.square().mean(), 0.0, 0.01);
+  // The other axis keeps its velocity noise
+  EXPECT_NEAR(std::sqrt(state.cwz.square().mean()), 0.4f, 0.01f);
 }
 
 int main(int argc, char ** argv)

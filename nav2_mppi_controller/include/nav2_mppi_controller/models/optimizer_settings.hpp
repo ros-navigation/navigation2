@@ -30,6 +30,8 @@ struct OptimizerSettings
   models::ControlConstraints base_constraints{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   models::ControlConstraints constraints{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   models::SamplingStd sampling_std{0.0f, 0.0f, 0.0f};
+  // Axes above 0 sample noise on the acceleration, instead of sampling_std on the velocity
+  models::SamplingStd accel_sampling_std{0.0f, 0.0f, 0.0f};
   float model_dt{0.0f};
   float model_delay_vx{0.0f};
   float model_delay_vy{0.0f};

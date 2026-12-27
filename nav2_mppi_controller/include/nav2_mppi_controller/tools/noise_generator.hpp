@@ -87,6 +87,11 @@ protected:
   void noiseThread();
 
   /**
+   * @brief Set the noise distributions from the settings
+   */
+  void setDistributions();
+
+  /**
    * @brief Generate random controls by gaussian noise with mean in
    * control_sequence_
    *

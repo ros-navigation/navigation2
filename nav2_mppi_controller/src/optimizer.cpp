@@ -164,6 +164,9 @@ void Optimizer::getParams()
   getParam(s.sampling_std.vx, "vx_std", 0.2f);
   getParam(s.sampling_std.vy, "vy_std", 0.2f);
   getParam(s.sampling_std.wz, "wz_std", 0.4f);
+  getParam(s.accel_sampling_std.vx, "ax_std", 0.0f);
+  getParam(s.accel_sampling_std.vy, "ay_std", 0.0f);
+  getParam(s.accel_sampling_std.wz, "az_std", 0.0f);
   getParam(s.retry_attempt_limit, "retry_attempt_limit", 1);
   getParam(s.open_loop, "open_loop", false);
   getParam(s.sgf_order, "sgf_order", 2);
@@ -660,23 +663,40 @@ void Optimizer::updateControlSequence()
   const bool is_holo = isHolonomic();
   auto & s = settings_;
 
-  auto vx_T = control_sequence_.vx.transpose();
-  auto bounded_noises_vx = state_.cvx.rowwise() - vx_T;
-  const float gamma_vx = s.gamma / (s.sampling_std.vx * s.sampling_std.vx);
-  costs_ += (gamma_vx * (bounded_noises_vx.rowwise() * vx_T).rowwise().sum()).eval();
+  // Control cost gamma * u^T * Sigma^-1 * noise, where Sigma is the covariance of the noise.
+  auto add_control_cost = [&](
+    const Eigen::ArrayXf & controls, const Eigen::ArrayXXf & noised_controls,
+    float velocity_std, float accel_std, float current_speed) {
+      if (accel_std > 0.0f) {
+        // The noise is independent in the velocity changes, so the cost is on those
+        const float step_std = accel_std * s.model_dt;
+        const float gamma = s.gamma / (step_std * step_std);
+        costs_ += gamma * (controls(0) - current_speed) * (noised_controls.col(0) - controls(0));
+        for (Eigen::Index i = 1; i < noised_controls.cols(); ++i) {
+          const float change = controls(i) - controls(i - 1);
+          costs_ += gamma * change * (noised_controls.col(i) - noised_controls.col(i - 1) - change);
+        }
+      } else if (velocity_std > 0.0f) {
+        const float gamma = s.gamma / (velocity_std * velocity_std);
+        auto controls_T = controls.transpose();
+        auto noises = noised_controls.rowwise() - controls_T;
+        costs_ += (gamma * (noises.rowwise() * controls_T).rowwise().sum()).eval();
+      }
+    };
 
-  if (s.sampling_std.wz > 0.0f) {
-    auto wz_T = control_sequence_.wz.transpose();
-    auto bounded_noises_wz = state_.cwz.rowwise() - wz_T;
-    const float gamma_wz = s.gamma / (s.sampling_std.wz * s.sampling_std.wz);
-    costs_ += (gamma_wz * (bounded_noises_wz.rowwise() * wz_T).rowwise().sum()).eval();
-  }
-
+  const auto & vel_std = s.sampling_std;
+  const auto & accel_std = s.accel_sampling_std;
+  const auto & speed = state_.speed;
+  add_control_cost(
+    control_sequence_.vx, state_.cvx, vel_std.vx, accel_std.vx,
+    static_cast<float>(speed.linear.x));
+  add_control_cost(
+    control_sequence_.wz, state_.cwz, vel_std.wz, accel_std.wz,
+    static_cast<float>(speed.angular.z));
   if (is_holo) {
-    auto vy_T = control_sequence_.vy.transpose();
-    auto bounded_noises_vy = state_.cvy.rowwise() - vy_T;
-    const float gamma_vy = s.gamma / (s.sampling_std.vy * s.sampling_std.vy);
-    costs_ += (gamma_vy * (bounded_noises_vy.rowwise() * vy_T).rowwise().sum()).eval();
+    add_control_cost(
+      control_sequence_.vy, state_.cvy, vel_std.vy, accel_std.vy,
+      static_cast<float>(speed.linear.y));
   }
 
   auto costs_normalized = costs_ - costs_.minCoeff();
