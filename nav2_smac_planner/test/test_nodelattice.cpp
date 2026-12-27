@@ -507,6 +507,14 @@ TEST(NodeLatticeTest, test_rotation_in_place_checks_swept_corners)
       checker.inCollision(20.5, 20.5, static_cast<float>(
         std::fmod(to + 2.0 * M_PI, 2.0 * M_PI) / (2.0 * M_PI / 72.0)), false));
     EXPECT_FALSE(blocked.isNodeValid(false, &checker, primitive, false));
+
+    // Same when the node was checked before without the rotation, like the goal is. The node stays
+    // valid, since it can be reached in other ways
+    nav2_smac_planner::NodeLattice goal(1, ctx);
+    goal.pose = blocked.pose;
+    EXPECT_TRUE(goal.isNodeValid(false, &checker));
+    EXPECT_FALSE(goal.isNodeValid(false, &checker, primitive, false));
+    EXPECT_TRUE(goal.isNodeValid(false, &checker));
     costmap_ros->getCostmap()->setCost(mx, my, nav2_costmap_2d::FREE_SPACE);
   }
   EXPECT_EQ(rotations, 2);

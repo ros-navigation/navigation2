@@ -287,6 +287,20 @@ public:
     bool is_backwards = false);
 
   /**
+   * @brief Check the headings between the start and the end of a rotation in place primitive
+   * @param traverse_unknown If we can explore unknown nodes on the graph
+   * @param collision_checker Collision checker object to aid in validity checking
+   * @param primitive Rotation in place that ends in this node
+   * @param is_backwards If the primitive is for the reverse expansion
+   * @return Whether the footprint is free at all of them
+   */
+  bool isRotationInPlaceValid(
+    const bool & traverse_unknown,
+    GridCollisionChecker * collision_checker,
+    const MotionPrimitive * primitive,
+    const bool is_backwards) const;
+
+  /**
    * @brief Get traversal cost of parent node to child node
    * @param child Node pointer to child
    * @return traversal cost

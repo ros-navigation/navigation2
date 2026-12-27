@@ -226,12 +226,46 @@ void NodeLattice::reset()
   _is_node_valid = false;
 }
 
+bool NodeLattice::isRotationInPlaceValid(
+  const bool & traverse_unknown,
+  GridCollisionChecker * collision_checker,
+  const MotionPrimitive * motion_primitive,
+  const bool is_backwards) const
+{
+  // The center does not move, but the corners of the footprint sweep between the headings
+  const double bin_size = 2.0 * M_PI / collision_checker->getPrecomputedAngles().size();
+  const double start = _ctx->motion_table.getAngleFromBin(motion_primitive->start_angle) +
+    (is_backwards ? M_PI : 0.0);
+  const double rotation = std::remainder(
+    _ctx->motion_table.getAngleFromBin(motion_primitive->end_angle) -
+    _ctx->motion_table.getAngleFromBin(motion_primitive->start_angle), 2.0 * M_PI);
+  const int steps = static_cast<int>(std::ceil(std::abs(rotation) / bin_size));
+  for (int i = 1; i < steps; ++i) {
+    const double heading = std::fmod(start + rotation * i / steps + 2.0 * M_PI, 2.0 * M_PI);
+    if (collision_checker->inCollision(
+        this->pose.x, this->pose.y, heading / bin_size /*bin in collision checker*/,
+        traverse_unknown))
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool NodeLattice::isNodeValid(
   const bool & traverse_unknown,
   GridCollisionChecker * collision_checker,
   MotionPrimitive * motion_primitive,
   bool is_backwards)
 {
+  // Depends on the primitive, so it is checked even if the node itself was found before.
+  // An invalid rotation does not make the node invalid for other primitives
+  if (motion_primitive && motion_primitive->trajectory_length < 1e-4 &&
+    !isRotationInPlaceValid(traverse_unknown, collision_checker, motion_primitive, is_backwards))
+  {
+    return false;
+  }
+
   // Already found, we can return the result
   if (!std::isnan(_cell_cost)) {
     return _is_node_valid;
@@ -254,28 +288,8 @@ bool NodeLattice::isNodeValid(
   // Set the cost of a node to the highest cost across the primitive
   float max_cell_cost = collision_checker->getCost();
 
-  if (motion_primitive && motion_primitive->trajectory_length < 1e-4) {
-    // A rotation in place does not move the center, but sweeps the corners of the footprint:
-    // check each heading of the collision checker between the start and the end
-    const double start = _ctx->motion_table.getAngleFromBin(motion_primitive->start_angle);
-    const double end = _ctx->motion_table.getAngleFromBin(motion_primitive->end_angle);
-    const double rotation = std::remainder(end - start, 2.0 * M_PI);
-    const int steps = std::max(1, static_cast<int>(std::ceil(std::abs(rotation) / bin_size)));
-    for (int i = 0; i < steps; ++i) {
-      const double heading = std::fmod(
-        start + rotation * i / steps + (is_backwards ? M_PI : 0.0) + 2.0 * M_PI, 2.0 * M_PI);
-      if (collision_checker->inCollision(
-          this->pose.x, this->pose.y, heading / bin_size /*bin in collision checker*/,
-          traverse_unknown))
-      {
-        _is_node_valid = false;
-        _cell_cost = std::max(max_cell_cost, collision_checker->getCost());
-        return false;
-      }
-      max_cell_cost = std::max(max_cell_cost, collision_checker->getCost());
-    }
-  } else if (motion_primitive) {
-    // If valid motion primitives are set, check intermediary poses > 1 cell apart
+  // If valid motion primitives are set, check intermediary poses > 1 cell apart
+  if (motion_primitive) {
     const float & grid_resolution = _ctx->motion_table.lattice_metadata.grid_resolution;
     const float & resolution_diag_sq = 2.0 * grid_resolution * grid_resolution;
     MotionPose last_pose(1e9, 1e9, 1e9, TurnDirection::UNKNOWN);
