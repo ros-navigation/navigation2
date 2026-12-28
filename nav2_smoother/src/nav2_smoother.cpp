@@ -24,6 +24,7 @@
 #include "nav2_smoother/nav2_smoother.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
 
@@ -52,14 +53,13 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
   auto node = shared_from_this();
 
   std::string costmap_topic, footprint_topic, robot_base_frame;
-  double transform_tolerance = 0.1;
   costmap_topic = node->declare_or_get_parameter(
     "costmap_topic", std::string("global_costmap/costmap_raw"));
   footprint_topic = node->declare_or_get_parameter(
     "footprint_topic", std::string("global_costmap/published_footprint"));
   robot_base_frame = node->declare_or_get_parameter(
     "robot_base_frame", std::string("base_link"));
-  transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
+  transform_tolerance_ = node->declare_or_get_parameter("transform_tolerance", 0.1);
   smoother_ids_ = node->declare_or_get_parameter("smoother_plugins", default_ids_);
 
   if (smoother_ids_ == default_ids_) {
@@ -76,7 +76,7 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
     shared_from_this(), costmap_topic);
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
     shared_from_this(), footprint_topic, *transform_manager_, robot_base_frame,
-      transform_tolerance);
+      transform_tolerance_);
 
   collision_checker_ =
     std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -266,6 +266,12 @@ void SmootherServer::smoothPlan()
       result->path, goal->max_smoothing_duration);
     result->smoothing_duration = this->now() - start_time;
 
+    if (action_server_->is_cancel_requested()) {
+      result->error_msg = "Smoothing canceled";
+      action_server_->terminate_current(result);
+      return;
+    }
+
     if (!result->was_completed) {
       RCLCPP_INFO(
         get_logger(),
@@ -280,10 +286,33 @@ void SmootherServer::smoothPlan()
 
     // Check for collisions
     if (goal->check_for_collisions) {
-      geometry_msgs::msg::Pose pose;
+      const std::string & costmap_frame = costmap_sub_->getFrameID();
+      const std::string & path_frame = result->path.header.frame_id;
+      std::optional<geometry_msgs::msg::TransformStamped> path_to_costmap_transform;
+      if (path_frame != costmap_frame) {
+        std::string transform_error;
+        path_to_costmap_transform = transform_manager_->getLatestTransform(
+          costmap_frame, path_frame, transform_tolerance_, &transform_error);
+        if (!path_to_costmap_transform) {
+          throw nav2_core::InvalidPath(
+                  "Failed to transform path from '" + path_frame + "' to costmap frame '" +
+                  costmap_frame + "': " + transform_error);
+        }
+      }
+
       bool fetch_data = true;
       for (const auto & p : result->path.poses) {
-        pose = p.pose;
+        if (action_server_->is_cancel_requested()) {
+          result->error_msg = "Smoothing canceled";
+          action_server_->terminate_current(result);
+          return;
+        }
+        geometry_msgs::msg::Pose pose = p.pose;
+        if (path_to_costmap_transform) {
+          geometry_msgs::msg::PoseStamped transformed_pose;
+          tf2::doTransform(p, transformed_pose, *path_to_costmap_transform);
+          pose = transformed_pose.pose;
+        }
 
         if (!collision_checker_->isCollisionFree(pose, fetch_data)) {
           RCLCPP_ERROR(
@@ -304,6 +333,11 @@ void SmootherServer::smoothPlan()
       get_logger(), "Smoother succeeded (time: %lf), setting result",
       rclcpp::Duration(result->smoothing_duration).seconds());
 
+    if (action_server_->is_cancel_requested()) {
+      result->error_msg = "Smoothing canceled";
+      action_server_->terminate_current(result);
+      return;
+    }
     action_server_->succeeded_current(result);
   } catch (nav2_core::InvalidSmoother & ex) {
     result->error_msg = ex.what();

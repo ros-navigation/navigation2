@@ -148,6 +148,7 @@ protected:
 
   // Transforms
   nav2::TransformManager::SharedPtr transform_manager_;
+  double transform_tolerance_{0.1};
 
   // Publishers and subscribers
   nav2::Publisher<nav_msgs::msg::Path>::SharedPtr plan_publisher_;
