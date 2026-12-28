@@ -1,0 +1,15 @@
+# Races to ignore in tools/run_sanitizers. Only add third-party code here, with a reason.
+#
+# These libraries are not built with TSan, so it can't see how they synchronize and
+# reports races that aren't real. An entry hides every race with the library anywhere in
+# either stack, so it can also hide a real one in Nav2 code that is called from there.
+
+# CycloneDDS
+race:libddsc.so
+race:librmw_cyclonedds_cpp.so
+
+# ZeroMQ, used by BehaviorTree.CPP for Groot
+race:libzmq.so
+
+# Bond, used by the lifecycle manager. It frees bonds shared between threads.
+race:libbondcpp.so

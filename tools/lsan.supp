@@ -1,0 +1,6 @@
+# Leaks to ignore in tools/run_sanitizers. Only add third-party code here, with a reason.
+
+# One-time allocations in ROS that every node makes and never frees
+leak:rcl_node_init
+leak:rcl_wait_set_init
+leak:librosidl_typesupport_cpp.so
