@@ -12,6 +12,9 @@ find_package(std_msgs REQUIRED)
 find_package(geographic_msgs)
 find_package(unique_identifier_msgs REQUIRED)
 
+# Python loads these libraries, which fails if they are built with a sanitizer
+set(NAV2_SANITIZER "" CACHE STRING "Not supported in this package" FORCE)
+
 nav2_package()
 
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
