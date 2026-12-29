@@ -81,7 +81,8 @@ TEST(ThetaStarTest, test_theta_star) {
   param_handler->activate();
   auto params = param_handler->getParams();
   auto planner_ = std::make_unique<test_theta_star>(params);
-  planner_->costmap_ = new nav2_costmap_2d::Costmap2D(50, 50, 1.0, 0.0, 0.0, 0);
+  auto costmap = std::make_unique<nav2_costmap_2d::Costmap2D>(50, 50, 1.0, 0.0, 0.0, 0);
+  planner_->costmap_ = costmap.get();
   for (int i = 7; i <= 14; i++) {
     for (int j = 7; j <= 14; j++) {
       planner_->costmap_->setCost(i, j, 253);
