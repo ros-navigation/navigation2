@@ -139,11 +139,12 @@ protected:
 
   /**
    * @brief Publishes the points inside each detected polygon as markers,
-   * bucketed by polygon name and per-point source.
-   * @param all_triggering_points Map from polygon name to its triggering points.
+   * bucketed by polygon name and data source.
+   * @param all_triggering_points Map from polygon name to its triggering points,
+   * grouped by data source.
    */
   void publishTriggeringPoints(
-    const std::unordered_map<std::string, std::vector<Point>> & all_triggering_points);
+    const std::unordered_map<std::string, std::vector<SourcePoints>> & all_triggering_points);
 
   // ----- Variables -----
 

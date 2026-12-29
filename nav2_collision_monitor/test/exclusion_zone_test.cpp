@@ -104,7 +104,7 @@ TEST(PolygonUtilsTest, ParseRejectsMalformedString)
 
 TEST(PolygonUtilsTest, TransformIdentityLeavesPointsUnchanged)
 {
-  std::vector<nav2_collision_monitor::Point> in{{1.0, 2.0, 0.0, ""}, {-3.0, 4.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> in{{1.0, 2.0, 0.0}, {-3.0, 4.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> out;
   tf2::Transform identity;
   identity.setIdentity();
@@ -118,7 +118,7 @@ TEST(PolygonUtilsTest, TransformIdentityLeavesPointsUnchanged)
 
 TEST(PolygonUtilsTest, TransformAppliesTranslation)
 {
-  std::vector<nav2_collision_monitor::Point> in{{1.0, 1.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> in{{1.0, 1.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> out;
   tf2::Transform tf;
   tf.setIdentity();
@@ -257,7 +257,7 @@ TEST_F(ExclusionZoneTester, DisabledZoneKeepsAllPoints)
   EXPECT_FALSE(zone->getEnabled());
   EXPECT_EQ(zone->getName(), std::string(ZONE_NAME));
 
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   zone->apply(node_->now(), data);
   // Disabled -> nothing removed even though (0, 0) is inside.
   EXPECT_EQ(data.size(), 2u);
@@ -274,10 +274,10 @@ TEST_F(ExclusionZoneTester, PolygonZoneMasksInsideKeepsOutside)
   EXPECT_TRUE(zone->getEnabled());
 
   std::vector<nav2_collision_monitor::Point> data{
-    {0.0, 0.0, 0.0, ""},    // inside -> removed
-    {0.5, -0.5, 0.0, ""},   // inside -> removed
-    {2.0, 2.0, 0.0, ""},    // outside -> kept
-    {-3.0, 0.0, 0.0, ""}};  // outside -> kept
+    {0.0, 0.0, 0.0},    // inside -> removed
+    {0.5, -0.5, 0.0},   // inside -> removed
+    {2.0, 2.0, 0.0},    // outside -> kept
+    {-3.0, 0.0, 0.0}};  // outside -> kept
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 2u);
   for (const auto & p : data) {
@@ -296,8 +296,8 @@ TEST_F(ExclusionZoneTester, MaskTracksZoneFrameTranslation)
   ASSERT_TRUE(zone->configure());
 
   std::vector<nav2_collision_monitor::Point> data{
-    {0.0, 0.0, 0.0, ""},     // was inside at origin, now outside -> kept
-    {10.0, 0.0, 0.0, ""}};   // inside the shifted zone -> removed
+    {0.0, 0.0, 0.0},     // was inside at origin, now outside -> kept
+    {10.0, 0.0, 0.0}};   // inside the shifted zone -> removed
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 0.0, EPSILON);
@@ -318,8 +318,8 @@ TEST_F(ExclusionZoneTester, BaseShiftCorrectionMasksViaGlobalFrame)
   ASSERT_TRUE(zone->configure());
 
   std::vector<nav2_collision_monitor::Point> data{
-    {0.0, 0.0, 0.0, ""},    // inside -> removed
-    {2.0, 2.0, 0.0, ""}};   // outside -> kept
+    {0.0, 0.0, 0.0},    // inside -> removed
+    {2.0, 2.0, 0.0}};   // outside -> kept
   zone->apply(stamp, data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 2.0, EPSILON);
@@ -338,9 +338,9 @@ TEST_F(ExclusionZoneTester, HeightBandLimitsMasking)
   ASSERT_TRUE(zone->configure());
 
   std::vector<nav2_collision_monitor::Point> data{
-    {0.0, 0.0, 0.2, ""},    // inside polygon, within height band -> removed
-    {0.0, 0.0, 0.9, ""},    // inside polygon, above band -> kept
-    {0.0, 0.0, -0.1, ""}};  // inside polygon, below band -> kept
+    {0.0, 0.0, 0.2},    // inside polygon, within height band -> removed
+    {0.0, 0.0, 0.9},    // inside polygon, above band -> kept
+    {0.0, 0.0, -0.1}};  // inside polygon, below band -> kept
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 2u);
   for (const auto & p : data) {
@@ -358,9 +358,9 @@ TEST_F(ExclusionZoneTester, CircleZoneMasksWithinRadius)
   ASSERT_TRUE(zone->configure());
 
   std::vector<nav2_collision_monitor::Point> data{
-    {0.0, 0.0, 0.0, ""},    // centre -> removed
-    {0.5, 0.5, 0.0, ""},    // dist ~0.71 < 1 -> removed
-    {1.5, 0.0, 0.0, ""}};   // dist 1.5 > 1 -> kept
+    {0.0, 0.0, 0.0},    // centre -> removed
+    {0.5, 0.5, 0.0},    // dist ~0.71 < 1 -> removed
+    {1.5, 0.0, 0.0}};   // dist 1.5 > 1 -> kept
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 1.5, EPSILON);
@@ -375,7 +375,7 @@ TEST_F(ExclusionZoneTester, FailSafeKeepsPointsWhenTransformMissing)
   auto zone = makeZone();
   ASSERT_TRUE(zone->configure());
 
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {0.5, 0.5, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {0.5, 0.5, 0.0}};
   zone->apply(node_->now(), data);
   // No transform -> fail-safe -> nothing removed.
   EXPECT_EQ(data.size(), 2u);
@@ -394,7 +394,7 @@ TEST_F(ExclusionZoneTester, DynamicEnableToggle)
   node_->set_parameter(rclcpp::Parameter(std::string(ZONE_NAME) + ".enabled", true));
   EXPECT_TRUE(zone->getEnabled());
 
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 5.0, EPSILON);
@@ -411,7 +411,7 @@ TEST_F(ExclusionZoneTester, DynamicPointsUpdateChangesMask)
 
   // A point at (2, 2) is outside the unit square.
   {
-    std::vector<nav2_collision_monitor::Point> data{{2.0, 2.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{2.0, 2.0, 0.0}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 1u);
   }
@@ -424,7 +424,7 @@ TEST_F(ExclusionZoneTester, DynamicPointsUpdateChangesMask)
   EXPECT_TRUE(result.successful);
 
   {
-    std::vector<nav2_collision_monitor::Point> data{{2.0, 2.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{2.0, 2.0, 0.0}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 0u);
   }
@@ -445,7 +445,7 @@ TEST_F(ExclusionZoneTester, DynamicPointsUpdateRejectsInvalidPolygon)
   EXPECT_FALSE(result.successful);
 
   // Original unit square still masks the origin.
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 5.0, EPSILON);
@@ -462,7 +462,7 @@ TEST_F(ExclusionZoneTester, DynamicRadiusUpdateChangesMask)
 
   // A point at (1.5, 0) is outside the radius-1 circle.
   {
-    std::vector<nav2_collision_monitor::Point> data{{1.5, 0.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{1.5, 0.0, 0.0}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 1u);
   }
@@ -473,7 +473,7 @@ TEST_F(ExclusionZoneTester, DynamicRadiusUpdateChangesMask)
   EXPECT_TRUE(result.successful);
 
   {
-    std::vector<nav2_collision_monitor::Point> data{{1.5, 0.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{1.5, 0.0, 0.0}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 0u);
   }
@@ -494,7 +494,7 @@ TEST_F(ExclusionZoneTester, DynamicRadiusUpdateRejectsNonPositive)
   EXPECT_FALSE(result.successful);
 
   // Original radius-1 circle still masks the centre but not a point at (1.5, 0).
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {1.5, 0.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {1.5, 0.0, 0.0}};
   zone->apply(node_->now(), data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 1.5, EPSILON);
@@ -514,7 +514,7 @@ TEST_F(ExclusionZoneTester, DynamicHeightBandUpdateChangesMask)
   // With the band [0, 0.5], a point at z = 0.9 is inside the polygon but above
   // the band, so it is kept.
   {
-    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.9, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.9}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 1u);
   }
@@ -524,7 +524,7 @@ TEST_F(ExclusionZoneTester, DynamicHeightBandUpdateChangesMask)
     rclcpp::Parameter(std::string(ZONE_NAME) + ".max_height", 1.0));
   EXPECT_TRUE(max_result.successful);
   {
-    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.9, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.9}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 0u);
   }
@@ -535,7 +535,7 @@ TEST_F(ExclusionZoneTester, DynamicHeightBandUpdateChangesMask)
     rclcpp::Parameter(std::string(ZONE_NAME) + ".min_height", -0.5));
   EXPECT_TRUE(min_result.successful);
   {
-    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, -0.2, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, -0.2}};
     zone->apply(node_->now(), data);
     EXPECT_EQ(data.size(), 0u);
   }
@@ -559,7 +559,7 @@ TEST_F(ExclusionZoneTester, DynamicTransformStalenessThresholdUpdateExtendsWindo
   // A detection from 3 s ago exceeds the 1 s hold window -> fail safe.
   setFrame(GLOBAL_FRAME_ID, BASE_FRAME_ID, 0.0, 0.0, now);
   {
-    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
     zone->apply(now, data);
     EXPECT_EQ(data.size(), 2u);
   }
@@ -570,7 +570,7 @@ TEST_F(ExclusionZoneTester, DynamicTransformStalenessThresholdUpdateExtendsWindo
     rclcpp::Parameter(std::string(ZONE_NAME) + ".transform_staleness_threshold", 5.0));
   EXPECT_TRUE(result.successful);
   {
-    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+    std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
     zone->apply(now, data);
     ASSERT_EQ(data.size(), 1u);
     EXPECT_NEAR(data[0].x, 5.0, EPSILON);
@@ -641,7 +641,7 @@ TEST_F(ExclusionZoneTester, HeldZoneDoesNotMaskWithStaleRobotPose)
   auto zone = makeZone();
   ASSERT_TRUE(zone->configure());
 
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}};
   zone->apply(now, data);
   EXPECT_EQ(data.size(), 1u);
 }
@@ -665,7 +665,7 @@ TEST_F(ExclusionZoneTester, HeldZoneKeepsMaskingWithinWindow)
   // The detection is 2 s old, which is within the 5 s hold
   // window, so the zone must keep masking at its last known pose.
   setFrame(GLOBAL_FRAME_ID, BASE_FRAME_ID, 0.0, 0.0, now);
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   zone->apply(now, data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 5.0, EPSILON);
@@ -689,7 +689,7 @@ TEST_F(ExclusionZoneTester, HeldZoneFailsSafeAfterWindowExpires)
   // A detection from 3 s ago exceeds the 1 s hold window. Keep the robot
   // pose fresh so only the expired zone transform causes the fail-safe.
   setFrame(GLOBAL_FRAME_ID, BASE_FRAME_ID, 0.0, 0.0, now);
-  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   zone->apply(now, data);
   EXPECT_EQ(data.size(), 2u);
 }
@@ -717,8 +717,8 @@ TEST_F(ExclusionZoneTester, HeldZoneStaysFixedInWorldAsRobotMoves)
   // (5, 0) it now sits at base-frame x = 5. A buggy robot-attached hold would
   // instead keep the mask at base-frame x = 10.
   std::vector<nav2_collision_monitor::Point> data{
-    {5.0, 0.0, 0.0, ""},     // charger's world spot in the current base -> removed
-    {10.0, 0.0, 0.0, ""}};   // where a robot-attached hold would sit -> kept
+    {5.0, 0.0, 0.0},     // charger's world spot in the current base -> removed
+    {10.0, 0.0, 0.0}};   // where a robot-attached hold would sit -> kept
   zone->apply(stamp1, data);
   ASSERT_EQ(data.size(), 1u);
   EXPECT_NEAR(data[0].x, 10.0, EPSILON);
@@ -779,11 +779,11 @@ TEST_F(ExclusionZoneTester, SourceMasksOnlyNewlyAddedPoints)
   ASSERT_TRUE(source->setupExclusionZones());
 
   // The source will append one point inside the zone and one outside.
-  source->points_to_add = {{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  source->points_to_add = {{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
 
   // Pre-existing point already inside the zone must be preserved (it does not
   // belong to this source's new data).
-  std::vector<nav2_collision_monitor::Point> data{{0.2, 0.2, 0.0, ""}};
+  std::vector<nav2_collision_monitor::Point> data{{0.2, 0.2, 0.0}};
   ASSERT_TRUE(source->getData(node_->now(), data));
 
   // Expect: pre-existing inside point kept, new inside point removed, new
@@ -802,7 +802,7 @@ TEST_F(ExclusionZoneTester, SourceWithoutZonesLeavesDataUnchanged)
   auto source = std::make_shared<FakeSource>(node_, SOURCE_NAME, transform_manager_, BASE_FRAME_ID);
   ASSERT_TRUE(source->setupExclusionZones());
 
-  source->points_to_add = {{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  source->points_to_add = {{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> data;
   ASSERT_TRUE(source->getData(node_->now(), data));
   EXPECT_EQ(data.size(), 2u);
@@ -929,7 +929,7 @@ TEST_F(ExclusionZoneServiceTester, AddPolygonAndCircleFilterPoints)
   // Add polygon zone (unit square at origin)
   ASSERT_TRUE(addZone(makePolygonRequest("poly"))->success);
 
-  source_->points_to_add = {{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  source_->points_to_add = {{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> data;
   ASSERT_TRUE(source_->getData(node_->now(), data));
   ASSERT_EQ(data.size(), 1u);
@@ -939,7 +939,7 @@ TEST_F(ExclusionZoneServiceTester, AddPolygonAndCircleFilterPoints)
   ASSERT_TRUE(addZone(makeCircleRequest("circle", 10.0))->success);
 
   data.clear();
-  source_->points_to_add = {{0.0, 0.0, 0.0, ""}, {5.0, 5.0, 0.0, ""}};
+  source_->points_to_add = {{0.0, 0.0, 0.0}, {5.0, 5.0, 0.0}};
   ASSERT_TRUE(source_->getData(node_->now(), data));
   EXPECT_EQ(data.size(), 0u);
 }
@@ -948,7 +948,7 @@ TEST_F(ExclusionZoneServiceTester, DisabledZoneDoesNotFilter)
 {
   ASSERT_TRUE(addZone(makeCircleRequest("off_zone", 2.0, false))->success);
 
-  source_->points_to_add = {{0.0, 0.0, 0.0, ""}};
+  source_->points_to_add = {{0.0, 0.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> data;
   ASSERT_TRUE(source_->getData(node_->now(), data));
   EXPECT_EQ(data.size(), 1u);
@@ -962,7 +962,7 @@ TEST_F(ExclusionZoneServiceTester, RemoveByNameRestoresPoints)
   rm_req->zone_name = "temp";
   ASSERT_TRUE(removeZone(rm_req)->success);
 
-  source_->points_to_add = {{0.5, 0.5, 0.0, ""}};
+  source_->points_to_add = {{0.5, 0.5, 0.0}};
   std::vector<nav2_collision_monitor::Point> data;
   ASSERT_TRUE(source_->getData(node_->now(), data));
   EXPECT_EQ(data.size(), 1u);
@@ -980,7 +980,7 @@ TEST_F(ExclusionZoneServiceTester, RemoveAllIncludingEmpty)
   ASSERT_TRUE(addZone(makeCircleRequest("b", 1.0))->success);
   ASSERT_TRUE(removeZone(rm_req)->success);
 
-  source_->points_to_add = {{0.0, 0.0, 0.0, ""}};
+  source_->points_to_add = {{0.0, 0.0, 0.0}};
   std::vector<nav2_collision_monitor::Point> data;
   ASSERT_TRUE(source_->getData(node_->now(), data));
   EXPECT_EQ(data.size(), 1u);

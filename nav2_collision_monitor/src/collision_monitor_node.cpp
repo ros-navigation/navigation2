@@ -32,7 +32,7 @@ namespace nav2_collision_monitor
 CollisionMonitor::CollisionMonitor(const rclcpp::NodeOptions & options)
 : nav2::LifecycleNode("collision_monitor", options),
   enabled_{true}, process_active_(false),
-  robot_action_prev_{DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<Point>()},
+  robot_action_prev_{DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<SourcePoints>()},
   stop_stamp_{0, 0, get_clock()->get_clock_type()}, stop_pub_timeout_(1.0, 0.0)
 {
 }
@@ -154,7 +154,7 @@ CollisionMonitor::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   process_active_ = false;
 
   // Reset action type to default after worker deactivating
-  robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<Point>()};
+  robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<SourcePoints>()};
 
   // Deactivating polygons
   for (std::shared_ptr<Polygon> polygon : polygons_) {
@@ -434,22 +434,22 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     return;
   }
 
-  // Points array collected from different data sources in a robot base frame
-  std::unordered_map<std::string, std::vector<Point>> sources_collision_points_map;
+  // Points collected from different data sources in a robot base frame
+  std::vector<SourcePoints> sources_collision_points;
 
   // By default - there is no action
-  Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<Point>()};
+  Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<SourcePoints>()};
   // Polygon causing robot action (if any)
   std::shared_ptr<Polygon> action_polygon;
 
   // Fill collision points array from different data sources
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
   for (std::shared_ptr<Source> source : sources_) {
-    auto iter = sources_collision_points_map.insert(
-      {source->getSourceName(), std::vector<Point>()});
+    std::vector<Point> & points =
+      sources_collision_points.emplace_back(SourcePoints{source->getSourceName(), {}}).points;
 
     if (source->getEnabled()) {
-      if (!source->getData(curr_time, iter.first->second) &&
+      if (!source->getData(curr_time, points) &&
         source->getSourceTimeout().seconds() != 0.0)
       {
         action_polygon = nullptr;
@@ -479,7 +479,7 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
       marker.lifetime = rclcpp::Duration(0, 0);
       marker.frame_locked = true;
 
-      for (const auto & point : iter.first->second) {
+      for (const auto & point : points) {
         geometry_msgs::msg::Point p;
         p.x = point.x;
         p.y = point.y;
@@ -522,13 +522,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     if (at == STOP || at == SLOWDOWN || at == LIMIT) {
       // Process STOP/SLOWDOWN for the selected polygon
       if (processStopSlowdownLimit(
-          polygon, sources_collision_points_map, cmd_vel_in, robot_action))
+          polygon, sources_collision_points, cmd_vel_in, robot_action))
       {
         action_polygon = polygon;
       }
     } else if (at == APPROACH) {
       // Process APPROACH for the selected polygon
-      if (processApproach(polygon, sources_collision_points_map, cmd_vel_in, robot_action)) {
+      if (processApproach(polygon, sources_collision_points, cmd_vel_in, robot_action)) {
         action_polygon = polygon;
       }
     }
@@ -554,13 +554,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
 
 bool CollisionMonitor::processStopSlowdownLimit(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  const std::vector<SourcePoints> & sources_collision_points,
   const Velocity & velocity,
   Action & robot_action) const
 {
   // Single pass: collect in-polygon points while isTriggered counts them.
-  std::vector<Point> triggering_points;
-  if (polygon->isTriggered(sources_collision_points_map, triggering_points)) {
+  std::vector<SourcePoints> triggering_points;
+  if (polygon->isTriggered(sources_collision_points, triggering_points)) {
     if (polygon->getActionType() == STOP) {
       // Setting up zero velocity for STOP model
       robot_action.polygon_name = polygon->getName();
@@ -614,13 +614,13 @@ bool CollisionMonitor::processStopSlowdownLimit(
 
 bool CollisionMonitor::processApproach(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  const std::vector<SourcePoints> & sources_collision_points,
   const Velocity & velocity,
   Action & robot_action) const
 {
   // Obtain time before a collision, capturing the responsible points at the collision step.
-  std::vector<Point> triggering_points;
-  const double collision_time = polygon->getCollisionTime(sources_collision_points_map, velocity,
+  std::vector<SourcePoints> triggering_points;
+  const double collision_time = polygon->getCollisionTime(sources_collision_points, velocity,
       triggering_points);
   if (collision_time >= 0.0) {
     // If collision will occur, reduce robot speed
@@ -721,33 +721,31 @@ void CollisionMonitor::publishTriggeringPoints(const Action & action)
       default: break;
     }
 
-    std::unordered_map<std::string, size_t> marker_index;
-    for (const auto & p : action.triggering_points) {
-      auto [it, new_source] = marker_index.try_emplace(p.source, marker_array->markers.size());
-
-      if (new_source) {
-        visualization_msgs::msg::Marker marker;
-        marker.header.frame_id = base_frame_id_;
-        marker.header.stamp = rclcpp::Time(0, 0);
-        marker.ns = action.polygon_name + "/" + p.source;
-        marker.id = 0;
-        marker.type = visualization_msgs::msg::Marker::POINTS;
-        marker.action = visualization_msgs::msg::Marker::ADD;
-        marker.scale.x = 0.05;
-        marker.scale.y = 0.05;
-        marker.color.r = r;
-        marker.color.g = g;
-        marker.color.b = b;
-        marker.color.a = 1.0f;
-        marker.lifetime = rclcpp::Duration(0, 0);
-        marker.frame_locked = true;
-        marker_array->markers.push_back(std::move(marker));
+    // One marker per source
+    for (const auto & [source, points] : action.triggering_points) {
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = base_frame_id_;
+      marker.header.stamp = rclcpp::Time(0, 0);
+      marker.ns = action.polygon_name + "/" + source;
+      marker.id = 0;
+      marker.type = visualization_msgs::msg::Marker::POINTS;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 0.05;
+      marker.scale.y = 0.05;
+      marker.color.r = r;
+      marker.color.g = g;
+      marker.color.b = b;
+      marker.color.a = 1.0f;
+      marker.lifetime = rclcpp::Duration(0, 0);
+      marker.frame_locked = true;
+      for (const auto & p : points) {
+        geometry_msgs::msg::Point gp;
+        gp.x = p.x;
+        gp.y = p.y;
+        gp.z = p.z;
+        marker.points.push_back(gp);
       }
-      geometry_msgs::msg::Point gp;
-      gp.x = p.x;
-      gp.y = p.y;
-      gp.z = p.z;
-      marker_array->markers[it->second].points.push_back(gp);
+      marker_array->markers.push_back(std::move(marker));
     }
   }
   triggering_points_pub_->publish(std::move(marker_array));
