@@ -286,6 +286,7 @@ This route operation will trigger an external service when a graph node or edge 
 | plan            | nav_msgs/msg/Path                   |
 | speed_limit     | nav2_msgs/msg/SpeedLimit            |
 | route_graph     | visualization_msgs/msg/MarkerArray  |
+| `route_server/<CollisionMonitor>/checked_cells` | visualization_msgs/msg/Marker, costmap cells evaluated in the last collision check (yellow: free, red: in collision) |
 
 | Service                                          | Description                                                    |
 |--------------------------------------------------|----------------------------------------------------------------|

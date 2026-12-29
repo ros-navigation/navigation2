@@ -24,6 +24,7 @@
 #include "rclcpp/logger.hpp"
 #include "rclcpp/time.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "visualization_msgs/msg/marker.hpp"
 #include "nav2_route/interfaces/route_operation.hpp"
 #include "nav2_route/utils.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
@@ -142,6 +143,24 @@ protected:
    */
   void getCostmap();
 
+  /**
+   * @brief Clears the visualization of checked cells to start a new collision check
+   */
+  void resetCheckedCells();
+
+  /**
+   * @brief Adds a cell to the visualization of checked cells, if anyone is subscribed
+   * @param mx Costmap cell X
+   * @param my Costmap cell Y
+   * @param in_collision Whether the cell is in collision
+   */
+  void addCheckedCell(const unsigned int mx, const unsigned int my, const bool in_collision);
+
+  /**
+   * @brief Publishes the cells checked in the costmap's frame, if anyone is subscribed
+   */
+  void publishCheckedCells();
+
   std::string name_, topic_;
   std::atomic_bool reroute_;
   rclcpp::Logger logger_{rclcpp::get_logger("CollisionMonitor")};
@@ -153,6 +172,9 @@ protected:
   unsigned int check_resolution_{1u};
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber_;
   std::shared_ptr<nav2_costmap_2d::Costmap2D> costmap_{nullptr};
+  nav2::Publisher<visualization_msgs::msg::Marker>::SharedPtr checked_cells_pub_;
+  visualization_msgs::msg::Marker checked_cells_;
+  bool visualize_{false};
 };
 
 }  // namespace nav2_route
