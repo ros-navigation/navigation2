@@ -50,6 +50,7 @@ public:
   : CostmapSubscriber(node, topic_name)
   {
     auto costmap = std::make_shared<nav2_msgs::msg::Costmap>();
+    costmap->header.frame_id = "odom";
     costmap->metadata.size_x = 100;
     costmap->metadata.size_y = 100;
     costmap->metadata.resolution = 0.1;
@@ -68,6 +69,7 @@ public:
 
   void setCostmap(nav2_msgs::msg::Costmap::SharedPtr msg)
   {
+    frame_id_ = msg->header.frame_id;
     costmap_msg_ = msg;
     costmap_ = std::make_shared<nav2_costmap_2d::Costmap2D>(
       msg->metadata.size_x, msg->metadata.size_y,
@@ -146,6 +148,11 @@ public:
 
     return result;
   }
+
+  void setTransform(const geometry_msgs::msg::TransformStamped & transform)
+  {
+    transform_manager_->getRawBuffer()->setTransform(transform, "test", false);
+  }
 };
 
 // Define a test class to hold the context for the tests
@@ -191,7 +198,8 @@ public:
 
   bool sendGoal(
     std::string smoother_id, double x_start, double y_start, double x_goal,
-    double y_goal, std::chrono::milliseconds max_time, bool check_for_collisions)
+    double y_goal, std::chrono::milliseconds max_time, bool check_for_collisions,
+    const std::string & frame_id = "odom")
   {
     if (!client_->wait_for_action_server(4s)) {
       std::cout << "Server not up" << std::endl;
@@ -203,6 +211,7 @@ public:
 
     auto goal = SmoothAction::Goal();
     goal.smoother_id = smoother_id;
+    goal.path.header.frame_id = frame_id;
     pose.pose.position.x = x_start;
     pose.pose.position.y = y_start;
     goal.path.poses.push_back(pose);
@@ -300,6 +309,24 @@ TEST_F(SmootherTest, testingFailureOnCollision)
   auto result = getResult();
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   SUCCEED();
+}
+
+TEST_F(SmootherTest, testingCollisionFrameMismatchMissesTransformedObstacle)
+{
+  geometry_msgs::msg::TransformStamped map_to_odom;
+  map_to_odom.header.frame_id = "odom";
+  map_to_odom.child_frame_id = "map";
+  map_to_odom.header.stamp = rclcpp::Time(0);
+  map_to_odom.transform.translation.x = -3.0;
+  map_to_odom.transform.rotation.w = 1.0;
+  smoother_server_->setTransform(map_to_odom);
+
+  ASSERT_TRUE(sendGoal("DummySmoothPath", 0.0, 0.0, 2.0, 0.0, 500ms, true, "map"));
+  auto result = getResult();
+  std::cout << "map_path_to_odom_offset=-3.0 collision_result="
+            << static_cast<int>(result.code) << std::endl;
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_NE(result.result->error_msg.find("Smoothed Path collided"), std::string::npos);
 }
 
 TEST_F(SmootherTest, testingCollisionCheckDisabled)
