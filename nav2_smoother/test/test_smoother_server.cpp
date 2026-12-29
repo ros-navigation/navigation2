@@ -294,6 +294,18 @@ TEST_F(SmootherTest, testingFailureOnException)
   SUCCEED();
 }
 
+TEST_F(SmootherTest, cancelDuringSmoothingReturnsCanceledAfterPlugin)
+{
+  ASSERT_TRUE(sendGoal("DummySmoothPath", 0.0, 0.0, 1.0, 0.0, 500ms, true));
+  std::this_thread::sleep_for(10ms);
+  auto cancel_future = client_->async_cancel_goal(goal_handle_);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_, cancel_future, 1s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  const auto result = getResult();
+  EXPECT_EQ(result.code, rclcpp_action::ResultCode::CANCELED);
+}
+
 TEST_F(SmootherTest, testingFailureOnCollision)
 {
   ASSERT_TRUE(sendGoal("DummySmoothPath", -4.0, 0.0, 0.0, 0.0, 500ms, true));
