@@ -393,7 +393,7 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
       return vel;
     };
 
-  // On a U-turn, the distance along the path counts, not the shorter one straight to the goal
+  // U-turn
   auto u_turn_path = path_utils::generate_path(
     geometry_msgs::msg::PoseStamped(), 0.01, {
     std::make_unique<path_utils::Straight>(0.05),
@@ -404,7 +404,7 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     approachVelOnPath(u_turn_path),
     0.5 * (0.1 + M_PI * 0.1) / approach_velocity_scaling_dist, 0.01);
 
-  // On a sparse path, the closest pose can be behind or ahead of the robot
+  // Sparse path
   for (const double first_pose_x : {-0.08, 0.08}) {
     geometry_msgs::msg::PoseStamped first_pose;
     first_pose.pose.position.x = first_pose_x;

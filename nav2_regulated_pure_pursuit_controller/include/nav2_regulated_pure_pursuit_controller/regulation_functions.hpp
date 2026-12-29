@@ -99,9 +99,6 @@ inline double approachVelocityScalingFactor(
     return 1.0;
   }
 
-  // Use the integrated distance, as the straight-line distance to the goal is too short on curvy
-  // paths. Measure it from the robot to the second pose, then along the path: the first pose is
-  // the closest one, so it can be behind the robot, and the distance would jump when it changes.
   const size_t next_idx = transformed_path.poses.size() > 1 ? 1 : 0;
   const auto & next = transformed_path.poses[next_idx].pose.position;
   const double remaining_distance =
