@@ -84,6 +84,19 @@ inline double costConstraint(
 }
 
 /**
+ * @brief Distance left from the robot to the end of the path, measured along the path
+ * @param path The path plan in the robot base frame coordinates, must not be empty
+ * @return Distance to the end of the path
+ */
+inline double distanceToPathEnd(const nav_msgs::msg::Path & path)
+{
+  const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
+  const auto & next = path.poses[next_idx].pose.position;
+  return std::hypot(next.x, next.y) +
+         nav2_util::geometry_utils::calculate_path_length(path, next_idx);
+}
+
+/**
  * @brief Compute the scale factor to apply for linear velocity regulation on approach to goal
  * @param transformed_path Path to use to calculate distances to goal
  * @param approach_velocity_scaling_dist Minimum distance away to which to apply the heuristic
@@ -93,17 +106,7 @@ inline double approachVelocityScalingFactor(
   const nav_msgs::msg::Path & transformed_path,
   const double approach_velocity_scaling_dist)
 {
-  using namespace nav2_util::geometry_utils;  // NOLINT
-
-  if (transformed_path.poses.empty()) {
-    return 1.0;
-  }
-
-  const size_t next_idx = transformed_path.poses.size() > 1 ? 1 : 0;
-  const auto & next = transformed_path.poses[next_idx].pose.position;
-  const double remaining_distance =
-    std::hypot(next.x, next.y) + calculate_path_length(transformed_path, next_idx);
-
+  const double remaining_distance = distanceToPathEnd(transformed_path);
   if (remaining_distance < approach_velocity_scaling_dist) {
     return remaining_distance / approach_velocity_scaling_dist;
   }
@@ -132,6 +135,24 @@ inline double approachVelocityConstraint(
   }
 
   return std::min(constrained_linear_vel, approach_vel);
+}
+
+/**
+ * @brief Velocity on approach to goal, slowing down at a constant deceleration
+ * @param constrained_linear_vel Linear velocity already constrained by heuristics
+ * @param path The path plan in the robot base frame coordinates
+ * @param min_approach_velocity Minimum velocity to use on approach to goal
+ * @param approach_linear_decel Deceleration to slow down with, must be > 0
+ * @return Highest velocity from which the robot can still stop at the end of the path
+ */
+inline double approachDecelerationConstraint(
+  const double constrained_linear_vel,
+  const nav_msgs::msg::Path & path,
+  const double min_approach_velocity,
+  const double approach_linear_decel)
+{
+  const double approach_vel = std::sqrt(2.0 * approach_linear_decel * distanceToPathEnd(path));
+  return std::min(constrained_linear_vel, std::max(approach_vel, min_approach_velocity));
 }
 
 }  // namespace heuristics
