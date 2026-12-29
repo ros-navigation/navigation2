@@ -289,6 +289,7 @@ geometry_msgs::msg::TwistStamped RegulatedPurePursuitController::computeVelocity
     collision_checker_->isCollisionImminent(pose, linear_vel, angular_vel, carrot_dist,
     dist_to_path_end))
   {
+    last_command_velocity_ = speed;
     throw nav2_core::NoValidControl("RegulatedPurePursuitController detected collision ahead!");
   }
 
