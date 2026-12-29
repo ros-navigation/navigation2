@@ -4,6 +4,15 @@ target_link_libraries(test_bt_utils
   geometry_msgs::geometry_msgs
 )
 
+nav2_add_gtest(test_bt_action_server test_bt_action_server.cpp)
+target_link_libraries(test_bt_action_server
+  ${library_name}
+  nav2_msgs::nav2_msgs
+  nav2_ros_common::nav2_ros_common
+  rclcpp::rclcpp
+  rclcpp_action::rclcpp_action
+)
+
 nav2_add_gtest(test_json_utils test_json_utils.cpp)
 target_link_libraries(test_json_utils
   ${library_name}
