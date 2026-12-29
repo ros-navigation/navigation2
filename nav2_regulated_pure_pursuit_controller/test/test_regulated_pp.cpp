@@ -601,6 +601,82 @@ TEST(RegulatedPurePursuitTest, computeVelocityByDWPP)
   ctrl->cleanup();
 }
 
+TEST(RegulatedPurePursuitTest, restartAfterCollisionByDWPP)
+{
+  auto ctrl = std::make_shared<BasicAPIRPP>();
+  auto node = std::make_shared<nav2::LifecycleNode>("testRPP");
+  std::string name = "PathFollower";
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
+  rclcpp_lifecycle::State state;
+  costmap->on_configure(state);
+
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".use_dynamic_window", rclcpp::ParameterValue(true));
+
+  ctrl->configure(node, name, transform_manager, costmap);
+  ctrl->activate();
+
+  auto * raw_costmap = costmap->getCostmap();
+  auto stamp = node->get_clock()->now();
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = costmap->getGlobalFrameID();
+  robot_pose.header.stamp = stamp;
+  robot_pose.pose.position.x = raw_costmap->getOriginX() + raw_costmap->getSizeInMetersX() / 2.0;
+  robot_pose.pose.position.y = raw_costmap->getOriginY() + raw_costmap->getSizeInMetersY() / 2.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  geometry_msgs::msg::TransformStamped map_to_base;
+  map_to_base.header = robot_pose.header;
+  map_to_base.child_frame_id = costmap->getBaseFrameID();
+  map_to_base.transform.translation.x = robot_pose.pose.position.x;
+  map_to_base.transform.translation.y = robot_pose.pose.position.y;
+  map_to_base.transform.rotation.w = 1.0;
+  transform_manager->getRawBuffer()->setTransform(map_to_base, "dwpp-controller-test");
+
+  auto plan = path_utils::generate_path(
+    robot_pose, 0.1, {std::make_unique<path_utils::Straight>(2.0)});
+
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap);
+
+  geometry_msgs::msg::Twist speed;
+  auto computeLinearVel = [&]() {
+      return ctrl->computeVelocityCommands(
+        robot_pose, speed, &checker, plan, plan.poses.back()).twist.linear.x;
+    };
+
+  // Accelerate to the maximum velocity
+  EXPECT_NEAR(computeLinearVel(), 0.125, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.25, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.375, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.5, 1e-6);
+
+  unsigned int mx, my;
+  ASSERT_TRUE(
+    raw_costmap->worldToMap(
+      robot_pose.pose.position.x + 0.3, robot_pose.pose.position.y, mx, my));
+  auto setObstacleCost = [&](unsigned char cost) {
+      for (unsigned int y = my - 1; y <= my + 1; ++y) {
+        raw_costmap->setCost(mx, y, cost);
+      }
+    };
+
+  // Stop for an obstacle, then accelerate from the measured speed
+  for (const double measured_speed : {0.2, 0.0}) {
+    setObstacleCost(nav2_costmap_2d::LETHAL_OBSTACLE);
+    speed.linear.x = measured_speed;
+    EXPECT_THROW(computeLinearVel(), nav2_core::NoValidControl);
+
+    setObstacleCost(nav2_costmap_2d::FREE_SPACE);
+    EXPECT_NEAR(computeLinearVel(), measured_speed + 0.125, 1e-6);
+  }
+
+  ctrl->deactivate();
+  ctrl->cleanup();
+}
+
 TEST(RegulatedPurePursuitTest, testObstacleBeyondGoal)
 {
   auto ctrl = std::make_shared<BasicAPIRPP>();
