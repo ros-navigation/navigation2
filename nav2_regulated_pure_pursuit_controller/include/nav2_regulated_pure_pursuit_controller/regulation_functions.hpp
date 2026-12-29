@@ -95,17 +95,22 @@ inline double approachVelocityScalingFactor(
 {
   using namespace nav2_util::geometry_utils;  // NOLINT
 
-  // Waiting to apply the threshold based on integrated distance ensures we don't
-  // erroneously apply approach scaling on curvy paths that are contained in a large local costmap.
-  const double remaining_distance = calculate_path_length(transformed_path);
-  if (remaining_distance < approach_velocity_scaling_dist) {
-    auto & last = transformed_path.poses.back();
-    // Here we will use a regular euclidean distance from the robot frame (origin)
-    // to get smooth scaling, regardless of path density.
-    return std::hypot(last.pose.position.x, last.pose.position.y) / approach_velocity_scaling_dist;
-  } else {
+  if (transformed_path.poses.empty()) {
     return 1.0;
   }
+
+  // Use the integrated distance, as the straight-line distance to the goal is too short on curvy
+  // paths. Measure it from the robot to the second pose, then along the path: the first pose is
+  // the closest one, so it can be behind the robot, and the distance would jump when it changes.
+  const size_t next_idx = transformed_path.poses.size() > 1 ? 1 : 0;
+  const auto & next = transformed_path.poses[next_idx].pose.position;
+  const double remaining_distance =
+    std::hypot(next.x, next.y) + calculate_path_length(transformed_path, next_idx);
+
+  if (remaining_distance < approach_velocity_scaling_dist) {
+    return remaining_distance / approach_velocity_scaling_dist;
+  }
+  return 1.0;
 }
 
 /**

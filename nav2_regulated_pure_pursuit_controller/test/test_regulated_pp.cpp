@@ -386,6 +386,37 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     linear_vel, sign);
   EXPECT_NEAR(linear_vel, 0.05, 0.01);  // min out on min approach velocity
 
+  auto approachVelOnPath = [&](const nav_msgs::msg::Path & path) {
+      double vel = 0.5;
+      double forward = 1.0;
+      ctrl->applyConstraintsWrapper(0.0, curr_speed, pose_cost, path, vel, forward);
+      return vel;
+    };
+
+  // On a U-turn, the distance along the path counts, not the shorter one straight to the goal
+  auto u_turn_path = path_utils::generate_path(
+    geometry_msgs::msg::PoseStamped(), 0.01, {
+    std::make_unique<path_utils::Straight>(0.05),
+    std::make_unique<path_utils::LeftTurnAround>(0.1),
+    std::make_unique<path_utils::Straight>(0.05)
+  });
+  EXPECT_NEAR(
+    approachVelOnPath(u_turn_path),
+    0.5 * (0.1 + M_PI * 0.1) / approach_velocity_scaling_dist, 0.01);
+
+  // On a sparse path, the closest pose can be behind or ahead of the robot
+  for (const double first_pose_x : {-0.08, 0.08}) {
+    geometry_msgs::msg::PoseStamped first_pose;
+    first_pose.pose.position.x = first_pose_x;
+    auto sparse_path = path_utils::generate_path(
+      first_pose, 0.2, {
+      std::make_unique<path_utils::Straight>(0.4)
+    });
+    EXPECT_NEAR(
+      approachVelOnPath(sparse_path),
+      0.5 * (first_pose_x + 0.4) / approach_velocity_scaling_dist, 0.01);
+  }
+
   // now try with cost regulation (turn off velocity and only cost)
   // ctrl->setCostRegulationScaling();
   // ctrl->resetVelocityRegulationScaling();
