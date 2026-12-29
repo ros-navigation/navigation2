@@ -148,18 +148,18 @@ inline double approachDecelerationConstraint(
 {
   using namespace nav2_util::geometry_utils;  // NOLINT
 
-  const double stopping_dist =
-    constrained_linear_vel * constrained_linear_vel / (2.0 * approach_linear_decel);
-
-  // As in approachVelocityScalingFactor(): the integrated distance decides when to start,
-  // the distance from the robot then gives a smooth velocity regardless of path density.
-  if (path.poses.empty() || calculate_path_length(path) >= stopping_dist) {
+  if (path.poses.empty()) {
     return constrained_linear_vel;
   }
 
-  const auto & last = path.poses.back().pose.position;
-  const double approach_vel =
-    std::sqrt(2.0 * approach_linear_decel * std::hypot(last.x, last.y));
+  // Measured from the robot to the second pose, then along the path: the first pose is the closest
+  // one, so it can be behind the robot, and the distance would jump each time it changes.
+  const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
+  const auto & next = path.poses[next_idx].pose.position;
+  const double remaining_dist =
+    std::hypot(next.x, next.y) + calculate_path_length(path, next_idx);
+
+  const double approach_vel = std::sqrt(2.0 * approach_linear_decel * remaining_dist);
   return std::min(constrained_linear_vel, std::max(approach_vel, min_approach_velocity));
 }
 
