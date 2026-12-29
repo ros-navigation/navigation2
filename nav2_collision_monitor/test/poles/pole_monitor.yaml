@@ -1,0 +1,52 @@
+# Example for poles.world only. The command topics are isolated from a robot's cmd_vel.
+collision_monitor:
+  ros__parameters:
+    base_frame_id: base_link
+    odom_frame_id: odom
+    cmd_vel_in_topic: pole_test/cmd_vel_in
+    cmd_vel_out_topic: pole_test/cmd_vel_out
+    static_recovery_acceleration: 0.5
+    static_recovery_angular_acceleration: 1.0
+    state_topic: pole_test/state
+    observation_sources: ["scan"]
+    scan:
+      type: scan
+      topic: pole_test/scan
+      static_features:
+        frame_id: map
+        poles: [4.0, 0.72, 0.10, 7.0, -0.72, 0.10, 10.0, 0.72, 0.10]
+        tolerance: 0.02
+        confirmation_time: 2.0
+        max_gap: 0.25
+        pole_acquire_distance: 3.0
+        pole_min_scans: 10
+    polygons: ["Stop"]
+    Stop:
+      type: velocity_polygon
+      action_type: stop
+      min_points: 3
+      static_keep_distance: 0.55
+      static_slowdown_distance: 1.75
+      static_min_speed_ratio: 0.20
+      velocity_polygons: ["forward", "fast", "fallback"]
+      forward:
+        points: "[[-0.4, -0.8], [1.5, -0.8], [1.5, 0.8], [-0.4, 0.8]]"
+        linear_min: 0.01
+        linear_max: 0.60
+        theta_min: -0.1
+        theta_max: 0.1
+      fast:
+        points: "[[-0.4, -0.8], [1.5, -0.8], [1.5, 0.8], [-0.4, 0.8]]"
+        linear_min: 0.60
+        linear_max: 1.0
+        theta_min: -0.1
+        theta_max: 0.1
+        static_keep_distance: 0.70
+        static_slowdown_distance: 1.90
+      fallback:
+        points: "[[-1.5, -0.8], [1.5, -0.8], [1.5, 0.8], [-1.5, 0.8]]"
+        linear_min: -1.0
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
+        static_keep_distance: 0.0

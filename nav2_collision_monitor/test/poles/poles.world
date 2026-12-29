@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="poles">
+    <gravity>0 0 0</gravity>
+    <physics type="ode">
+      <max_step_size>0.01</max_step_size>
+      <real_time_update_rate>0</real_time_update_rate>
+    </physics>
+    <model name="vehicle">
+      <allow_auto_disable>false</allow_auto_disable>
+      <pose>0 0 0.08 0 0 0</pose>
+      <link name="body">
+        <inertial>
+          <mass>80</mass>
+          <inertia><ixx>1.54</ixx><iyy>2.70</iyy><izz>3.97</izz></inertia>
+        </inertial>
+        <collision name="chassis">
+          <geometry><box><size>0.62 0.46 0.14</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="pole1">
+      <static>true</static>
+      <pose>4 0.72 0.5 0 0 0</pose>
+      <link name="body">
+        <collision name="surface">
+          <geometry><cylinder><radius>0.1</radius><length>1</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="pole2">
+      <static>true</static>
+      <pose>7 -0.72 0.5 0 0 0</pose>
+      <link name="body">
+        <collision name="surface">
+          <geometry><cylinder><radius>0.1</radius><length>1</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="pole3">
+      <static>true</static>
+      <pose>10 0.72 0.5 0 0 0</pose>
+      <link name="body">
+        <collision name="surface">
+          <geometry><cylinder><radius>0.1</radius><length>1</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="crossing">
+      <static>true</static>
+      <pose>3.7 5 0.5 0 0 0</pose>
+      <link name="body">
+        <collision name="surface">
+          <geometry><cylinder><radius>0.12</radius><length>1</length></cylinder></geometry>
+        </collision>
+      </link>
+    </model>
+  </world>
+</sdf>

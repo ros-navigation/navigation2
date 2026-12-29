@@ -152,6 +152,7 @@ CollisionMonitor::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
 
   // Deactivating main worker
   process_active_ = false;
+  static_recovery_.reset();
 
   // Reset action type to default after worker deactivating
   robot_action_prev_ = {DO_NOTHING, {-1.0, -1.0, -1.0}, "", std::vector<Point>()};
@@ -279,6 +280,17 @@ bool CollisionMonitor::getParameters(
 
   stop_pub_timeout_ = rclcpp::Duration::from_seconds(
     node->declare_or_get_parameter("stop_pub_timeout", 1.0));
+
+  nav2::ParameterDescriptor descriptor;
+  descriptor.read_only = true;
+  const double linear = node->declare_or_get_parameter(
+    "static_recovery_acceleration", 0.5, descriptor);
+  const double angular = node->declare_or_get_parameter(
+    "static_recovery_angular_acceleration", 1.0, descriptor);
+  if (!static_recovery_.configure(linear, angular)) {
+    RCLCPP_ERROR(get_logger(), "Static recovery accelerations must be finite and positive");
+    return false;
+  }
 
   if (
     !configureSources(
@@ -534,11 +546,19 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     }
   }
 
+  if (enabled_) {
+    const bool static_limit = robot_action.action_type == SLOWDOWN && action_polygon &&
+      action_polygon->getActionType() == STOP;
+    static_recovery_.apply(curr_time.nanoseconds(), cmd_vel_in, static_limit, robot_action);
+  }
+
   if (triggering_points_pub_->get_subscription_count() > 0) {
     publishTriggeringPoints(robot_action);
   }
 
-  if ((robot_action.polygon_name != robot_action_prev_.polygon_name) && enabled_) {
+  if (enabled_ && (robot_action.polygon_name != robot_action_prev_.polygon_name ||
+    robot_action.action_type != robot_action_prev_.action_type))
+  {
     // Report changed robot behavior
     notifyActionState(robot_action, action_polygon);
   }
@@ -558,25 +578,29 @@ bool CollisionMonitor::processStopSlowdownLimit(
   const Velocity & velocity,
   Action & robot_action) const
 {
-  // Single pass: collect in-polygon points while isTriggered counts them.
+  // Collect static and ordinary returns during the same geometry check.
   std::vector<Point> triggering_points;
-  if (polygon->isTriggered(sources_collision_points_map, triggering_points)) {
-    if (polygon->getActionType() == STOP) {
-      // Setting up zero velocity for STOP model
-      robot_action.polygon_name = polygon->getName();
-      robot_action.action_type = STOP;
-      robot_action.req_vel.x = 0.0;
-      robot_action.req_vel.y = 0.0;
-      robot_action.req_vel.tw = 0.0;
-      robot_action.triggering_points = std::move(triggering_points);
-      return true;
-    } else if (polygon->getActionType() == SLOWDOWN) {
+  const auto & policy = polygon->getStaticPolicy();
+  StopZoneResponse slowdown;
+  const bool progressive = policy.slowdown_distance > 0.0;
+  const bool triggered = polygon->isTriggered(
+    sources_collision_points_map, triggering_points, progressive ? &slowdown : nullptr);
+  if (polygon->getActionType() == STOP) {
+    if (!triggered && !progressive) {
+      return false;
+    }
+    return slowdown.apply(
+      policy, polygon->getName(), velocity, triggered, std::move(triggering_points), robot_action);
+  }
+  if (triggered) {
+    if (polygon->getActionType() == SLOWDOWN) {
       const Velocity safe_vel = velocity * polygon->getSlowdownRatio();
       // Check that currently calculated velocity is safer than
       // chosen for previous shapes one
       if (safe_vel < robot_action.req_vel) {
         robot_action.polygon_name = polygon->getName();
         robot_action.action_type = SLOWDOWN;
+        robot_action.slowdown_ratio = polygon->getSlowdownRatio();
         robot_action.req_vel = safe_vel;
         robot_action.triggering_points = std::move(triggering_points);
         return true;
@@ -668,9 +692,9 @@ void CollisionMonitor::notifyActionState(
   } else if (robot_action.action_type == SLOWDOWN) {
     RCLCPP_INFO(
       get_logger(),
-      "Robot to slowdown for %f percents due to %s polygon, triggered by: %s",
-      action_polygon->getSlowdownRatio() * 100,
-      action_polygon->getName().c_str(),
+      "Robot to slow to %.1f%% of command due to %s polygon, triggered by: %s",
+      robot_action.slowdown_ratio * 100,
+      robot_action.polygon_name.c_str(),
       summariseTriggeringSources(robot_action.triggering_points).c_str());
   } else if (robot_action.action_type == LIMIT) {
     RCLCPP_INFO(
@@ -771,7 +795,13 @@ void CollisionMonitor::toggleCMServiceCallback(
   const std::shared_ptr<nav2_msgs::srv::Toggle::Request> request,
   std::shared_ptr<nav2_msgs::srv::Toggle::Response> response)
 {
-  enabled_ = request->enable;
+  if (enabled_ != request->enable) {
+    for (const auto & source : sources_) {
+      source->resetTracking();
+    }
+    static_recovery_.reset();
+    enabled_ = request->enable;
+  }
 
   std::stringstream message;
   message << "Collision monitor toggled " << (enabled_ ? "on" : "off") << " successfully";

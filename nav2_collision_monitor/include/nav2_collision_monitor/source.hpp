@@ -91,9 +91,12 @@ public:
   void activate();
 
   /**
-   * @brief Deactivates the exclusion zone visualization publishers (if any)
+   * @brief Deactivate exclusion zone publishers and let sources clear observation history.
    */
   void deactivate();
+
+  /// Discard observation history without changing the source configuration.
+  virtual void resetTracking() {}
 
   /**
    * @brief Publishes the source's exclusion zones for visualization

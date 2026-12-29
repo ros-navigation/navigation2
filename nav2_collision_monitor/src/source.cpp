@@ -137,6 +137,7 @@ bool Source::getData(
 
 void Source::activate()
 {
+  resetTracking();
   for (const auto & zone : exclusion_zones_) {
     zone->activate();
   }
@@ -144,6 +145,7 @@ void Source::activate()
 
 void Source::deactivate()
 {
+  resetTracking();
   for (const auto & zone : exclusion_zones_) {
     zone->deactivate();
   }
@@ -234,7 +236,10 @@ void Source::updateParametersCallback(
     }
     if (param_type == rcl_interfaces::msg::ParameterType::PARAMETER_BOOL) {
       if (param_name == source_name_ + "." + "enabled") {
-        enabled_ = parameter.as_bool();
+        if (enabled_ != parameter.as_bool()) {
+          resetTracking();
+          enabled_ = parameter.as_bool();
+        }
       }
     }
   }

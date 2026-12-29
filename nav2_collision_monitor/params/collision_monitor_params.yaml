@@ -18,6 +18,9 @@ collision_monitor:
     # (2) "circle" type with static footprint set by radius. "footprint_topic" parameter
     # to be ignored in circular case.
     # (3) "velocity_polygon" type with dynamically set polygon from velocity_polygons
+    # Optional recovery limits after a confirmed static feature slows the robot.
+    # static_recovery_acceleration: 0.5           # m/s^2
+    # static_recovery_angular_acceleration: 1.0   # rad/s^2
     polygons: ["PolygonStop"]
     PolygonStop:
       type: "polygon"
@@ -56,6 +59,10 @@ collision_monitor:
       visualize: false
       enabled: true
     VelocityPolygonStop:
+      # Optional on stop shapes and individual velocity ranges. See test/poles/pole_monitor.yaml.
+      # static_keep_distance: 0.0
+      # static_slowdown_distance: 0.0
+      # static_min_speed_ratio: 0.2
       type: "velocity_polygon"
       action_type: "stop"
       min_points: 6
@@ -95,6 +102,16 @@ collision_monitor:
     scan:
       type: "scan"
       topic: "scan"
+      # static_features:
+      #   frame_id: map
+      #   file: ""      # RViz geometry file. Leave empty for inline poles and segments.
+      #   poles: []     # Flat list of surveyed x, y, radius triples
+      #   segments: []  # Flat list of surveyed x1, y1, x2, y2 groups
+      #   tolerance: 0.02
+      #   confirmation_time: 2.0
+      #   max_gap: 0.25
+      #   pole_acquire_distance: 3.0
+      #   pole_min_scans: 10
       enabled: true
     pointcloud:
       type: "pointcloud"

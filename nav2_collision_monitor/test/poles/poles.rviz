@@ -1,0 +1,56 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 40
+      Color: 160; 160; 164
+      Alpha: 0.5
+      Value: true
+    - Class: rviz_default_plugins/Map
+      Name: Pole locations
+      Alpha: 0.78
+      Color Scheme: costmap
+      Draw Behind: true
+      Enabled: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Value: /pole_test/markers_map
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Collision Monitor
+      Enabled: true
+      Topic:
+        Depth: 1
+        Reliability Policy: Reliable
+        Value: /pole_test/markers
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+    Frame Rate: 40
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Angle: 0
+      Name: Current View
+      Scale: 125
+      Target Frame: <Fixed Frame>
+      Value: TopDownOrtho (rviz_default_plugins)
+      X: 3.9
+      Y: 0.0
+Window Geometry:
+  Height: 760
+  Width: 950
+  X: 0
+  Y: 0

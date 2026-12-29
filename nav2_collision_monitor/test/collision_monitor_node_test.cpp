@@ -876,6 +876,57 @@ TEST_F(Tester, testToggleService)
   cm_->stop();
 }
 
+TEST_F(Tester, confirmedPoleSlowsThenForegroundStopsSamePolygon)
+{
+  setCommonParameters();
+  addPolygon("Stop", POLYGON, 1.2, "stop");
+  // Select just the five central beams of a one-degree scan.
+  cm_->set_parameter(
+    rclcpp::Parameter("Stop.points", "[[0.85,-0.04],[1.1,-0.04],[1.1,0.04],[0.85,0.04]]"));
+  cm_->declare_parameter("Stop.static_keep_distance", 0.5);
+  cm_->declare_parameter("Stop.static_slowdown_distance", 1.5);
+  cm_->declare_parameter("Stop.static_min_speed_ratio", 0.2);
+  addSource(SCAN_NAME, SCAN);
+  cm_->declare_parameter("Scan.static_features.frame_id", std::string(ODOM_FRAME_ID));
+  cm_->declare_parameter("Scan.static_features.poles", std::vector<double>{1.1, 0.0, 0.1});
+  cm_->declare_parameter("Scan.static_features.pole_acquire_distance", 1.0);
+  cm_->declare_parameter("Scan.static_features.pole_min_scans", 2);
+  cm_->declare_parameter("Scan.static_features.confirmation_time", 0.05);
+  cm_->declare_parameter("Scan.static_features.max_gap", 1.0);
+  setVectors({"Stop"}, {SCAN_NAME});
+  cm_->start();
+  const auto start = cm_->now() - rclcpp::Duration(400ms);
+  sendTransforms(start);
+
+  // Different ranges let waitData distinguish a fresh scan from the previous one.
+  auto check = [&](double range, int index, double ratio, ActionType state) {
+      const auto stamp = start + rclcpp::Duration(index * 100ms);
+      publishScan(range, stamp);
+      ASSERT_TRUE(waitData(range, 500ms, stamp));
+      publishCmdVel(0.5, 0.2, -0.1);
+      ASSERT_TRUE(waitCmdVel(500ms));
+      EXPECT_NEAR(cmd_vel_out_->linear.x, 0.5 * ratio, EPSILON);
+      EXPECT_NEAR(cmd_vel_out_->linear.y, 0.2 * ratio, EPSILON);
+      EXPECT_NEAR(cmd_vel_out_->angular.z, -0.1 * ratio, EPSILON);
+      ASSERT_TRUE(waitActionState(500ms));
+      EXPECT_EQ(action_state_->polygon_name, "Stop");
+      EXPECT_EQ(action_state_->action_type, state);
+    };
+  check(1.0, 0, 0.0, STOP);
+  check(1.005, 1, 0.604, SLOWDOWN);
+  // A short pause through the toggle service must discard the previous track.
+  for (bool enabled : {false, true}) {
+    auto request = std::make_shared<nav2_msgs::srv::Toggle::Request>();
+    request->enable = enabled;
+    ASSERT_TRUE(waitToggle(toggle_client_->async_call(request), 2s));
+    ASSERT_EQ(cm_->isEnabled(), enabled);
+  }
+  check(1.0, 2, 0.0, STOP);
+  check(1.005, 3, 0.604, SLOWDOWN);
+  check(0.9, 4, 0.0, STOP);
+  cm_->stop();
+}
+
 TEST_F(Tester, testProcessStopSlowdownLimit)
 {
   rclcpp::Time curr_time = cm_->now();
@@ -1598,6 +1649,17 @@ TEST_F(Tester, testProcessNonActive)
 
   // Stop Collision Monitor node
   cm_->stop();
+}
+
+TEST_F(Tester, rejectZeroStaticRecoveryAcceleration)
+{
+  setCommonParameters();
+  addPolygon("Stop", POLYGON, 1.0, "stop");
+  addSource(SCAN_NAME, SCAN);
+  setVectors({"Stop"}, {SCAN_NAME});
+  cm_->declare_parameter("static_recovery_acceleration", 0.0);
+
+  cm_->cant_configure();
 }
 
 TEST_F(Tester, testIncorrectPolygonType)

@@ -90,6 +90,7 @@ protected:
     double theta_max_;
     double direction_end_angle_;
     double direction_start_angle_;
+    StaticObstaclePolicy static_policy_;
   };
 
   /**

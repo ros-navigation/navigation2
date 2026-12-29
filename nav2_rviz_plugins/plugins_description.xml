@@ -42,4 +42,10 @@
     <description>A tool used to create route graphs.</description>
   </class>
 
+  <class name="nav2_rviz_plugins/Static Features"
+         type="nav2_rviz_plugins::StaticFeaturePanel"
+         base_class_type="rviz_common::Panel">
+    <description>Mark surveyed poles and walls for Collision Monitor.</description>
+  </class>
+
 </library>

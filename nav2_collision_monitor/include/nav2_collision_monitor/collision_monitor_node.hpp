@@ -36,6 +36,7 @@
 #include "nav2_msgs/msg/collision_monitor_state.hpp"
 #include "nav2_msgs/srv/toggle.hpp"
 
+#include "nav2_collision_monitor/static_slowdown.hpp"
 #include "nav2_collision_monitor/types.hpp"
 #include "nav2_collision_monitor/polygon.hpp"
 #include "nav2_collision_monitor/circle.hpp"
@@ -262,6 +263,9 @@ protected:
 
   /// @brief Whether main routine is active
   bool process_active_;
+
+  /// @brief Acceleration limits for release of a static obstacle slowdown.
+  StaticRecovery static_recovery_;
 
   /// @brief Previous robot action
   Action robot_action_prev_;

@@ -22,6 +22,8 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 
 #include "nav2_collision_monitor/source.hpp"
+#include "nav2_collision_monitor/static_features.hpp"
+#include "nav2_collision_monitor/pole_tracker.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
 
 namespace nav2_collision_monitor
@@ -66,6 +68,9 @@ public:
    */
   bool configure();
 
+  /// Clear scan history without changing the surveyed geometry.
+  void resetTracking() override;
+
   /**
    * @brief Adds latest data from laser scanner to the data array.
    * @param curr_time Current node time for data interpolation
@@ -83,6 +88,12 @@ protected:
    * @param msg Shared pointer to LaserScan message
    */
   void dataCallback(sensor_msgs::msg::LaserScan::ConstSharedPtr msg);
+
+  StaticFeatures static_features_;
+  PoleTracker poles_;
+  bool track_poles_{false};
+  bool track_current_scan_{false};
+  std::string feature_frame_;
 
   // ----- Variables -----
 
