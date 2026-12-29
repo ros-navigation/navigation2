@@ -84,6 +84,19 @@ inline double costConstraint(
 }
 
 /**
+ * @brief Distance left from the robot to the end of the path, measured along the path
+ * @param path The path plan in the robot base frame coordinates, must not be empty
+ * @return Distance to the end of the path
+ */
+inline double distanceToPathEnd(const nav_msgs::msg::Path & path)
+{
+  const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
+  const auto & next = path.poses[next_idx].pose.position;
+  return std::hypot(next.x, next.y) +
+         nav2_util::geometry_utils::calculate_path_length(path, next_idx);
+}
+
+/**
  * @brief Compute the scale factor to apply for linear velocity regulation on approach to goal
  * @param transformed_path Path to use to calculate distances to goal
  * @param approach_velocity_scaling_dist Minimum distance away to which to apply the heuristic
@@ -93,19 +106,11 @@ inline double approachVelocityScalingFactor(
   const nav_msgs::msg::Path & transformed_path,
   const double approach_velocity_scaling_dist)
 {
-  using namespace nav2_util::geometry_utils;  // NOLINT
-
-  // Waiting to apply the threshold based on integrated distance ensures we don't
-  // erroneously apply approach scaling on curvy paths that are contained in a large local costmap.
-  const double remaining_distance = calculate_path_length(transformed_path);
+  const double remaining_distance = distanceToPathEnd(transformed_path);
   if (remaining_distance < approach_velocity_scaling_dist) {
-    auto & last = transformed_path.poses.back();
-    // Here we will use a regular euclidean distance from the robot frame (origin)
-    // to get smooth scaling, regardless of path density.
-    return std::hypot(last.pose.position.x, last.pose.position.y) / approach_velocity_scaling_dist;
-  } else {
-    return 1.0;
+    return remaining_distance / approach_velocity_scaling_dist;
   }
+  return 1.0;
 }
 
 /**
@@ -146,18 +151,7 @@ inline double approachDecelerationConstraint(
   const double min_approach_velocity,
   const double approach_linear_decel)
 {
-  using namespace nav2_util::geometry_utils;  // NOLINT
-
-  if (path.poses.empty()) {
-    return constrained_linear_vel;
-  }
-
-  const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
-  const auto & next = path.poses[next_idx].pose.position;
-  const double remaining_dist =
-    std::hypot(next.x, next.y) + calculate_path_length(path, next_idx);
-
-  const double approach_vel = std::sqrt(2.0 * approach_linear_decel * remaining_dist);
+  const double approach_vel = std::sqrt(2.0 * approach_linear_decel * distanceToPathEnd(path));
   return std::min(constrained_linear_vel, std::max(approach_vel, min_approach_velocity));
 }
 
