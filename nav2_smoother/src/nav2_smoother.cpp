@@ -264,6 +264,8 @@ void SmootherServer::smoothPlan()
 
     result->was_completed = smoothers_[current_smoother_]->smooth(
       result->path, goal->max_smoothing_duration);
+    result->smoothing_duration = this->now() - start_time;
+
     if (action_server_->is_cancel_requested()) {
       result->error_msg = "Smoothing canceled";
       action_server_->terminate_current(result);
@@ -318,6 +320,8 @@ void SmootherServer::smoothPlan()
       action_server_->terminate_current(result);
       return;
     }
+
+    action_server_->succeeded_current(result);
   } catch (nav2_core::InvalidSmoother & ex) {
     result->error_msg = ex.what();
     RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
