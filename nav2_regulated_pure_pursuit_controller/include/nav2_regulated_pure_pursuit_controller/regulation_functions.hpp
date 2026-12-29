@@ -152,8 +152,6 @@ inline double approachDecelerationConstraint(
     return constrained_linear_vel;
   }
 
-  // Measured from the robot to the second pose, then along the path: the first pose is the closest
-  // one, so it can be behind the robot, and the distance would jump each time it changes.
   const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
   const auto & next = path.poses[next_idx].pose.position;
   const double remaining_dist =

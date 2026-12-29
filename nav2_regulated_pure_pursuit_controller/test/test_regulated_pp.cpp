@@ -386,8 +386,8 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     linear_vel, sign);
   EXPECT_NEAR(linear_vel, 0.05, 0.01);  // min out on min approach velocity
 
-  // Approach with a constant deceleration, which replaces the velocity scaling
-  ctrl->activate();  // to receive parameter updates
+  // Constant deceleration
+  ctrl->activate();
   node->set_parameter(rclcpp::Parameter(name + ".approach_linear_decel", 0.25));
   auto approachVelOnPath = [&](const nav_msgs::msg::Path & path) {
       double vel = 0.5;
@@ -402,12 +402,12 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
       std::make_unique<path_utils::Straight>(dist_left)
       }));
     };
-  EXPECT_NEAR(approachVel(1.0), 0.5, 1e-6);  // Stopping takes 0.5 m, so no slow down yet
+  EXPECT_NEAR(approachVel(1.0), 0.5, 1e-6);
   EXPECT_NEAR(approachVel(0.4), std::sqrt(2.0 * 0.25 * 0.4), 0.01);
   EXPECT_NEAR(approachVel(0.1), std::sqrt(2.0 * 0.25 * 0.1), 0.01);
-  EXPECT_NEAR(approachVel(0.0), 0.05, 1e-6);  // Never below the min approach velocity
+  EXPECT_NEAR(approachVel(0.0), 0.05, 1e-6);
 
-  // On a U-turn, the distance along the path counts, not the shorter one straight to the goal
+  // U-turn
   auto u_turn_path = path_utils::generate_path(
     geometry_msgs::msg::PoseStamped(), 0.01, {
     std::make_unique<path_utils::Straight>(0.05),
@@ -417,7 +417,7 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
   EXPECT_NEAR(
     approachVelOnPath(u_turn_path), std::sqrt(2.0 * 0.25 * (0.1 + M_PI * 0.1)), 0.01);
 
-  // On a sparse path, the closest pose can be behind or ahead of the robot
+  // Sparse path
   for (const double first_pose_x : {-0.08, 0.08}) {
     geometry_msgs::msg::PoseStamped first_pose;
     first_pose.pose.position.x = first_pose_x;
