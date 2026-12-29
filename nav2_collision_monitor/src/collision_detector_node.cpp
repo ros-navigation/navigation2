@@ -429,38 +429,32 @@ void CollisionDetector::publishTriggeringPoints(
   clear.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array->markers.push_back(clear);
 
-  std::unordered_map<std::string, size_t> marker_index;
   for (const auto & [polygon_name, triggering_points] : all_triggering_points) {
     for (const auto & [source, points] : triggering_points) {
-      const std::string key = polygon_name + "/" + source;
-      auto [it, new_source] = marker_index.try_emplace(key, marker_array->markers.size());
-
-      if (new_source) {
-        visualization_msgs::msg::Marker marker;
-        marker.header.frame_id = base_frame_id_;
-        marker.header.stamp = rclcpp::Time(0, 0);
-        marker.ns = key;
-        marker.id = 0;
-        marker.type = visualization_msgs::msg::Marker::POINTS;
-        marker.action = visualization_msgs::msg::Marker::ADD;
-        marker.scale.x = 0.05;
-        marker.scale.y = 0.05;
-        marker.color.r = 1.0f;
-        marker.color.g = 0.0f;
-        marker.color.b = 0.0f;
-        marker.color.a = 1.0f;
-        marker.lifetime = rclcpp::Duration(0, 0);
-        marker.frame_locked = true;
-        marker_array->markers.push_back(std::move(marker));
-      }
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = base_frame_id_;
+      marker.header.stamp = rclcpp::Time(0, 0);
+      marker.ns = polygon_name + "/" + source;
+      marker.id = 0;
+      marker.type = visualization_msgs::msg::Marker::POINTS;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 0.05;
+      marker.scale.y = 0.05;
+      marker.color.r = 1.0f;
+      marker.color.g = 0.0f;
+      marker.color.b = 0.0f;
+      marker.color.a = 1.0f;
+      marker.lifetime = rclcpp::Duration(0, 0);
+      marker.frame_locked = true;
 
       for (const auto & p : points) {
         geometry_msgs::msg::Point gp;
         gp.x = p.x;
         gp.y = p.y;
         gp.z = p.z;
-        marker_array->markers[it->second].points.push_back(gp);
+        marker.points.push_back(gp);
       }
+      marker_array->markers.push_back(std::move(marker));
     }
   }
 

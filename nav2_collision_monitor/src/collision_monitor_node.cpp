@@ -18,7 +18,6 @@
 #include <exception>
 #include <utility>
 #include <functional>
-#include <unordered_map>
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
@@ -722,36 +721,31 @@ void CollisionMonitor::publishTriggeringPoints(const Action & action)
       default: break;
     }
 
-    // One marker per source; merge by name in case a source appears in several groups
-    std::unordered_map<std::string, size_t> marker_index;
+    // One marker per source
     for (const auto & [source, points] : action.triggering_points) {
-      auto [it, new_source] = marker_index.try_emplace(source, marker_array->markers.size());
-
-      if (new_source) {
-        visualization_msgs::msg::Marker marker;
-        marker.header.frame_id = base_frame_id_;
-        marker.header.stamp = rclcpp::Time(0, 0);
-        marker.ns = action.polygon_name + "/" + source;
-        marker.id = 0;
-        marker.type = visualization_msgs::msg::Marker::POINTS;
-        marker.action = visualization_msgs::msg::Marker::ADD;
-        marker.scale.x = 0.05;
-        marker.scale.y = 0.05;
-        marker.color.r = r;
-        marker.color.g = g;
-        marker.color.b = b;
-        marker.color.a = 1.0f;
-        marker.lifetime = rclcpp::Duration(0, 0);
-        marker.frame_locked = true;
-        marker_array->markers.push_back(std::move(marker));
-      }
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = base_frame_id_;
+      marker.header.stamp = rclcpp::Time(0, 0);
+      marker.ns = action.polygon_name + "/" + source;
+      marker.id = 0;
+      marker.type = visualization_msgs::msg::Marker::POINTS;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 0.05;
+      marker.scale.y = 0.05;
+      marker.color.r = r;
+      marker.color.g = g;
+      marker.color.b = b;
+      marker.color.a = 1.0f;
+      marker.lifetime = rclcpp::Duration(0, 0);
+      marker.frame_locked = true;
       for (const auto & p : points) {
         geometry_msgs::msg::Point gp;
         gp.x = p.x;
         gp.y = p.y;
         gp.z = p.z;
-        marker_array->markers[it->second].points.push_back(gp);
+        marker.points.push_back(gp);
       }
+      marker_array->markers.push_back(std::move(marker));
     }
   }
   triggering_points_pub_->publish(std::move(marker_array));
