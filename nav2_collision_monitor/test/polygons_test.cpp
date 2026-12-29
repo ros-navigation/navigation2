@@ -952,30 +952,30 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   // Forward movement check
   nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
   // Two points 0.2 m ahead the footprint (0.5 m)
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::SourcePoints> sources_points;
   std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, -0.01}, {0.7, 0.01}}});
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{0.7, -0.01}, {0.7, 0.01}}});
   // Collision is expected to be ~= 0.2 m / 0.5 m/s seconds
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
 
   // Backward movement check
   vel = {-0.5, 0.0, 0.0};  // 0.5 m/s backward movement
   // Two points 0.2 m behind the footprint (0.5 m)
-  points_map.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{-0.7, -0.01}, {-0.7, 0.01}}});
+  sources_points.clear();
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{-0.7, -0.01}, {-0.7, 0.01}}});
   // Collision is expected to be in ~= 0.2 m / 0.5 m/s seconds
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
 
   // Sideway movement check
   vel = {0.0, 0.5, 0.0};  // 0.5 m/s sideway movement
   // Two points 0.1 m ahead the footprint (0.5 m)
-  points_map.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{-0.01, 0.6}, {0.01, 0.6}}});
+  sources_points.clear();
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{-0.01, 0.6}, {0.01, 0.6}}});
   // Collision is expected to be in ~= 0.1 m / 0.5 m/s seconds
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.2, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.2, SIMULATION_TIME_STEP);
 
   // Rotation check
   vel = {0.0, 0.0, 1.0};  // 1.0 rad/s rotation
@@ -989,12 +989,12 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   //     |    '    |
   //     -----------
   //          '
-  points_map.clear();
+  sources_points.clear();
   triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.49, -0.01}, {0.49, 0.01}}});
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{0.49, -0.01}, {0.49, 0.01}}});
   // Collision is expected to be in ~= 45 degrees * M_PI / (180 degrees * 1.0 rad/s) seconds
   double exp_res = 45 / 180 * M_PI;
-  EXPECT_NEAR(polygon_->getCollisionTime(points_map, vel, triggering_groups), exp_res, EPSILON);
+  EXPECT_NEAR(polygon_->getCollisionTime(sources_points, vel, triggering_groups), exp_res, EPSILON);
   auto triggering_points = flatten(triggering_groups);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_NEAR(triggering_points[0].x, 0.49, EPSILON);
@@ -1005,11 +1005,11 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   // Two points are already inside footprint
   vel = {0.5, 0.0, 0.0};  // 0.5 m/s forward movement
   // Two points inside
-  points_map.clear();
+  sources_points.clear();
   triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.1, -0.01}, {0.1, 0.01}}});
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{0.1, -0.01}, {0.1, 0.01}}});
   // Collision already appeared: collision time should be 0
-  EXPECT_NEAR(polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.0, EPSILON);
+  EXPECT_NEAR(polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.0, EPSILON);
   triggering_points = flatten(triggering_groups);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_NEAR(triggering_points[0].x, 0.1, EPSILON);
@@ -1020,11 +1020,11 @@ TEST_F(Tester, testPolygonGetCollisionTime)
   // All points are out of simulation prediction
   vel = {0.5, 0.0, 0.0};  // 0.5 m/s forward movement
   // Two points 0.6 m ahead the footprint (0.5 m)
-  points_map.clear();
+  sources_points.clear();
   triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{1.1, -0.01}, {1.1, 0.01}}});
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{1.1, -0.01}, {1.1, 0.01}}});
   // There is no collision: return value should be negative
-  EXPECT_LT(polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.0);
+  EXPECT_LT(polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.0);
   EXPECT_TRUE(triggering_groups.empty());
 }
 
@@ -1034,12 +1034,12 @@ TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
 
   // Points far from the path of the robot do not hide the ones on it, whatever their order
   const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::SourcePoints> sources_points;
   std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert(
+  sources_points.push_back(
     {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}, {-5.0, -5.0}}});
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
   const auto triggering_points = flatten(triggering_groups);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
@@ -1048,10 +1048,10 @@ TEST_F(Tester, testPolygonGetCollisionTimeFarPoints)
   EXPECT_NEAR(triggering_points[1].y, 0.01, EPSILON);
 
   // Points next to the path of the polygon, but never inside of it
-  points_map.clear();
+  sources_points.clear();
   triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.7, 0.51}, {0.9, -0.51}}});
-  EXPECT_LT(polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.0);
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{0.7, 0.51}, {0.9, -0.51}}});
+  EXPECT_LT(polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.0);
   EXPECT_TRUE(triggering_groups.empty());
 }
 
@@ -1062,11 +1062,11 @@ TEST_F(Tester, testPolygonGetCollisionTimeOnlyCollisionStepPoints)
   // One point inside the static polygon (fewer than MIN_POINTS), left behind as the robot moves,
   // and two points ahead of the robot that it reaches later
   const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::SourcePoints> sources_points;
   std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{-0.45, 0.0}, {0.7, -0.01}, {0.7, 0.01}}});
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{-0.45, 0.0}, {0.7, -0.01}, {0.7, 0.01}}});
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
   const auto triggering_points = flatten(triggering_groups);
   // Only the points inside the polygon on the collision step are reported
   ASSERT_EQ(triggering_points.size(), 2u);
@@ -1082,23 +1082,23 @@ TEST_F(Tester, testCircleGetCollisionTime)
 
   // Two points 0.2 m ahead the circle (0.5 m), with points out of its path around
   const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};  // 0.5 m/s forward movement
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
+  std::vector<nav2_collision_monitor::SourcePoints> sources_points;
   std::vector<nav2_collision_monitor::SourcePoints> triggering_groups;
-  points_map.insert(
+  sources_points.push_back(
     {OBSERVATION_SOURCE_NAME, {{5.0, 0.0}, {0.7, -0.01}, {0.0, 5.0}, {0.7, 0.01}}});
   // Collision is expected to be ~= 0.2 m / 0.5 m/s seconds
   EXPECT_NEAR(
-    circle_->getCollisionTime(points_map, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
+    circle_->getCollisionTime(sources_points, vel, triggering_groups), 0.4, SIMULATION_TIME_STEP);
   const auto triggering_points = flatten(triggering_groups);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_NEAR(triggering_points[0].x, 0.7, EPSILON);
   EXPECT_NEAR(triggering_points[1].x, 0.7, EPSILON);
 
   // Next to the path of the circle, but never inside of it
-  points_map.clear();
+  sources_points.clear();
   triggering_groups.clear();
-  points_map.insert({OBSERVATION_SOURCE_NAME, {{0.95, 0.45}, {0.95, -0.45}}});
-  EXPECT_LT(circle_->getCollisionTime(points_map, vel, triggering_groups), 0.0);
+  sources_points.push_back({OBSERVATION_SOURCE_NAME, {{0.95, 0.45}, {0.95, -0.45}}});
+  EXPECT_LT(circle_->getCollisionTime(sources_points, vel, triggering_groups), 0.0);
   EXPECT_TRUE(triggering_groups.empty());
 }
 
@@ -1209,11 +1209,11 @@ TEST_F(Tester, testPolygonTriggeringPointsGroupedBySource)
   polygon_->activate();
 
   // One point of each source inside the polygon
-  std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
-  points_map.insert({"source_1", {{0.1, 0.1}, {2.0, 0.0}}});
-  points_map.insert({"source_2", {{2.0, 2.0}, {-0.1, -0.1}}});
+  std::vector<nav2_collision_monitor::SourcePoints> sources_points;
+  sources_points.push_back({"source_1", {{0.1, 0.1}, {2.0, 0.0}}});
+  sources_points.push_back({"source_2", {{2.0, 2.0}, {-0.1, -0.1}}});
   std::vector<nav2_collision_monitor::SourcePoints> triggering_points;
-  ASSERT_EQ(polygon_->getPointsInside(points_map, {0.0, 0.0, 0.0}, triggering_points), 2);
+  ASSERT_EQ(polygon_->getPointsInside(sources_points, {0.0, 0.0, 0.0}, triggering_points), 2);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_EQ(triggering_points[0].source, "source_1");
   ASSERT_EQ(triggering_points[0].points.size(), 1u);
@@ -1224,13 +1224,13 @@ TEST_F(Tester, testPolygonTriggeringPointsGroupedBySource)
 
   // One point of each source 0.2 m and 0.25 m ahead of the polygon: both are needed to
   // reach MIN_POINTS, so the collision is predicted once the robot reached the farthest one
-  points_map.clear();
-  points_map.insert({"source_1", {{0.7, 0.0}}});
-  points_map.insert({"source_2", {{0.75, 0.01}}});
+  sources_points.clear();
+  sources_points.push_back({"source_1", {{0.7, 0.0}}});
+  sources_points.push_back({"source_2", {{0.75, 0.01}}});
   triggering_points.clear();
   const nav2_collision_monitor::Velocity vel{0.5, 0.0, 0.0};
   EXPECT_NEAR(
-    polygon_->getCollisionTime(points_map, vel, triggering_points), 0.5, SIMULATION_TIME_STEP);
+    polygon_->getCollisionTime(sources_points, vel, triggering_points), 0.5, SIMULATION_TIME_STEP);
   ASSERT_EQ(triggering_points.size(), 2u);
   EXPECT_EQ(triggering_points[0].source, "source_1");
   ASSERT_EQ(triggering_points[0].points.size(), 1u);
@@ -1250,9 +1250,9 @@ TEST_F(Tester, testPolygonDebounceDefaultBehavior)
       for (int i = 0; i < count; ++i) {
         points.push_back(nav2_collision_monitor::Point{0.0, 0.0});
       }
-      std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
-      points_map.insert({OBSERVATION_SOURCE_NAME, std::move(points)});
-      return points_map;
+      std::vector<nav2_collision_monitor::SourcePoints> sources_points;
+      sources_points.push_back({OBSERVATION_SOURCE_NAME, std::move(points)});
+      return sources_points;
     };
 
   std::vector<nav2_collision_monitor::SourcePoints> triggering_points;
@@ -1278,9 +1278,9 @@ TEST_F(Tester, testPolygonDebounceConsecutiveTriggerRelease)
       for (int i = 0; i < count; ++i) {
         points.push_back(nav2_collision_monitor::Point{0.0, 0.0});
       }
-      std::unordered_map<std::string, std::vector<nav2_collision_monitor::Point>> points_map;
-      points_map.insert({OBSERVATION_SOURCE_NAME, std::move(points)});
-      return points_map;
+      std::vector<nav2_collision_monitor::SourcePoints> sources_points;
+      sources_points.push_back({OBSERVATION_SOURCE_NAME, std::move(points)});
+      return sources_points;
     };
 
   std::vector<nav2_collision_monitor::SourcePoints> triggering_points;

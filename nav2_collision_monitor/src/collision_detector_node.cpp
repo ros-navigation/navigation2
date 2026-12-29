@@ -327,19 +327,19 @@ void CollisionDetector::process()
   // Current timestamp for all inner routines prolongation
   rclcpp::Time curr_time = this->now();
 
-  // Points array collected from different data sources in a robot base frame
-  std::unordered_map<std::string, std::vector<Point>> sources_collision_points_map;
+  // Points collected from different data sources in a robot base frame
+  std::vector<SourcePoints> sources_collision_points;
 
   std::unique_ptr<nav2_msgs::msg::CollisionDetectorState> state_msg =
     std::make_unique<nav2_msgs::msg::CollisionDetectorState>();
 
-  // Fill collision_points map from different data sources
+  // Fill collision points from different data sources
   for (std::shared_ptr<Source> source : sources_) {
-    auto iter = sources_collision_points_map.insert(
-      {source->getSourceName(), std::vector<Point>()});
+    std::vector<Point> & points =
+      sources_collision_points.emplace_back(SourcePoints{source->getSourceName(), {}}).points;
 
     if (source->getEnabled()) {
-      if (!source->getData(curr_time, iter.first->second) &&
+      if (!source->getData(curr_time, points) &&
         source->getSourceTimeout().seconds() != 0.0)
       {
         RCLCPP_WARN(
@@ -369,7 +369,7 @@ void CollisionDetector::process()
     marker.lifetime = rclcpp::Duration(0, 0);
     marker.frame_locked = true;
 
-    for (const auto & [_, points] : sources_collision_points_map) {
+    for (const auto & [_, points] : sources_collision_points) {
       for (const auto & point : points) {
         geometry_msgs::msg::Point p;
         p.x = point.x;
@@ -392,7 +392,7 @@ void CollisionDetector::process()
     std::vector<SourcePoints> triggering_points;
     bool detected = true;
     if (polygon->isShapeSet()) {
-      detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
+      detected = polygon->isTriggered(sources_collision_points, triggering_points);
     } else {
       // No shape means no coverage: report a detection so consumers fail safe
       RCLCPP_WARN_THROTTLE(

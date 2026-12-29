@@ -18,6 +18,7 @@
 #include <exception>
 #include <utility>
 #include <functional>
+#include <unordered_map>
 
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_util/robot_utils.hpp"
@@ -434,8 +435,8 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     return;
   }
 
-  // Points array collected from different data sources in a robot base frame
-  std::unordered_map<std::string, std::vector<Point>> sources_collision_points_map;
+  // Points collected from different data sources in a robot base frame
+  std::vector<SourcePoints> sources_collision_points;
 
   // By default - there is no action
   Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<SourcePoints>()};
@@ -445,11 +446,11 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
   // Fill collision points array from different data sources
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
   for (std::shared_ptr<Source> source : sources_) {
-    auto iter = sources_collision_points_map.insert(
-      {source->getSourceName(), std::vector<Point>()});
+    std::vector<Point> & points =
+      sources_collision_points.emplace_back(SourcePoints{source->getSourceName(), {}}).points;
 
     if (source->getEnabled()) {
-      if (!source->getData(curr_time, iter.first->second) &&
+      if (!source->getData(curr_time, points) &&
         source->getSourceTimeout().seconds() != 0.0)
       {
         action_polygon = nullptr;
@@ -479,7 +480,7 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
       marker.lifetime = rclcpp::Duration(0, 0);
       marker.frame_locked = true;
 
-      for (const auto & point : iter.first->second) {
+      for (const auto & point : points) {
         geometry_msgs::msg::Point p;
         p.x = point.x;
         p.y = point.y;
@@ -522,13 +523,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
     if (at == STOP || at == SLOWDOWN || at == LIMIT) {
       // Process STOP/SLOWDOWN for the selected polygon
       if (processStopSlowdownLimit(
-          polygon, sources_collision_points_map, cmd_vel_in, robot_action))
+          polygon, sources_collision_points, cmd_vel_in, robot_action))
       {
         action_polygon = polygon;
       }
     } else if (at == APPROACH) {
       // Process APPROACH for the selected polygon
-      if (processApproach(polygon, sources_collision_points_map, cmd_vel_in, robot_action)) {
+      if (processApproach(polygon, sources_collision_points, cmd_vel_in, robot_action)) {
         action_polygon = polygon;
       }
     }
@@ -554,13 +555,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
 
 bool CollisionMonitor::processStopSlowdownLimit(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  const std::vector<SourcePoints> & sources_collision_points,
   const Velocity & velocity,
   Action & robot_action) const
 {
   // Single pass: collect in-polygon points while isTriggered counts them.
   std::vector<SourcePoints> triggering_points;
-  if (polygon->isTriggered(sources_collision_points_map, triggering_points)) {
+  if (polygon->isTriggered(sources_collision_points, triggering_points)) {
     if (polygon->getActionType() == STOP) {
       // Setting up zero velocity for STOP model
       robot_action.polygon_name = polygon->getName();
@@ -614,13 +615,13 @@ bool CollisionMonitor::processStopSlowdownLimit(
 
 bool CollisionMonitor::processApproach(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  const std::vector<SourcePoints> & sources_collision_points,
   const Velocity & velocity,
   Action & robot_action) const
 {
   // Obtain time before a collision, capturing the responsible points at the collision step.
   std::vector<SourcePoints> triggering_points;
-  const double collision_time = polygon->getCollisionTime(sources_collision_points_map, velocity,
+  const double collision_time = polygon->getCollisionTime(sources_collision_points, velocity,
       triggering_points);
   if (collision_time >= 0.0) {
     // If collision will occur, reduce robot speed
