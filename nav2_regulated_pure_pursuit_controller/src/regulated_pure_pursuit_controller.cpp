@@ -395,9 +395,15 @@ void RegulatedPurePursuitController::applyConstraints(
   linear_vel = std::max(linear_vel, params_->regulated_linear_scaling_min_speed);
 
   // Apply constraint to reduce speed on approach to the final goal pose
-  linear_vel = heuristics::approachVelocityConstraint(
-    linear_vel, path, params_->min_approach_linear_velocity,
-    params_->approach_velocity_scaling_dist);
+  if (params_->approach_linear_decel > 0.0) {
+    linear_vel = heuristics::approachDecelerationConstraint(
+      linear_vel, path, params_->min_approach_linear_velocity,
+      params_->approach_linear_decel);
+  } else {
+    linear_vel = heuristics::approachVelocityConstraint(
+      linear_vel, path, params_->min_approach_linear_velocity,
+      params_->approach_velocity_scaling_dist);
+  }
 
   // Limit linear velocities to be valid
   linear_vel = std::clamp(fabs(linear_vel), 0.0, params_->max_linear_vel);

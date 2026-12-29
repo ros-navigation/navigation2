@@ -132,6 +132,35 @@ inline double approachVelocityConstraint(
   return std::min(constrained_linear_vel, approach_vel);
 }
 
+/**
+ * @brief Velocity on approach to goal, slowing down at a constant deceleration
+ * @param constrained_linear_vel Linear velocity already constrained by heuristics
+ * @param path The path plan in the robot base frame coordinates
+ * @param min_approach_velocity Minimum velocity to use on approach to goal
+ * @param approach_linear_decel Deceleration to slow down with, must be > 0
+ * @return Highest velocity from which the robot can still stop at the end of the path
+ */
+inline double approachDecelerationConstraint(
+  const double constrained_linear_vel,
+  const nav_msgs::msg::Path & path,
+  const double min_approach_velocity,
+  const double approach_linear_decel)
+{
+  using namespace nav2_util::geometry_utils;  // NOLINT
+
+  if (path.poses.empty()) {
+    return constrained_linear_vel;
+  }
+
+  const size_t next_idx = path.poses.size() > 1 ? 1 : 0;
+  const auto & next = path.poses[next_idx].pose.position;
+  const double remaining_dist =
+    std::hypot(next.x, next.y) + calculate_path_length(path, next_idx);
+
+  const double approach_vel = std::sqrt(2.0 * approach_linear_decel * remaining_dist);
+  return std::min(constrained_linear_vel, std::max(approach_vel, min_approach_velocity));
+}
+
 }  // namespace heuristics
 
 }  // namespace nav2_regulated_pure_pursuit_controller

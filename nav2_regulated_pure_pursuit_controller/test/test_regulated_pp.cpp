@@ -388,6 +388,49 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     linear_vel, sign);
   EXPECT_NEAR(linear_vel, 0.05, 0.01);  // min out on min approach velocity
 
+  // Constant deceleration
+  ctrl->activate();
+  node->set_parameter(rclcpp::Parameter(name + ".approach_linear_decel", 0.25));
+  auto approachVelOnPath = [&](const nav_msgs::msg::Path & path) {
+      double vel = 0.5;
+      double forward = 1.0;
+      ctrl->applyConstraintsWrapper(0.0, curr_speed, pose_cost, path, vel, forward);
+      return vel;
+    };
+  auto approachVel = [&](double dist_left) {
+      return approachVelOnPath(
+        path_utils::generate_path(
+          geometry_msgs::msg::PoseStamped(), 0.05, {
+      std::make_unique<path_utils::Straight>(dist_left)
+      }));
+    };
+  EXPECT_NEAR(approachVel(1.0), 0.5, 1e-6);
+  EXPECT_NEAR(approachVel(0.4), std::sqrt(2.0 * 0.25 * 0.4), 0.01);
+  EXPECT_NEAR(approachVel(0.1), std::sqrt(2.0 * 0.25 * 0.1), 0.01);
+  EXPECT_NEAR(approachVel(0.0), 0.05, 1e-6);
+
+  // U-turn
+  auto u_turn_path = path_utils::generate_path(
+    geometry_msgs::msg::PoseStamped(), 0.01, {
+    std::make_unique<path_utils::Straight>(0.05),
+    std::make_unique<path_utils::LeftTurnAround>(0.1),
+    std::make_unique<path_utils::Straight>(0.05)
+  });
+  EXPECT_NEAR(
+    approachVelOnPath(u_turn_path), std::sqrt(2.0 * 0.25 * (0.1 + M_PI * 0.1)), 0.01);
+
+  // Sparse path
+  for (const double first_pose_x : {-0.08, 0.08}) {
+    geometry_msgs::msg::PoseStamped first_pose;
+    first_pose.pose.position.x = first_pose_x;
+    auto sparse_path = path_utils::generate_path(
+      first_pose, 0.2, {
+      std::make_unique<path_utils::Straight>(0.4)
+    });
+    EXPECT_NEAR(
+      approachVelOnPath(sparse_path), std::sqrt(2.0 * 0.25 * (first_pose_x + 0.4)), 0.01);
+  }
+
   // now try with cost regulation (turn off velocity and only cost)
   // ctrl->setCostRegulationScaling();
   // ctrl->resetVelocityRegulationScaling();
