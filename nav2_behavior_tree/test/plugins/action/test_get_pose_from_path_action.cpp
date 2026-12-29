@@ -140,6 +140,29 @@ TEST_F(GetPoseFromPathTestFixture, test_tick)
   EXPECT_EQ(pose.pose.position.x, 2.0);
 }
 
+TEST_F(GetPoseFromPathTestFixture, test_tick_missing_index)
+{
+  // index remapped to a blackboard entry that was never set
+  std::string xml_txt =
+    R"(
+      <root BTCPP_format="4">
+        <BehaviorTree ID="MainTree">
+            <GetPoseFromPath path="{path}" pose="{extracted_pose}" index="{unset_index}" />
+        </BehaviorTree>
+      </root>)";
+
+  tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, config_->blackboard));
+
+  nav_msgs::msg::Path path;
+  path.header.frame_id = "test_frame_1";
+  path.poses.resize(2);
+  config_->blackboard->set("path", path);
+
+  EXPECT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::FAILURE);
+  geometry_msgs::msg::PoseStamped pose;
+  EXPECT_FALSE(config_->blackboard->get("extracted_pose", pose));
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

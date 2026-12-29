@@ -129,6 +129,29 @@ TEST_F(AppendGoalPoseToGoalsTestFixture, test_tick)
   EXPECT_EQ(output_goals.goals[0].pose.position.x, 10.0);
 }
 
+TEST_F(AppendGoalPoseToGoalsTestFixture, test_tick_missing_goal_pose)
+{
+  // goal_pose remapped to a blackboard entry that was never set
+  std::string xml_txt =
+    R"(
+      <root BTCPP_format="4">
+        <BehaviorTree ID="MainTree">
+          <AppendGoalPoseToGoals input_goals="{input_goals}" output_goals="{appended_goals}"
+            goal_pose="{unset_pose}"/>
+        </BehaviorTree>
+      </root>)";
+
+  tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, config_->blackboard));
+
+  nav_msgs::msg::Goals input_goals;
+  input_goals.goals.resize(1);
+  config_->blackboard->set("input_goals", input_goals);
+
+  EXPECT_EQ(tree_->rootNode()->executeTick(), BT::NodeStatus::FAILURE);
+  nav_msgs::msg::Goals output_goals;
+  EXPECT_FALSE(config_->blackboard->get("appended_goals", output_goals));
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

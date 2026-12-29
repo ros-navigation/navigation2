@@ -60,7 +60,7 @@ void PhotoAtWaypoint::initialize(
         "provided directory is: %s, the directory will be created automatically.",
         save_dir_.c_str()
       );
-      if (!std::filesystem::create_directory(save_dir_)) {
+      if (!std::filesystem::create_directories(save_dir_)) {
         RCLCPP_ERROR(
           logger_,
           "Failed to create directory!: %s required by photo at waypoint plugin, "
@@ -111,7 +111,13 @@ bool PhotoAtWaypoint::processAtWaypoint(
     std::lock_guard<std::mutex> guard(global_mutex_);
     cv::Mat curr_frame_mat;
     deepCopyMsg2Mat(curr_frame_msg_, curr_frame_mat);
-    cv::imwrite(full_path_image_path.string().c_str(), curr_frame_mat);
+    if (!cv::imwrite(full_path_image_path.string().c_str(), curr_frame_mat)) {
+      RCLCPP_ERROR(
+        logger_,
+        "Failed to save photo at waypoint %i to %s!",
+        curr_waypoint_index, full_path_image_path.string().c_str());
+      return false;
+    }
     RCLCPP_INFO(
       logger_,
       "Photo has been taken successfully at waypoint %i", curr_waypoint_index);

@@ -13,8 +13,7 @@
  *  Lesser General Public License for more details.
  *
  *  You should have received a copy of the GNU Lesser General Public
- *  License along with this library; if not, write to the Free Software
- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+ *  License along with this library; if not, see <https://www.gnu.org/licenses/>.
  *
  */
 
@@ -1582,6 +1581,13 @@ AmclNode::savePoseToFile()
     file << "z: " << pose.pose.pose.position.z << "\n";
     file << "yaw: " << tf2::getYaw(pose.pose.pose.orientation) << "\n";
     file.close();
+    if (file.fail()) {
+      RCLCPP_WARN(
+        get_logger(), "Failed to write pose file: %s",
+        tmp_path.c_str());
+      std::remove(tmp_path.c_str());
+      return;
+    }
 
     // Atomic rename
     if (std::rename(tmp_path.c_str(), saved_pose_filepath_.c_str()) != 0) {

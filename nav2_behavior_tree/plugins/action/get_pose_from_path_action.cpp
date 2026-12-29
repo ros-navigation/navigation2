@@ -39,7 +39,9 @@ inline BT::NodeStatus GetPoseFromPath::tick()
   getInput("path", input_path);
 
   int pose_index;
-  getInput("index", pose_index);
+  if (!getInput("index", pose_index)) {
+    return BT::NodeStatus::FAILURE;
+  }
 
   if (input_path.poses.empty()) {
     return BT::NodeStatus::FAILURE;

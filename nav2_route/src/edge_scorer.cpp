@@ -63,16 +63,19 @@ EdgeScorer::EdgeScorer(
   }
 }
 
+void EdgeScorer::prepare()
+{
+  for (auto & plugin : plugins_) {
+    plugin->prepare();
+  }
+}
+
 bool EdgeScorer::score(
   const EdgePtr edge, const RouteRequest & route_request,
   const EdgeType & edge_type, float & total_score)
 {
   total_score = 0.0;
   float curr_score = 0.0;
-
-  for (auto & plugin : plugins_) {
-    plugin->prepare();
-  }
 
   for (auto & plugin : plugins_) {
     curr_score = 0.0;

@@ -15,7 +15,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <mutex>
 #include <vector>
 #include "gtest/gtest.h"
 #include "rclcpp/executors.hpp"
@@ -129,11 +128,6 @@ public:
   {
     iteration_start_time_ = stamp;
   }
-
-  std::mutex & getParamMutex()
-  {
-    return param_handler_->getMutex();
-  }
 };
 
 TEST(FollowingServerTests, ObjectLifecycle)
@@ -199,9 +193,6 @@ TEST(FollowingServerTests, ErrorExceptions)
       }
     } else {
       EXPECT_TRUE(false);
-    }
-    {
-      std::lock_guard<std::mutex> lock(node->getParamMutex());
     }
   }
 

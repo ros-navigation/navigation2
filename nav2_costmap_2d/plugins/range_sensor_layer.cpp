@@ -215,9 +215,11 @@ void RangeSensorLayer::bufferIncomingRangeMsg(
     return;
   }
 
-  range_message_mutex_.lock();
+  std::lock_guard<std::mutex> lock(range_message_mutex_);
+  if (!layer_active_) {
+    return;
+  }
   range_msgs_buffer_.push_back(*range_message);
-  range_message_mutex_.unlock();
 }
 
 void RangeSensorLayer::updateCostmap()
@@ -544,6 +546,7 @@ void RangeSensorLayer::reset()
 void RangeSensorLayer::deactivate()
 {
   std::lock_guard<std::mutex> lock(range_message_mutex_);
+  layer_active_ = false;
   range_msgs_buffer_.clear();
 }
 
@@ -551,6 +554,7 @@ void RangeSensorLayer::activate()
 {
   std::lock_guard<std::mutex> lock(range_message_mutex_);
   range_msgs_buffer_.clear();
+  layer_active_ = true;
 }
 
 }  // namespace nav2_costmap_2d

@@ -244,7 +244,14 @@ public:
       debug_msg("Executing goal asynchronously.");
       execution_future_ = std::async(
         std::launch::async, [this]() {
-          setSoftRealTimePriority();
+          try {
+            setSoftRealTimePriority();
+          } catch (const std::runtime_error & e) {
+            RCLCPP_ERROR(node_logging_interface_->get_logger(), "%s", e.what());
+            terminate_all();
+            if (completion_callback_) {completion_callback_();}
+            return;
+          }
           work();
         });
     }
