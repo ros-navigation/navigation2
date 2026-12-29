@@ -15,3 +15,10 @@ target_link_libraries(test_pose_persistence
   nav2_util::nav2_util_core
   rclcpp::rclcpp
 )
+
+nav2_add_gtest(test_map_cspace
+  test_map_cspace.cpp
+)
+target_link_libraries(test_map_cspace
+  map_lib
+)
