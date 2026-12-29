@@ -82,6 +82,8 @@ CollisionMonitor::on_configure(const rclcpp_lifecycle::State & state)
   triggering_points_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>(
     "~/triggering_points");
 
+  approach_visualizer_ = std::make_unique<ApproachVisualizer>(shared_from_this(), base_frame_id_);
+
   // Toggle service initialization
   toggle_cm_service_ = create_service<nav2_msgs::srv::Toggle>(
     "~/toggle",
@@ -121,6 +123,7 @@ CollisionMonitor::on_activate(const rclcpp_lifecycle::State & /*state*/)
   }
   collision_points_marker_pub_->on_activate();
   triggering_points_pub_->on_activate();
+  approach_visualizer_->activate();
 
   // Activating polygons
   for (std::shared_ptr<Polygon> polygon : polygons_) {
@@ -173,6 +176,7 @@ CollisionMonitor::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
   }
   collision_points_marker_pub_->on_deactivate();
   triggering_points_pub_->on_deactivate();
+  approach_visualizer_->deactivate();
 
   // Destroying bond connection
   destroyBond();
@@ -190,6 +194,7 @@ CollisionMonitor::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
   state_pub_.reset();
   collision_points_marker_pub_.reset();
   triggering_points_pub_.reset();
+  approach_visualizer_.reset();
 
   polygons_.clear();
   sources_.clear();
@@ -441,6 +446,8 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
   Action robot_action{DO_NOTHING, cmd_vel_in, "", std::vector<Point>()};
   // Polygon causing robot action (if any)
   std::shared_ptr<Polygon> action_polygon;
+  // Rollouts of the APPROACH polygons, kept for visualization only
+  std::vector<PolygonRollout> approach_rollouts;
 
   // Fill collision points array from different data sources
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
@@ -528,8 +535,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
       }
     } else if (at == APPROACH) {
       // Process APPROACH for the selected polygon
-      if (processApproach(polygon, sources_collision_points_map, cmd_vel_in, robot_action)) {
+      CollisionRolloutResult rollout =
+        polygon->getCollisionRollout(sources_collision_points_map, cmd_vel_in);
+      if (processApproach(polygon, rollout, cmd_vel_in, robot_action)) {
         action_polygon = polygon;
+      }
+      if (approach_visualizer_->hasSubscribers()) {
+        approach_rollouts.push_back({polygon, std::move(rollout)});
       }
     }
   }
@@ -545,6 +557,9 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in, const std_msgs::msg:
 
   // Publish required robot velocity
   publishVelocity(robot_action, header);
+
+  // Visualization is published after the velocity command, so that it never delays it
+  approach_visualizer_->publish(approach_rollouts);
 
   // Publish polygons and exclusion zones for better visualization
   publishVisualizations();
@@ -614,17 +629,13 @@ bool CollisionMonitor::processStopSlowdownLimit(
 
 bool CollisionMonitor::processApproach(
   const std::shared_ptr<Polygon> polygon,
-  const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
+  CollisionRolloutResult & rollout,
   const Velocity & velocity,
   Action & robot_action) const
 {
-  // Obtain time before a collision, capturing the responsible points at the collision step.
-  std::vector<Point> triggering_points;
-  const double collision_time = polygon->getCollisionTime(sources_collision_points_map, velocity,
-      triggering_points);
-  if (collision_time >= 0.0) {
+  if (rollout.time_of_collision.has_value()) {
     // If collision will occur, reduce robot speed
-    const double change_ratio = collision_time / polygon->getTimeBeforeCollision();
+    const double change_ratio = *rollout.time_of_collision / polygon->getTimeBeforeCollision();
     const Velocity safe_vel = velocity * change_ratio;
     // Check that currently calculated velocity is safer than
     // chosen for previous shapes one
@@ -632,7 +643,7 @@ bool CollisionMonitor::processApproach(
       robot_action.polygon_name = polygon->getName();
       robot_action.action_type = APPROACH;
       robot_action.req_vel = safe_vel;
-      robot_action.triggering_points = std::move(triggering_points);
+      robot_action.triggering_points = std::move(rollout.triggering_points);
       return true;
     }
   }

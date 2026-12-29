@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +66,21 @@ struct Pose
   double x;  // x-coordinate of pose
   double y;  // y-coordinate of pose
   double theta;  // rotation angle of pose
+};
+
+/// @brief Result of simulating the robot movement towards a possible collision
+struct CollisionRolloutResult
+{
+  /// @brief Time before a collision in seconds, empty if there is no collision
+  std::optional<double> time_of_collision;
+  /// @brief Points inside the polygon on the collision step
+  std::vector<Point> triggering_points;
+  /// @brief Robot poses simulated on each step, in the base frame
+  std::vector<Pose> poses;
+  /// @brief time_before_collision the rollout was run with, in seconds
+  double time_before_collision{0.0};
+  /// @brief simulation_time_step the rollout was run with, in seconds
+  double simulation_time_step{0.0};
 };
 
 /// @brief Action type for robot

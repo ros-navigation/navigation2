@@ -194,20 +194,17 @@ public:
 
 
   /**
-   * @brief Obtains estimated (simulated) time before a collision.
-   * Applicable for APPROACH model.
+   * @brief Simulates the robot movement with the given velocity until a collision occurs
+   * or time_before_collision is reached. Applicable for APPROACH model.
    * @param sources_collision_points_map Map containing source name as key,
    * and input array of source's points to be checked as value
    * @param velocity Simulated robot velocity
-   * @param out_triggering_points Output vector receiving the original points
-   * responsible for the collision (populated only on a triggering step)
-   * @return Estimated time before a collision. If there is no collision,
-   * return value will be negative.
+   * @return Estimated time before a collision (empty if there is no collision), the points
+   * responsible for it and the simulated robot poses
    */
-  double getCollisionTime(
+  CollisionRolloutResult getCollisionRollout(
     const std::unordered_map<std::string, std::vector<Point>> & sources_collision_points_map,
-    const Velocity & velocity,
-    std::vector<Point> & out_triggering_points) const;
+    const Velocity & velocity) const;
 
   /**
    * @brief Publishes polygon message into a its own topic

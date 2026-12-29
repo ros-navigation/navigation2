@@ -28,6 +28,7 @@ set(detector_library_name ${detector_executable_name}_core)
 
 add_library(${monitor_library_name} SHARED
   src/collision_monitor_node.cpp
+  src/approach_visualizer.cpp
   src/polygon.cpp
   src/velocity_polygon.cpp
   src/circle.cpp

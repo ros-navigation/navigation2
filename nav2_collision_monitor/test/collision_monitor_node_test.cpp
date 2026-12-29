@@ -58,6 +58,7 @@ static const char CMD_VEL_OUT_TOPIC[]{"cmd_vel_out"};
 static const char STATE_TOPIC[]{"collision_monitor_state"};
 static const char COLLISION_POINTS_MARKERS_TOPIC[]{"/collision_monitor/collision_points_marker"};
 static const char TRIGGERING_POINTS_TOPIC[]{"/collision_monitor/triggering_points"};
+static const char APPROACH_SIMULATION_TOPIC[]{"/collision_monitor/approach_simulation"};
 static const char FOOTPRINT_TOPIC[]{"footprint"};
 static const char SCAN_NAME[]{"Scan"};
 static const char POINTCLOUD_NAME[]{"PointCloud"};
@@ -198,6 +199,7 @@ public:
   bool waitActionState(const std::chrono::nanoseconds & timeout);
   bool waitCollisionPointsMarker(const std::chrono::nanoseconds & timeout);
   bool waitTriggeringPoints(const std::chrono::nanoseconds & timeout);
+  bool waitApproachSimulation(const std::chrono::nanoseconds & timeout);
   bool waitToggle(
     rclcpp::Client<nav2_msgs::srv::Toggle>::SharedFuture result_future,
     const std::chrono::nanoseconds & timeout);
@@ -207,6 +209,7 @@ protected:
   void actionStateCallback(nav2_msgs::msg::CollisionMonitorState::ConstSharedPtr msg);
   void collisionPointsMarkerCallback(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg);
   void triggeringPointsCallback(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg);
+  void approachSimulationCallback(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg);
 
   // CollisionMonitor node
   std::shared_ptr<CollisionMonitorWrapper> cm_;
@@ -242,6 +245,11 @@ protected:
   nav2::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr
     triggering_points_sub_;
   visualization_msgs::msg::MarkerArray::ConstSharedPtr triggering_points_msg_;
+
+  // CollisionMonitor approach simulation markers
+  nav2::Subscription<visualization_msgs::msg::MarkerArray>::SharedPtr
+    approach_simulation_sub_;
+  visualization_msgs::msg::MarkerArray::ConstSharedPtr approach_simulation_msg_;
 
   // Service client for setting CollisionMonitor parameters
   nav2::ServiceClient<rcl_interfaces::srv::SetParameters>::SharedPtr parameters_client_;
@@ -290,6 +298,9 @@ Tester::Tester()
   triggering_points_sub_ = cm_->create_subscription<visualization_msgs::msg::MarkerArray>(
     TRIGGERING_POINTS_TOPIC,
     std::bind(&Tester::triggeringPointsCallback, this, std::placeholders::_1));
+  approach_simulation_sub_ = cm_->create_subscription<visualization_msgs::msg::MarkerArray>(
+    APPROACH_SIMULATION_TOPIC,
+    std::bind(&Tester::approachSimulationCallback, this, std::placeholders::_1));
   parameters_client_ =
     cm_->create_client<rcl_interfaces::srv::SetParameters>(
     std::string(
@@ -318,6 +329,7 @@ Tester::~Tester()
   action_state_sub_.reset();
   collision_points_marker_sub_.reset();
   triggering_points_sub_.reset();
+  approach_simulation_sub_.reset();
 
   cm_.reset();
   executor_.reset();
@@ -708,6 +720,7 @@ void Tester::publishCmdVel(const double x, const double y, const double tw)
   action_state_ = nullptr;
   collision_points_marker_msg_ = nullptr;
   triggering_points_msg_ = nullptr;
+  approach_simulation_msg_ = nullptr;
 
   std::unique_ptr<geometry_msgs::msg::Twist> msg =
     std::make_unique<geometry_msgs::msg::Twist>();
@@ -837,6 +850,25 @@ void Tester::collisionPointsMarkerCallback(visualization_msgs::msg::MarkerArray:
 void Tester::triggeringPointsCallback(visualization_msgs::msg::MarkerArray::ConstSharedPtr msg)
 {
   triggering_points_msg_ = msg;
+}
+
+bool Tester::waitApproachSimulation(const std::chrono::nanoseconds & timeout)
+{
+  rclcpp::Time start_time = cm_->now();
+  while (rclcpp::ok() && cm_->now() - start_time <= rclcpp::Duration(timeout)) {
+    if (approach_simulation_msg_) {
+      return true;
+    }
+    executor_->spin_some();
+    std::this_thread::sleep_for(10ms);
+  }
+  return false;
+}
+
+void Tester::approachSimulationCallback(
+  visualization_msgs::msg::MarkerArray::ConstSharedPtr msg)
+{
+  approach_simulation_msg_ = msg;
 }
 
 TEST_F(Tester, testToggleService)
@@ -1725,6 +1757,69 @@ TEST_F(Tester, testTriggeringPointsMarkers)
     EXPECT_LE(std::abs(p.x), 1.0 + EPSILON);
     EXPECT_LE(std::abs(p.y), 1.0 + EPSILON);
   }
+
+  cm_->stop();
+}
+
+TEST_F(Tester, testApproachSimulationMarkers)
+{
+  rclcpp::Time curr_time = cm_->now();
+
+  // Circle footprint of radius 1.0 for approach (16 vertices -> 32 LINE_LIST points per step)
+  setCommonParameters();
+  addPolygon("Approach", CIRCLE, 1.0, "approach");
+  addSource(SCAN_NAME, SCAN);
+  setVectors({"Approach"}, {SCAN_NAME});
+
+  cm_->start();
+  sendTransforms(curr_time);
+  const size_t points_per_step = 16 * 2;
+
+  // 1. Obstacle is far away: the whole horizon is drawn, no collision footprint
+  publishScan(3.0, curr_time);
+  ASSERT_TRUE(waitData(3.0, 500ms, curr_time));
+  publishCmdVel(0.5, 0.0, 0.0);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_TRUE(waitApproachSimulation(500ms));
+  ASSERT_EQ(approach_simulation_msg_->markers.size(), 2u);
+  EXPECT_EQ(
+    approach_simulation_msg_->markers[0].action, visualization_msgs::msg::Marker::DELETEALL);
+  const auto & far_steps = approach_simulation_msg_->markers[1];
+  EXPECT_EQ(far_steps.type, visualization_msgs::msg::Marker::LINE_LIST);
+  EXPECT_EQ(far_steps.ns, "Approach");
+  EXPECT_EQ(far_steps.header.frame_id, BASE_FRAME_ID);
+  ASSERT_EQ(far_steps.points.size(), far_steps.colors.size());
+  ASSERT_EQ(far_steps.points.size() % points_per_step, 0u);
+  EXPECT_NEAR(
+    static_cast<double>(far_steps.points.size() / points_per_step),
+    TIME_BEFORE_COLLISION / SIMULATION_TIME_STEP + 1.0, 1.0);
+  // Last step is at the end of the horizon: green (full velocity)
+  EXPECT_NEAR(far_steps.colors.back().g, 1.0, EPSILON);
+
+  // 2. Approaching obstacle (0.2 m ahead from robot footprint): collision at ~0.4 s
+  publishScan(1.2, curr_time);
+  ASSERT_TRUE(waitData(1.2, 500ms, curr_time));
+  publishCmdVel(0.5, 0.0, 0.0);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_TRUE(waitApproachSimulation(500ms));
+  ASSERT_EQ(approach_simulation_msg_->markers.size(), 3u);
+  const auto & steps = approach_simulation_msg_->markers[1];
+  ASSERT_EQ(steps.points.size() % points_per_step, 0u);
+  const size_t n_steps = steps.points.size() / points_per_step;
+  EXPECT_NEAR(static_cast<double>(n_steps), 0.4 / SIMULATION_TIME_STEP + 1.0, 1.0);
+  // First step: red (stop)
+  EXPECT_NEAR(steps.colors.front().r, 1.0, EPSILON);
+  EXPECT_NEAR(steps.colors.front().g, 0.0, EPSILON);
+  // Collision footprint: closed shape placed on the last simulated step
+  const auto & collision = approach_simulation_msg_->markers[2];
+  EXPECT_EQ(collision.type, visualization_msgs::msg::Marker::LINE_STRIP);
+  EXPECT_EQ(collision.ns, "Approach");
+  ASSERT_EQ(collision.points.size(), 16u + 1u);
+  EXPECT_NEAR(collision.points.front().x, collision.points.back().x, EPSILON);
+  EXPECT_NEAR(collision.points.front().x, steps.points[(n_steps - 1) * points_per_step].x, EPSILON);
+  // Its color tells the share of velocity kept: ~0.4 / TIME_BEFORE_COLLISION
+  EXPECT_NEAR(cmd_vel_out_->linear.x / 0.5, 0.4 / TIME_BEFORE_COLLISION, 0.05);
+  EXPECT_NEAR(collision.color.g, 2.0 * cmd_vel_out_->linear.x / 0.5, 0.05);
 
   cm_->stop();
 }
