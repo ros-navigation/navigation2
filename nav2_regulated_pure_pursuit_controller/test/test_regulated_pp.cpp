@@ -606,7 +606,7 @@ TEST(RegulatedPurePursuitTest, restartAfterCollisionByDWPP)
   auto ctrl = std::make_shared<BasicAPIRPP>();
   auto node = std::make_shared<nav2::LifecycleNode>("testRPP");
   std::string name = "PathFollower";
-  auto transform_manager = nav2::create_transform_manager(node);
+  auto tf = nav2::create_transform_buffer(node);
   auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
   rclcpp_lifecycle::State state;
   costmap->on_configure(state);
@@ -614,7 +614,7 @@ TEST(RegulatedPurePursuitTest, restartAfterCollisionByDWPP)
   nav2::declare_parameter_if_not_declared(
     node, name + ".use_dynamic_window", rclcpp::ParameterValue(true));
 
-  ctrl->configure(node, name, transform_manager, costmap);
+  ctrl->configure(node, name, tf, costmap);
   ctrl->activate();
 
   auto * raw_costmap = costmap->getCostmap();
@@ -633,7 +633,7 @@ TEST(RegulatedPurePursuitTest, restartAfterCollisionByDWPP)
   map_to_base.transform.translation.x = robot_pose.pose.position.x;
   map_to_base.transform.translation.y = robot_pose.pose.position.y;
   map_to_base.transform.rotation.w = 1.0;
-  transform_manager->getRawBuffer()->setTransform(map_to_base, "dwpp-controller-test");
+  tf->setTransform(map_to_base, "dwpp-controller-test");
 
   auto plan = path_utils::generate_path(
     robot_pose, 0.1, {std::make_unique<path_utils::Straight>(2.0)});
