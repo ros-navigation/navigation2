@@ -1559,8 +1559,16 @@ AmclNode::savePoseTimerCallback()
 void
 AmclNode::savePoseToFile()
 {
-  std::string tmp_path = saved_pose_filepath_ + ".tmp";
   try {
+    geometry_msgs::msg::PoseWithCovarianceStamped pose;
+    std::string filepath;
+    {
+      std::lock_guard<std::recursive_mutex> lock(mutex_);
+      pose = last_published_pose_;
+      filepath = saved_pose_filepath_;
+    }
+
+    const std::string tmp_path = filepath + ".tmp";
     std::ofstream file(tmp_path);
     if (!file.is_open()) {
       RCLCPP_WARN(
@@ -1569,7 +1577,6 @@ AmclNode::savePoseToFile()
       return;
     }
 
-    auto & pose = last_published_pose_;
     double timestamp = pose.header.stamp.sec +
       static_cast<double>(pose.header.stamp.nanosec) / 1e9;
     file << std::fixed << std::setprecision(9);
@@ -1590,10 +1597,10 @@ AmclNode::savePoseToFile()
     }
 
     // Atomic rename
-    if (std::rename(tmp_path.c_str(), saved_pose_filepath_.c_str()) != 0) {
+    if (std::rename(tmp_path.c_str(), filepath.c_str()) != 0) {
       RCLCPP_WARN(
         get_logger(), "Failed to rename pose file from %s to %s",
-        tmp_path.c_str(), saved_pose_filepath_.c_str());
+        tmp_path.c_str(), filepath.c_str());
     }
   } catch (const std::exception & e) {
     RCLCPP_WARN(get_logger(), "Failed to save pose to file: %s", e.what());
