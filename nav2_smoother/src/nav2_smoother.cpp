@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,7 +60,9 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
     "footprint_topic", std::string("global_costmap/published_footprint"));
   robot_base_frame = node->declare_or_get_parameter(
     "robot_base_frame", std::string("base_link"));
-  transform_tolerance_ = node->declare_or_get_parameter("transform_tolerance", 0.1);
+  const double transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
+  transform_staleness_threshold_ = node->declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   smoother_ids_ = node->declare_or_get_parameter("smoother_plugins", default_ids_);
 
   if (smoother_ids_ == default_ids_) {
@@ -76,7 +79,7 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
     shared_from_this(), costmap_topic);
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
     shared_from_this(), footprint_topic, *transform_manager_, robot_base_frame,
-      transform_tolerance_);
+    transform_tolerance);
 
   collision_checker_ =
     std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -286,9 +289,9 @@ void SmootherServer::smoothPlan()
       if (path_frame != costmap_frame) {
         std::string transform_error;
         path_to_costmap_transform = transform_manager_->getLatestTransform(
-          costmap_frame, path_frame, transform_tolerance_, &transform_error);
+          costmap_frame, path_frame, transform_staleness_threshold_, &transform_error);
         if (!path_to_costmap_transform) {
-          throw nav2_core::InvalidPath(
+          throw nav2_core::SmootherTFError(
                   "Failed to transform path from '" + path_frame + "' to costmap frame '" +
                   costmap_frame + "': " + transform_error);
         }
@@ -321,6 +324,7 @@ void SmootherServer::smoothPlan()
     RCLCPP_DEBUG(
       get_logger(), "Smoother succeeded (time: %lf), setting result",
       rclcpp::Duration(result->smoothing_duration).seconds());
+
     action_server_->succeeded_current(result);
   } catch (nav2_core::InvalidSmoother & ex) {
     result->error_msg = ex.what();
@@ -350,6 +354,12 @@ void SmootherServer::smoothPlan()
     result->error_msg = ex.what();
     RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
     result->error_code = ActionResult::INVALID_PATH;
+    action_server_->terminate_current(result);
+    return;
+  } catch (nav2_core::SmootherTFError & ex) {
+    result->error_msg = ex.what();
+    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
+    result->error_code = ActionResult::TF_ERROR;
     action_server_->terminate_current(result);
     return;
   } catch (nav2_core::SmootherException & ex) {

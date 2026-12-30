@@ -42,6 +42,13 @@ public:
   : SmootherException(description) {}
 };
 
+class SmootherTFError : public SmootherException
+{
+public:
+  explicit SmootherTFError(const std::string & description)
+  : SmootherException(description) {}
+};
+
 class SmootherTimedOut : public SmootherException
 {
 public:
