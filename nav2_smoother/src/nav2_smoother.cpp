@@ -266,12 +266,6 @@ void SmootherServer::smoothPlan()
       result->path, goal->max_smoothing_duration);
     result->smoothing_duration = this->now() - start_time;
 
-    if (action_server_->is_cancel_requested()) {
-      result->error_msg = "Smoothing canceled";
-      action_server_->terminate_current(result);
-      return;
-    }
-
     if (!result->was_completed) {
       RCLCPP_INFO(
         get_logger(),
@@ -289,11 +283,6 @@ void SmootherServer::smoothPlan()
       geometry_msgs::msg::Pose pose;
       bool fetch_data = true;
       for (const auto & p : result->path.poses) {
-        if (action_server_->is_cancel_requested()) {
-          result->error_msg = "Smoothing canceled";
-          action_server_->terminate_current(result);
-          return;
-        }
         pose = p.pose;
 
         if (!collision_checker_->isCollisionFree(pose, fetch_data)) {
@@ -311,15 +300,15 @@ void SmootherServer::smoothPlan()
       }
     }
 
-    RCLCPP_DEBUG(
-      get_logger(), "Smoother succeeded (time: %lf), setting result",
-      rclcpp::Duration(result->smoothing_duration).seconds());
-
     if (action_server_->is_cancel_requested()) {
       result->error_msg = "Smoothing canceled";
       action_server_->terminate_current(result);
       return;
     }
+
+    RCLCPP_DEBUG(
+      get_logger(), "Smoother succeeded (time: %lf), setting result",
+      rclcpp::Duration(result->smoothing_duration).seconds());
 
     action_server_->succeeded_current(result);
   } catch (nav2_core::InvalidSmoother & ex) {
