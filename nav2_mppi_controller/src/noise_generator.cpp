@@ -79,12 +79,12 @@ void NoiseGenerator::setNoisedControls(
 
 void NoiseGenerator::reset(mppi::models::OptimizerSettings & settings, bool is_holonomic)
 {
-  settings_ = settings;
-  is_holonomic_ = is_holonomic;
-
   // Recompute the noises on reset, initialization, and fallback
   {
     std::unique_lock<std::mutex> guard(noise_lock_);
+    settings_ = settings;
+    is_holonomic_ = is_holonomic;
+
     ndistribution_vx_ = std::normal_distribution(0.0f, settings_.sampling_std.vx);
     ndistribution_vy_ = std::normal_distribution(0.0f, settings_.sampling_std.vy);
     ndistribution_wz_ = std::normal_distribution(0.0f, settings_.sampling_std.wz);
