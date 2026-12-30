@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "geometry_msgs/msg/pose_with_covariance_stamped.hpp"
 #include "gtest/gtest.h"
@@ -79,6 +80,19 @@ public:
     const geometry_msgs::msg::PoseWithCovarianceStamped::ConstSharedPtr & msg)
   {
     initialPoseReceived(msg);
+  }
+
+  // Pose of every particle in the current sample set
+  std::vector<double> particlePoses() const
+  {
+    std::vector<double> poses;
+    const pf_sample_set_t * set = pf_->sets + pf_->current_set;
+    for (int i = 0; i < set->sample_count; i++) {
+      for (int j = 0; j < 3; j++) {
+        poses.push_back(set->samples[i].pose.v[j]);
+      }
+    }
+    return poses;
   }
 
   double mapOriginX() const {return map_->origin_x;}
@@ -464,6 +478,39 @@ TEST_F(PosePersistenceTest, global_localization_before_map_returns_safely)
 
   amcl->deactivate();
   amcl->cleanup();
+}
+
+// Verify that random_seed controls the initial particles.
+TEST_F(PosePersistenceTest, random_seed_controls_initial_particles)
+{
+  auto particles_for_seed = [](int seed) {
+      rclcpp::NodeOptions options;
+      options.parameter_overrides({{"random_seed", seed}});
+      auto amcl = std::make_shared<AmclNodeTester>(options);
+      amcl->configure();
+      amcl->activate();
+      amcl->receiveMap(0.0);
+
+      auto pose = std::make_shared<geometry_msgs::msg::PoseWithCovarianceStamped>();
+      pose->header.frame_id = "map";
+      pose->pose.pose.position.x = 5.0;
+      pose->pose.pose.position.y = 5.0;
+      pose->pose.pose.orientation.w = 1.0;
+      pose->pose.covariance[0] = 0.25;
+      pose->pose.covariance[7] = 0.25;
+      pose->pose.covariance[35] = 0.07;
+      amcl->receiveInitialPose(pose);
+
+      auto poses = amcl->particlePoses();
+      amcl->deactivate();
+      amcl->cleanup();
+      return poses;
+    };
+
+  const auto first = particles_for_seed(42);
+  ASSERT_FALSE(first.empty());
+  EXPECT_EQ(first, particles_for_seed(42));
+  EXPECT_NE(first, particles_for_seed(7));
 }
 
 int main(int argc, char ** argv)
