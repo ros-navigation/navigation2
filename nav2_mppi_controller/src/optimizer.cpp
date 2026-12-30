@@ -142,27 +142,37 @@ void Optimizer::getParams()
     };
   parameters_handler_->addPreCallback(name_ + ".time_steps", time_steps_guard);
 
-  // With a wrong sign, the acceleration clamp always speeds up, so the robot cannot brake
-  auto accel_sign_guard = [](
-    const rclcpp::Parameter & param,
+  auto reject_wrong_sign = [](
+    const rclcpp::Parameter & param, bool is_valid, const std::string & expected,
     rcl_interfaces::msg::SetParametersResult & result)
     {
-      const std::string & param_name = param.get_name();
-      const bool is_min = param_name.compare(param_name.size() - 4, 4, "_min") == 0;
-      const double value = param.as_double();
-      if (std::isfinite(value) && (is_min ? value <= 0.0 : value >= 0.0)) {
+      if (is_valid) {
         return;
       }
       result.successful = false;
       if (!result.reason.empty()) {
         result.reason += "\n";
       }
-      result.reason += "Rejected dynamic update to '" + param_name + "': it must be " +
-        (is_min ? "zero or negative" : "zero or positive");
+      result.reason += "Rejected dynamic update to '" + param.get_name() + "': it must be " +
+        expected;
     };
-  for (const std::string p : {"ax_max", "ax_min", "ay_max", "ay_min", "az_max"}) {
-    parameters_handler_->addPreCallback(name_ + "." + p, accel_sign_guard);
-  }
+  auto max_accel_guard = [reject_wrong_sign](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      reject_wrong_sign(param, param.as_double() >= 0.0, "zero or positive", result);
+    };
+  auto min_accel_guard = [reject_wrong_sign](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      reject_wrong_sign(param, param.as_double() <= 0.0, "zero or negative", result);
+    };
+  parameters_handler_->addPreCallback(name_ + ".ax_max", max_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ax_min", min_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ay_max", max_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ay_min", min_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".az_max", max_accel_guard);
 
   getParam(s.model_dt, "model_dt", 0.05f);
   getParam(s.model_delay_vx, "model_delay_vx", 0.0f);
