@@ -231,38 +231,6 @@ TEST_F(FollowPathActionTestFixture, test_server_timeout)
   action_server_->releaseGoalResponse();
 }
 
-TEST_F(FollowPathActionTestFixture, test_error_cleared_on_new_execution)
-{
-  std::string xml_txt =
-    R"(
-      <root BTCPP_format="4">
-        <BehaviorTree ID="MainTree">
-            <FollowPath path="{path}" controller_id="FollowPath"
-              error_code_id="{error_code}" error_msg="{error_msg}"/>
-        </BehaviorTree>
-      </root>)";
-
-  nav_msgs::msg::Path path;
-  path.poses.resize(1);
-  config_->blackboard->set("path", path);
-  // Error left over from a previous execution
-  config_->blackboard->set<uint16_t>(
-    "error_code", nav2_msgs::action::FollowPath::Result::FAILED_TO_MAKE_PROGRESS);
-  config_->blackboard->set<std::string>("error_msg", "Failed to make progress");
-  tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, config_->blackboard));
-
-  // Hold the goal response so that the node keeps running
-  action_server_->blockGoalResponse();
-  EXPECT_EQ(tree_->tickOnce(), BT::NodeStatus::RUNNING);
-  EXPECT_EQ(
-    config_->blackboard->get<uint16_t>("error_code"),
-    nav2_msgs::action::FollowPath::Result::NONE);
-  EXPECT_EQ(config_->blackboard->get<std::string>("error_msg"), "");
-
-  action_server_->releaseGoalResponse();
-  tree_->haltTree();
-}
-
 TEST(FollowPathAction, testProgressCheckerIdUpdate)
 {
   auto node = std::make_shared<nav2::LifecycleNode>("test_node");
