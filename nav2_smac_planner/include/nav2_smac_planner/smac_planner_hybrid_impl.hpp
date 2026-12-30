@@ -17,6 +17,7 @@
 #define NAV2_SMAC_PLANNER__SMAC_PLANNER_HYBRID_IMPL_HPP_
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -387,7 +388,8 @@ nav_msgs::msg::Path SmacPlannerHybridT<NodeT>::createPlan(
   // The resolution can change, even if the parameter is not updated
   // (e.g. if the map is provided with a different resolution). Therefore, we
   // need to check the costmap resolution and update the search resolution if it has changed.
-  if (_search_resolution != costmap->getResolution()) {
+  // Map messages and downsampled costmaps store it as a float, so allow for the rounding.
+  if (std::abs(_search_resolution - costmap->getResolution()) > 1e-6) {
     updateSearchResolution(costmap->getResolution());
     _a_star = std::make_unique<AStarAlgorithm<NodeT>>(_motion_model, _search_info);
     _a_star->initialize(
@@ -874,8 +876,8 @@ SmacPlannerHybridT<NodeT>::updateParametersCallback(
 
   if (reinit_a_star || reinit_downsampler || reinit_collision_checker || reinit_smoother) {
     std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(_costmap->getMutex()));
-    if (_search_resolution != _costmap->getResolution() *
-      (_downsample_costmap ? _downsampling_factor : 1))
+    if (std::abs(_search_resolution - _costmap->getResolution() *
+      (_downsample_costmap ? _downsampling_factor : 1)) > 1e-6)
     {
       reinit_a_star = true;
       reinit_lookup_table = true;
