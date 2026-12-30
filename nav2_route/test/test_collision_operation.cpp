@@ -15,6 +15,7 @@
 #include <math.h>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -207,23 +208,23 @@ TEST(TestCollisionMonitor, test_costmap_apis)
   end.y = 10.0;
   CollisionMonitor::LineSegment line;
   EXPECT_TRUE(monitor.lineToMapWrapper(start, end, line));
-  EXPECT_EQ(line.x0, 9u);
-  EXPECT_EQ(line.y0, 9u);
-  EXPECT_EQ(line.x1, 99u);
-  EXPECT_EQ(line.y1, 99u);
+  EXPECT_EQ(line.x0, 9);
+  EXPECT_EQ(line.y0, 9);
+  EXPECT_EQ(line.x1, 99);
+  EXPECT_EQ(line.y1, 99);
 
   end.x = 11.0;
   end.y = 11.0;
   EXPECT_FALSE(monitor.lineToMapWrapper(start, end, line));
-  EXPECT_EQ(line.x0, 9u);
-  EXPECT_EQ(line.y0, 9u);
-  EXPECT_EQ(line.x1, 109u);
-  EXPECT_EQ(line.y1, 109u);
+  EXPECT_EQ(line.x0, 9);
+  EXPECT_EQ(line.y0, 9);
+  EXPECT_EQ(line.x1, 109);
+  EXPECT_EQ(line.y1, 109);
 
   // Should backout to the costmap edge
   EXPECT_TRUE(monitor.backoutValidEndPointWrapper(start, line));
-  EXPECT_EQ(line.x1, 99u);
-  EXPECT_EQ(line.y1, 99u);
+  EXPECT_EQ(line.x1, 99);
+  EXPECT_EQ(line.y1, 99);
 
   // In this case, even starting point is invalid, reject
   start.x = -1.0;
@@ -325,6 +326,55 @@ TEST(TestCollisionMonitor, test_costmap_apis)
     &node1 /*unused*/, curr_edge, curr_edge /*unused*/, route, pose, nullptr);
   EXPECT_FALSE(result.reroute);
   EXPECT_EQ(result.blocked_ids.size(), 0u);
+}
+
+// Edges may leave the costmap on any side, the part within it must still be checked
+TEST(TestCollisionMonitor, test_edge_leaving_costmap_on_each_side)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("test_leaving_costmap");
+  node->declare_parameter("costmap_topic", rclcpp::ParameterValue("dummy_topic"));
+  auto node_thread = std::make_unique<nav2::NodeThread>(node);
+  std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber;
+  CollisionMonitorWrapper monitor;
+  monitor.configure(node, costmap_subscriber, "name");
+
+  // 4m x 4m costmap centered on the robot, with a lethal ring 1m away from it
+  auto costmap = std::make_unique<nav2_costmap_2d::Costmap2D>(40, 40, 0.1, -2.0, -2.0, 0);
+  for (unsigned int i = 10; i <= 30; ++i) {
+    costmap->setCost(i, 10, 254);
+    costmap->setCost(i, 30, 254);
+    costmap->setCost(10, i, 254);
+    costmap->setCost(30, i, 254);
+  }
+  nav2_costmap_2d::Costmap2DPublisher publisher(
+    node, costmap.get(), "map", "local_costmap/costmap", true);
+  publisher.on_activate();
+  publisher.publishCostmap();
+  rclcpp::Rate r(10);
+  r.sleep();
+  monitor.getCostmapWrapper();
+
+  Coordinates start;
+  start.x = 0.05;
+  start.y = 0.05;
+  const std::vector<std::pair<float, float>> ends = {
+    {4.0, 0.05}, {-4.0, 0.05}, {0.05, 4.0}, {0.05, -4.0},
+    {4.0, 4.0}, {-4.0, 4.0}, {4.0, -4.0}, {-4.0, -4.0},
+    {-2.05, 0.05}, {0.05, -2.05}};  // Less than a cell below the origin
+  for (const auto & [x, y] : ends) {
+    SCOPED_TRACE("End: " + std::to_string(x) + ", " + std::to_string(y));
+    Coordinates end;
+    end.x = x;
+    end.y = y;
+    CollisionMonitor::LineSegment line;
+    EXPECT_FALSE(monitor.lineToMapWrapper(start, end, line));
+    ASSERT_TRUE(monitor.backoutValidEndPointWrapper(start, line));
+    EXPECT_GE(line.x1, 0);
+    EXPECT_LT(line.x1, 40);
+    EXPECT_GE(line.y1, 0);
+    EXPECT_LT(line.y1, 40);
+    EXPECT_TRUE(monitor.isInCollisionWrapper(line));
+  }
 }
 
 int main(int argc, char ** argv)

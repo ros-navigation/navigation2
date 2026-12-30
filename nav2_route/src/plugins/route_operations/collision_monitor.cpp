@@ -179,18 +179,23 @@ bool CollisionMonitor::backoutValidEndPoint(
   const Coordinates & start, LineSegment & line)
 {
   // Check if any part of this edge is potentially valid
-  if (!costmap_->worldToMap(start.x, start.y, line.x0, line.y0)) {
+  unsigned int start_x, start_y;
+  if (!costmap_->worldToMap(start.x, start.y, start_x, start_y)) {
     return false;
   }
+  line.x0 = static_cast<int>(start_x);
+  line.y0 = static_cast<int>(start_y);
 
-  // Since worldToMap will populate the out-of-bounds (x1, y1), we can
+  // Since lineToMap will populate the out-of-bounds (x1, y1), we can
   // iterate through the partially valid line until we hit invalid coords
-  unsigned int last_end_x = line.x0, last_end_y = line.y0;
+  int last_end_x = line.x0, last_end_y = line.y0;
   nav2_util::LineIterator iter(line.x0, line.y0, line.x1, line.y1);
   int size_x = static_cast<int>(costmap_->getSizeInCellsX());
   int size_y = static_cast<int>(costmap_->getSizeInCellsY());
   for (; iter.isValid(); iter.advance()) {
-    if (iter.getX() >= size_x || iter.getY() >= size_y) {
+    if (iter.getX() < 0 || iter.getY() < 0 ||
+      iter.getX() >= size_x || iter.getY() >= size_y)
+    {
       line.x1 = last_end_x;
       line.y1 = last_end_y;
       return true;
@@ -199,18 +204,20 @@ bool CollisionMonitor::backoutValidEndPoint(
     last_end_y = iter.getY();
   }
 
-  return false;
+  // The end point rounds into the costmap, so the whole line is valid
+  return true;
 }
 
 bool CollisionMonitor::lineToMap(
   const Coordinates & start, const Coordinates & end, LineSegment & line)
 {
-  if (!costmap_->worldToMap(start.x, start.y, line.x0, line.y0) ||
-    !costmap_->worldToMap(end.x, end.y, line.x1, line.y1))
-  {
-    return false;
-  }
-  return true;
+  // Always populate the line, since worldToMap leaves its outputs unset below the origin
+  costmap_->worldToMapNoBounds(start.x, start.y, line.x0, line.y0);
+  costmap_->worldToMapNoBounds(end.x, end.y, line.x1, line.y1);
+
+  unsigned int mx, my;
+  return costmap_->worldToMap(start.x, start.y, mx, my) &&
+         costmap_->worldToMap(end.x, end.y, mx, my);
 }
 
 bool CollisionMonitor::isInCollision(const LineSegment & line)

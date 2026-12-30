@@ -48,7 +48,7 @@ class CollisionMonitor : public RouteOperation
 public:
   struct LineSegment
   {
-    unsigned int x0, y0, x1, y1;
+    int x0, y0, x1, y1;  // Signed, as an end point off the costmap may be negative
   };
 
   /**
