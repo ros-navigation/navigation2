@@ -15,6 +15,7 @@
 #ifndef BEHAVIOR_TREE__DUMMY_SERVICE_HPP_
 #define BEHAVIOR_TREE__DUMMY_SERVICE_HPP_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <utility>
@@ -92,7 +93,7 @@ private:
   rclcpp::Node::SharedPtr node_;
   typename rclcpp::Service<ServiceT>::SharedPtr service_;
   std::string service_name_;
-  int request_count_;
+  std::atomic<int> request_count_;
   bool disabled_;
 };
 
