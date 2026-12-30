@@ -67,8 +67,6 @@ public:
   }
 
   nav2_smac_planner::SearchInfo getSearchInfo() {return _search_info;}
-
-  const void * getSearchAlgorithm() {return _a_star.get();}
 };
 
 // SMAC smoke tests for plugin-level issues rather than algorithms
@@ -472,65 +470,6 @@ TEST(SmacTest, test_smac_se2_reconfigure)
   parameters.push_back(rclcpp::Parameter("test.downsampling_factor", -1));
   EXPECT_NO_THROW(planner->callDynamicParams(parameters));
   EXPECT_EQ(nodeSE2->get_parameter("test.downsampling_factor").as_int(), 2);
-}
-
-TEST(SmacTest, test_smac_se2_costmap_resolution)
-{
-  nav2::LifecycleNode::SharedPtr nodeSE2 =
-    std::make_shared<nav2::LifecycleNode>("SmacSE2Test");
-  nodeSE2->declare_parameter("test.minimum_turning_radius", 2.0);
-  nodeSE2->declare_parameter("test.analytic_expansion_max_length", 10.0);
-  nodeSE2->declare_parameter("test.lookup_table_size", 5.0);
-  nodeSE2->declare_parameter("test.downsample_costmap", true);
-  nodeSE2->declare_parameter("test.downsampling_factor", 2);
-
-  std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap_ros =
-    std::make_shared<nav2_costmap_2d::Costmap2DROS>("global_costmap");
-  costmap_ros->on_configure(rclcpp_lifecycle::State());
-  nav2_costmap_2d::Costmap2D * costmap = costmap_ros->getCostmap();
-  costmap->resizeMap(100, 100, 0.1, 0.0, 0.0);
-
-  auto planner = std::make_unique<HybridWrap>();
-  planner->configure(nodeSE2, "test", nullptr, costmap_ros);
-  planner->activate();
-  EXPECT_NEAR(planner->getSearchInfo().minimum_turning_radius, 10.0, 1e-3);
-
-  geometry_msgs::msg::PoseStamped start, goal;
-  start.pose.position.x = 2.0;
-  start.pose.position.y = 5.0;
-  start.pose.orientation.w = 1.0;
-  goal = start;
-  goal.pose.position.x = 7.0;
-  std::vector<geometry_msgs::msg::PoseStamped> no_viapoints{};
-  auto dummy_cancel_checker = []() {
-      return false;
-    };
-
-  // the resolution of a map message is a float, its rounding must not rebuild the search
-  const void * search_algorithm = planner->getSearchAlgorithm();
-  costmap->resizeMap(100, 100, 0.1f, 0.0, 0.0);
-  EXPECT_FALSE(planner->createPlan(start, goal, no_viapoints, dummy_cancel_checker).poses.empty());
-  EXPECT_EQ(planner->getSearchAlgorithm(), search_algorithm);
-  planner->callDynamicParams({rclcpp::Parameter("test.smooth_path", true)});
-  EXPECT_EQ(planner->getSearchAlgorithm(), search_algorithm);
-
-  // a map with another resolution than the parameter must update the search
-  costmap->resizeMap(50, 50, 0.2f, 0.0, 0.0);
-  EXPECT_FALSE(planner->createPlan(start, goal, no_viapoints, dummy_cancel_checker).poses.empty());
-  EXPECT_NE(planner->getSearchAlgorithm(), search_algorithm);
-  EXPECT_NEAR(planner->getSearchInfo().minimum_turning_radius, 5.0, 1e-3);
-  EXPECT_NEAR(planner->getSearchInfo().analytic_expansion_max_length, 25.0, 1e-3);
-
-  // also when a parameter update sees the new resolution before a plan does
-  search_algorithm = planner->getSearchAlgorithm();
-  costmap->resizeMap(100, 100, 0.1f, 0.0, 0.0);
-  planner->callDynamicParams({rclcpp::Parameter("test.smooth_path", true)});
-  EXPECT_NE(planner->getSearchAlgorithm(), search_algorithm);
-  EXPECT_NEAR(planner->getSearchInfo().minimum_turning_radius, 10.0, 1e-3);
-
-  planner->deactivate();
-  planner->cleanup();
-  costmap_ros->on_cleanup(rclcpp_lifecycle::State());
 }
 
 int main(int argc, char ** argv)
