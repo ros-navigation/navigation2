@@ -41,21 +41,6 @@ inline float wrapAngleFloat(const float diff)
   return (diff - k * kTwoPiHi) - k * kTwoPiLo;
 }
 
-inline uint32_t findClosestPathPtLinear(
-  const float * __restrict path_dist,
-  const uint32_t path_size,
-  const float dist)
-{
-  uint32_t i = 1u;
-  while (i < path_size && !(path_dist[i] > dist)) {
-    ++i;
-  }
-  if (i == path_size) {
-    return path_size - 1u;
-  }
-  return (dist - path_dist[i - 1u] < path_dist[i] - dist) ? (i - 1u) : i;
-}
-
 }  // namespace
 
 void PathAlignCritic::initialize()
@@ -150,11 +135,8 @@ void PathAlignCritic::score(CriticData & data)
     }
   }
 
-  // Build an O(1) uniform arc-length bucket table mapping integrated trajectory
-  // distance directly to a tight lower bound on the upper_bound index in path_dist.
   const float total_path_len = path_dist[last_path_idx];
-  const bool path_len_finite = std::isfinite(total_path_len);
-  const bool use_lut = (total_path_len > 0.0f && path_len_finite && path_size > 1u);
+  const bool use_lut = (total_path_len > 0.0f && std::isfinite(total_path_len) && path_size > 1u);
   const float inv_bucket_width =
     use_lut ? (static_cast<float>(kPathLutSize) / total_path_len) : 0.0f;
 
@@ -236,7 +218,7 @@ void PathAlignCritic::score(CriticData & data)
         traj_dist[i] += std::sqrt(dx * dx + dy * dy);
       }
 
-      // Stage 2a: Exact closest path index lookup (branchless O(1) via LUT).
+      // Closest path index lookup via arc-length LUT.
       if (use_lut) {
         if (max_bucket_span <= 1u) {
           for (size_t i = 0; i < tile_len; ++i) {
@@ -246,19 +228,6 @@ void PathAlignCritic::score(CriticData & data)
               in_range ? static_cast<uint32_t>(d * inv_bucket_width) : (kPathLutSize - 1u);
             const uint32_t bc = (b_raw < kPathLutSize) ? b_raw : (kPathLutSize - 1u);
             uint32_t u = lut_lo[bc];
-            u += static_cast<uint32_t>(u < last_path_idx && !(path_dist[u] > d));
-            const uint32_t pt_in = (d - path_dist[u - 1u] < path_dist[u] - d) ? (u - 1u) : u;
-            pt_buf[i] = in_range ? pt_in : last_path_idx;
-          }
-        } else if (max_bucket_span == 2u) {
-          for (size_t i = 0; i < tile_len; ++i) {
-            const float d = traj_dist[i];
-            const bool in_range = (d < total_path_len);
-            const uint32_t b_raw =
-              in_range ? static_cast<uint32_t>(d * inv_bucket_width) : (kPathLutSize - 1u);
-            const uint32_t bc = (b_raw < kPathLutSize) ? b_raw : (kPathLutSize - 1u);
-            uint32_t u = lut_lo[bc];
-            u += static_cast<uint32_t>(u < last_path_idx && !(path_dist[u] > d));
             u += static_cast<uint32_t>(u < last_path_idx && !(path_dist[u] > d));
             const uint32_t pt_in = (d - path_dist[u - 1u] < path_dist[u] - d) ? (u - 1u) : u;
             pt_buf[i] = in_range ? pt_in : last_path_idx;
@@ -279,43 +248,28 @@ void PathAlignCritic::score(CriticData & data)
             pt_buf[i] = (d - path_dist[u - 1u] < path_dist[u] - d) ? (u - 1u) : u;
           }
         }
-      } else if (!path_len_finite) {
-        for (size_t i = 0; i < tile_len; ++i) {
-          pt_buf[i] = findClosestPathPtLinear(path_dist, path_size, traj_dist[i]);
-        }
       } else {
         for (size_t i = 0; i < tile_len; ++i) {
           pt_buf[i] = last_path_idx;
         }
       }
 
-      // Stage 2b: Gather reference poses into L1-resident contiguous tile buffers.
-      if (all_path_pts_valid) {
-        if (use_orient) {
-          for (size_t i = 0; i < tile_len; ++i) {
-            const uint32_t pt = pt_buf[i];
-            ref_x[i] = path_x[pt];
-            ref_y[i] = path_y[pt];
-            ref_theta[i] = path_yaws[pt];
-          }
-        } else {
-          for (size_t i = 0; i < tile_len; ++i) {
-            const uint32_t pt = pt_buf[i];
-            ref_x[i] = path_x[pt];
-            ref_y[i] = path_y[pt];
-          }
-        }
-      } else {
+      // Gather reference poses into contiguous tile buffers.
+      for (size_t i = 0; i < tile_len; ++i) {
+        const uint32_t pt = pt_buf[i];
+        ref_x[i] = path_x[pt];
+        ref_y[i] = path_y[pt];
+      }
+      if (use_orient) {
         for (size_t i = 0; i < tile_len; ++i) {
-          const uint32_t pt = pt_buf[i];
-          const uint8_t v = path_valid[pt];
+          ref_theta[i] = path_yaws[pt_buf[i]];
+        }
+      }
+      if (!all_path_pts_valid) {
+        for (size_t i = 0; i < tile_len; ++i) {
+          const uint8_t v = path_valid[pt_buf[i]];
           valid_f[i] = static_cast<float>(v);
           num_samples[i] += v;
-          ref_x[i] = path_x[pt];
-          ref_y[i] = path_y[pt];
-          if (use_orient) {
-            ref_theta[i] = path_yaws[pt];
-          }
         }
       }
 
@@ -362,47 +316,30 @@ void PathAlignCritic::score(CriticData & data)
       y_prev = y_curr;
     }
 
-    // Stage 4: Fused in-place accumulation into data.costs without temporary Eigen arrays.
+    // Accumulate normalized costs in place without temporary Eigen arrays.
     float * __restrict costs_out = costs_base + t0;
+    alignas(64) float wc_buf[kBatchTileSize];
     if (all_path_pts_valid) {
-      if (power == 2u) {
-        for (size_t i = 0; i < tile_len; ++i) {
-          const float wc = (summed_dist[i] / all_samples_flt) * weight;
-          costs_out[i] += wc * wc;
-        }
-      } else if (power > 1u) {
-        const float pf = static_cast<float>(power);
-        for (size_t i = 0; i < tile_len; ++i) {
-          const float wc = (summed_dist[i] / all_samples_flt) * weight;
-          costs_out[i] += std::pow(wc, pf);
-        }
-      } else {
-        for (size_t i = 0; i < tile_len; ++i) {
-          costs_out[i] += (summed_dist[i] / all_samples_flt) * weight;
+      const float scale = weight / all_samples_flt;
+      for (size_t i = 0; i < tile_len; ++i) {
+        wc_buf[i] = summed_dist[i] * scale;
+      }
+    } else {
+      for (size_t i = 0; i < tile_len; ++i) {
+        wc_buf[i] = (num_samples[i] > 0u) ?
+          ((summed_dist[i] / static_cast<float>(num_samples[i])) * weight) : 0.0f;
+      }
+    }
+    if (power > 1u) {
+      const float pf = static_cast<float>(power);
+      for (size_t i = 0; i < tile_len; ++i) {
+        if (all_path_pts_valid || num_samples[i] > 0u) {
+          costs_out[i] += std::pow(wc_buf[i], pf);
         }
       }
     } else {
-      if (power == 2u) {
-        for (size_t i = 0; i < tile_len; ++i) {
-          if (num_samples[i] > 0u) {
-            const float wc = (summed_dist[i] / static_cast<float>(num_samples[i])) * weight;
-            costs_out[i] += wc * wc;
-          }
-        }
-      } else if (power > 1u) {
-        const float pf = static_cast<float>(power);
-        for (size_t i = 0; i < tile_len; ++i) {
-          if (num_samples[i] > 0u) {
-            const float wc = (summed_dist[i] / static_cast<float>(num_samples[i])) * weight;
-            costs_out[i] += std::pow(wc, pf);
-          }
-        }
-      } else {
-        for (size_t i = 0; i < tile_len; ++i) {
-          if (num_samples[i] > 0u) {
-            costs_out[i] += (summed_dist[i] / static_cast<float>(num_samples[i])) * weight;
-          }
-        }
+      for (size_t i = 0; i < tile_len; ++i) {
+        costs_out[i] += wc_buf[i];
       }
     }
   }
