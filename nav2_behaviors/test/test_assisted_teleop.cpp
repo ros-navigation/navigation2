@@ -22,7 +22,8 @@ class AssistedTeleopShim : public nav2_behaviors::AssistedTeleop
 {
 public:
   using nav2_behaviors::AssistedTeleop::projectPose;
-  using nav2_behaviors::AssistedTeleop::isTeleopCommandStale;
+  using nav2_behaviors::AssistedTeleop::getTeleopSnapshot;
+  using nav2_behaviors::AssistedTeleop::preemptTeleopCallback;
   using nav2_behaviors::AssistedTeleop::teleop_command_timeout_;
   using nav2_behaviors::AssistedTeleop::received_first_command_;
   using nav2_behaviors::AssistedTeleop::teleop_twist_;
@@ -36,9 +37,9 @@ TEST(AssistedTeleopTest, teleopCommandStaleDisabled)
   behavior.teleop_twist_.header.stamp = rclcpp::Time(0, 0, RCL_ROS_TIME);
 
   // A non-positive timeout disables the check no matter how old the command is
-  EXPECT_FALSE(behavior.isTeleopCommandStale(rclcpp::Time(1000, 0, RCL_ROS_TIME)));
+  EXPECT_FALSE(behavior.getTeleopSnapshot(rclcpp::Time(1000, 0, RCL_ROS_TIME)).stale);
   behavior.teleop_command_timeout_ = -1.0;
-  EXPECT_FALSE(behavior.isTeleopCommandStale(rclcpp::Time(1000, 0, RCL_ROS_TIME)));
+  EXPECT_FALSE(behavior.getTeleopSnapshot(rclcpp::Time(1000, 0, RCL_ROS_TIME)).stale);
 }
 
 TEST(AssistedTeleopTest, teleopCommandStaleBeforeFirstCommand)
@@ -49,7 +50,7 @@ TEST(AssistedTeleopTest, teleopCommandStaleBeforeFirstCommand)
   behavior.teleop_twist_.header.stamp = rclcpp::Time(0, 0, RCL_ROS_TIME);
 
   // Nothing received yet for this goal: never stale, the operator may not have started
-  EXPECT_FALSE(behavior.isTeleopCommandStale(rclcpp::Time(1000, 0, RCL_ROS_TIME)));
+  EXPECT_FALSE(behavior.getTeleopSnapshot(rclcpp::Time(1000, 0, RCL_ROS_TIME)).stale);
 }
 
 TEST(AssistedTeleopTest, teleopCommandStaleWithinAndPastTimeout)
@@ -59,10 +60,32 @@ TEST(AssistedTeleopTest, teleopCommandStaleWithinAndPastTimeout)
   behavior.received_first_command_ = true;
   behavior.teleop_twist_.header.stamp = rclcpp::Time(100, 0, RCL_ROS_TIME);
 
-  EXPECT_FALSE(behavior.isTeleopCommandStale(rclcpp::Time(100, 0, RCL_ROS_TIME)));
-  EXPECT_FALSE(behavior.isTeleopCommandStale(rclcpp::Time(100, 200000000, RCL_ROS_TIME)));
-  EXPECT_TRUE(behavior.isTeleopCommandStale(rclcpp::Time(100, 300000000, RCL_ROS_TIME)));
-  EXPECT_TRUE(behavior.isTeleopCommandStale(rclcpp::Time(105, 0, RCL_ROS_TIME)));
+  EXPECT_FALSE(behavior.getTeleopSnapshot(rclcpp::Time(100, 0, RCL_ROS_TIME)).stale);
+  EXPECT_FALSE(behavior.getTeleopSnapshot(rclcpp::Time(100, 200000000, RCL_ROS_TIME)).stale);
+  EXPECT_TRUE(behavior.getTeleopSnapshot(rclcpp::Time(100, 300000000, RCL_ROS_TIME)).stale);
+  EXPECT_TRUE(behavior.getTeleopSnapshot(rclcpp::Time(105, 0, RCL_ROS_TIME)).stale);
+}
+
+TEST(AssistedTeleopTest, commandSnapshotSurvivesActionCompletion)
+{
+  AssistedTeleopShim behavior;
+  behavior.teleop_command_timeout_ = 0.25;
+  behavior.received_first_command_ = true;
+  behavior.teleop_twist_.header.stamp = rclcpp::Time(100, 0, RCL_ROS_TIME);
+  behavior.teleop_twist_.twist.linear.x = 0.5;
+  behavior.preemptTeleopCallback(std::make_shared<std_msgs::msg::Empty>());
+
+  const rclcpp::Time now(101, 0, RCL_ROS_TIME);
+  const auto snapshot = behavior.getTeleopSnapshot(now);
+  behavior.onActionCompletion(nullptr);
+  const auto reset = behavior.getTeleopSnapshot(now);
+
+  EXPECT_DOUBLE_EQ(snapshot.command.twist.linear.x, 0.5);
+  EXPECT_TRUE(snapshot.preempt);
+  EXPECT_TRUE(snapshot.stale);
+  EXPECT_DOUBLE_EQ(reset.command.twist.linear.x, 0.0);
+  EXPECT_FALSE(reset.preempt);
+  EXPECT_FALSE(reset.stale);
 }
 
 TEST(AssistedTeleopTest, projectPoseDiffDrive)

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <mutex>
 #include <utility>
 
 #include "nav2_behaviors/plugins/assisted_teleop.hpp"
@@ -51,6 +52,7 @@ void AssistedTeleop::onConfigure()
         RCLCPP_ERROR(logger_, "Received cmd_vel_teleop message is malformed. Rejecting.");
         return;
       }
+      std::lock_guard<std::mutex> lock(teleop_mutex_);
       teleop_twist_.twist = *msg;
       teleop_twist_.header.stamp = clock_->now();
       received_first_command_ = true;
@@ -59,6 +61,7 @@ void AssistedTeleop::onConfigure()
         RCLCPP_ERROR(logger_, "Received cmd_vel_teleop message is malformed. Rejecting.");
         return;
       }
+      std::lock_guard<std::mutex> lock(teleop_mutex_);
       teleop_twist_ = *msg;
       received_first_command_ = true;
     });
@@ -72,8 +75,11 @@ void AssistedTeleop::onConfigure()
 
 ResultStatus AssistedTeleop::onRun(const std::shared_ptr<const AssistedTeleopAction::Goal> command)
 {
-  preempt_teleop_ = false;
-  received_first_command_ = false;
+  {
+    std::lock_guard<std::mutex> lock(teleop_mutex_);
+    preempt_teleop_ = false;
+    received_first_command_ = false;
+  }
   command_time_allowance_ = command->time_allowance;
   end_time_ = this->clock_->now() + command_time_allowance_;
   return ResultStatus{Status::SUCCEEDED, AssistedTeleopActionResult::NONE, ""};
@@ -81,6 +87,7 @@ ResultStatus AssistedTeleop::onRun(const std::shared_ptr<const AssistedTeleopAct
 
 void AssistedTeleop::onActionCompletion(std::shared_ptr<AssistedTeleopActionResult>/*result*/)
 {
+  std::lock_guard<std::mutex> lock(teleop_mutex_);
   teleop_twist_ = geometry_msgs::msg::TwistStamped();
   received_first_command_ = false;
   preempt_teleop_ = false;
@@ -99,14 +106,16 @@ ResultStatus AssistedTeleop::onCycleUpdate()
     return ResultStatus{Status::FAILED, AssistedTeleopActionResult::TIMEOUT, error_msg};
   }
 
+  auto snapshot = getTeleopSnapshot(this->clock_->now());
+
   // user states that teleop was successful
-  if (preempt_teleop_) {
+  if (snapshot.preempt) {
     stopRobot();
     return ResultStatus{Status::SUCCEEDED, AssistedTeleopActionResult::NONE, ""};
   }
 
   // teleop source stopped publishing (operator released input, node or link died)
-  if (isTeleopCommandStale(this->clock_->now())) {
+  if (snapshot.stale) {
     std::string error_msg = "No teleop command received within teleop_command_timeout (" +
       std::to_string(teleop_command_timeout_) + " s) - Exiting " + behavior_name_;
     RCLCPP_WARN_STREAM(logger_, error_msg.c_str());
@@ -125,12 +134,13 @@ ResultStatus AssistedTeleop::onCycleUpdate()
 
   geometry_msgs::msg::Pose projected_pose = current_pose.pose;
 
-  auto scaled_twist = std::make_unique<geometry_msgs::msg::TwistStamped>(teleop_twist_);
+  auto scaled_twist = std::make_unique<geometry_msgs::msg::TwistStamped>(
+    std::move(snapshot.command));
   bool fetch_data = true;
   for (double time = simulation_time_step_; time < projection_time_;
     time += simulation_time_step_)
   {
-    projected_pose = projectPose(projected_pose, teleop_twist_.twist, simulation_time_step_);
+    projected_pose = projectPose(projected_pose, scaled_twist->twist, simulation_time_step_);
 
     if (!local_collision_checker_->isCollisionFree(projected_pose, fetch_data)) {
       if (time == simulation_time_step_) {
@@ -188,7 +198,14 @@ geometry_msgs::msg::Pose AssistedTeleop::projectPose(
 
 void AssistedTeleop::preemptTeleopCallback(const std_msgs::msg::Empty::ConstSharedPtr &)
 {
+  std::lock_guard<std::mutex> lock(teleop_mutex_);
   preempt_teleop_ = true;
+}
+
+AssistedTeleop::TeleopSnapshot AssistedTeleop::getTeleopSnapshot(const rclcpp::Time & now) const
+{
+  std::lock_guard<std::mutex> lock(teleop_mutex_);
+  return {teleop_twist_, preempt_teleop_, isTeleopCommandStale(now)};
 }
 
 bool AssistedTeleop::isTeleopCommandStale(const rclcpp::Time & now) const

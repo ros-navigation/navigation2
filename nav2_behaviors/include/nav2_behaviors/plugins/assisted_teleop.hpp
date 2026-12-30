@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "geometry_msgs/msg/twist.hpp"
@@ -89,8 +90,23 @@ protected:
    */
   void preemptTeleopCallback(const std_msgs::msg::Empty::ConstSharedPtr & msg);
 
+  struct TeleopSnapshot
+  {
+    geometry_msgs::msg::TwistStamped command;
+    bool preempt;
+    bool stale;
+  };
+
+  /**
+   * @brief Capture the command and its status for one control cycle.
+   * @param now Time used to check command freshness
+   * @return A consistent copy of the command, preemption and timeout state
+   */
+  TeleopSnapshot getTeleopSnapshot(const rclcpp::Time & now) const;
+
   /**
    * @brief Check whether the last teleop command is older than teleop_command_timeout
+   * @pre The caller holds teleop_mutex_.
    * @param now Current time to compare the command stamp against
    * @return true if the timeout is enabled, a command was received, and it is stale
    */
@@ -103,6 +119,7 @@ protected:
   double simulation_time_step_;
   double teleop_command_timeout_;
 
+  mutable std::mutex teleop_mutex_;
   geometry_msgs::msg::TwistStamped teleop_twist_;
   bool received_first_command_{false};
   bool preempt_teleop_{false};
