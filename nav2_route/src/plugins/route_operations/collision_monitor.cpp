@@ -69,9 +69,8 @@ void CollisionMonitor::configure(
     max_collision_dist_ = std::numeric_limits<float>::max();
   }
 
-  checked_cells_pub_ = node->create_publisher<visualization_msgs::msg::Marker>(
-    "~/" + getName() + "/checked_cells");
-  checked_cells_pub_->on_activate();
+  visualizer_ = std::make_unique<CollisionMonitorVisualizer>(
+    node, "~/" + getName() + "/checked_cells");
 }
 
 void CollisionMonitor::getCostmap()
@@ -103,7 +102,7 @@ OperationResult CollisionMonitor::perform(
   getCostmap();
 
   std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*costmap_->getMutex());
-  resetCheckedCells();
+  visualizer_->reset();
 
   float dist_checked = 0.0;
   Coordinates end = curr_edge->end->coords;
@@ -134,7 +133,7 @@ OperationResult CollisionMonitor::perform(
     // Collision check edge on grid within max distance and
     // report blocked edges for rerouting or exit task
     if (isInCollision(line)) {
-      publishCheckedCells();
+      visualizer_->publish(*costmap_, costmap_subscriber_->getFrameID(), now);
       RCLCPP_INFO(
         logger_, "Collision has been detected within %0.2fm of robot pose!", max_collision_dist_);
 
@@ -163,7 +162,7 @@ OperationResult CollisionMonitor::perform(
     }
   }
 
-  publishCheckedCells();
+  visualizer_->publish(*costmap_, costmap_subscriber_->getFrameID(), now);
   return result;
 }
 
@@ -226,7 +225,7 @@ bool CollisionMonitor::isInCollision(const LineSegment & line)
   for (; iter.isValid(); ) {
     float cost = static_cast<float>(costmap_->getCost(iter.getX(), iter.getY()));
     const bool in_collision = cost >= max_cost_ && cost != 255.0 /*unknown*/;
-    addCheckedCell(iter.getX(), iter.getY(), in_collision);
+    visualizer_->addCell(*costmap_, iter.getX(), iter.getY(), in_collision);
     if (in_collision) {
       return true;
     }
@@ -237,53 +236,6 @@ bool CollisionMonitor::isInCollision(const LineSegment & line)
     }
   }
   return false;
-}
-
-void CollisionMonitor::resetCheckedCells()
-{
-  checked_cells_.points.clear();
-  checked_cells_.colors.clear();
-  visualize_ = checked_cells_pub_->get_subscription_count() > 0;
-}
-
-void CollisionMonitor::addCheckedCell(
-  const unsigned int mx, const unsigned int my, const bool in_collision)
-{
-  if (!visualize_) {
-    return;
-  }
-
-  geometry_msgs::msg::Point point;
-  costmap_->mapToWorld(mx, my, point.x, point.y);
-  checked_cells_.points.push_back(point);
-
-  // Yellow if free, red if in collision
-  std_msgs::msg::ColorRGBA color;
-  color.r = 1.0f;
-  color.g = in_collision ? 0.0f : 1.0f;
-  color.a = 1.0f;
-  checked_cells_.colors.push_back(color);
-}
-
-void CollisionMonitor::publishCheckedCells()
-{
-  if (!visualize_) {
-    return;
-  }
-
-  // The cells are in the costmap's frame, which may differ from the route's frame
-  checked_cells_.header.frame_id = costmap_subscriber_->getFrameID();
-  checked_cells_.header.stamp = last_check_time_;
-  checked_cells_.ns = "checked_cells";
-  checked_cells_.type = visualization_msgs::msg::Marker::POINTS;
-  // Remove the previous cells if none could be checked this time
-  checked_cells_.action = checked_cells_.points.empty() ?
-    visualization_msgs::msg::Marker::DELETE : visualization_msgs::msg::Marker::ADD;
-  checked_cells_.pose.position.z = 0.1;  // Above the edges of the route graph visualization
-  checked_cells_.pose.orientation.w = 1.0;
-  checked_cells_.scale.x = costmap_->getResolution();
-  checked_cells_.scale.y = costmap_->getResolution();
-  checked_cells_pub_->publish(checked_cells_);
 }
 
 }  // namespace nav2_route
