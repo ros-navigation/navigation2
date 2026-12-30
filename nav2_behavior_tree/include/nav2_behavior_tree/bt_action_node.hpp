@@ -271,6 +271,12 @@ public:
       goal_ = typename ActionT::Goal();
       result_ = typename rclcpp_action::ClientGoalHandle<ActionT>::WrappedResult();
 
+      // Clear the error of the previous execution, so it isn't mistaken for a new one
+      if constexpr (requires {ActionT::Result::NONE;}) {
+        setOutput("error_code_id", ActionResult::NONE);
+        setOutput("error_msg", "");
+      }
+
       // user defined callback, may modify "should_send_goal_".
       on_tick();
 
