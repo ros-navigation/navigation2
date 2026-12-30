@@ -37,6 +37,8 @@
 
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 #include <stdexcept>
@@ -149,6 +151,7 @@ public:
 
   inline KinematicParameters getKinematics()
   {
+    std::shared_lock<std::shared_mutex> lock(kinematics_mutex_);
     KinematicParameters * ptr = kinematics_.load();
     if (ptr == nullptr) {
       throw std::runtime_error("Can't call KinematicsHandler::getKinematics().");
@@ -164,6 +167,7 @@ protected:
   nav2::LifecycleNode::WeakPtr node_;
   rclcpp::Logger logger_{rclcpp::get_logger("DWBController")};
   std::atomic<KinematicParameters *> kinematics_;
+  mutable std::shared_mutex kinematics_mutex_;
 
   // Dynamic parameters handler
   rclcpp::node_interfaces::PostSetParametersCallbackHandle::SharedPtr post_set_params_handler_;

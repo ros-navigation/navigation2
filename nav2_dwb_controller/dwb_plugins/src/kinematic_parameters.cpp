@@ -53,10 +53,12 @@ KinematicsHandler::KinematicsHandler()
 
 KinematicsHandler::~KinematicsHandler()
 {
-  KinematicParameters * ptr = kinematics_.load();
-  if (ptr != nullptr) {
-    delete ptr;
+  KinematicParameters * ptr = nullptr;
+  {
+    std::unique_lock<std::shared_mutex> lock(kinematics_mutex_);
+    ptr = kinematics_.exchange(nullptr);
   }
+  delete ptr;
 }
 
 void KinematicsHandler::initialize(
@@ -139,45 +141,51 @@ void KinematicsHandler::deactivate()
 void KinematicsHandler::setSpeedLimit(
   const double & speed_limit, const bool & percentage)
 {
-  KinematicParameters * ptr = kinematics_.load();
-  if (ptr == nullptr) {
-    return;   // Nothing to update
-  }
-  KinematicParameters kinematics(*ptr);
+  KinematicParameters * old_kinematics = nullptr;
+  {
+    std::unique_lock<std::shared_mutex> lock(kinematics_mutex_);
+    KinematicParameters * ptr = kinematics_.load();
+    if (ptr == nullptr) {
+      return;   // Nothing to update
+    }
+    KinematicParameters kinematics(*ptr);
 
-  if (speed_limit == nav2_costmap_2d::NO_SPEED_LIMIT) {
-    // Restore default value
-    kinematics.max_speed_xy_ = kinematics.base_max_speed_xy_;
-    kinematics.max_vel_x_ = kinematics.base_max_vel_x_;
-    kinematics.max_vel_y_ = kinematics.base_max_vel_y_;
-    kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_;
-  } else {
-    if (percentage) {
-      // Speed limit is expressed in % from maximum speed of robot
-      kinematics.max_speed_xy_ = kinematics.base_max_speed_xy_ * speed_limit / 100.0;
-      kinematics.max_vel_x_ = kinematics.base_max_vel_x_ * speed_limit / 100.0;
-      kinematics.max_vel_y_ = kinematics.base_max_vel_y_ * speed_limit / 100.0;
-      kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_ * speed_limit / 100.0;
+    if (speed_limit == nav2_costmap_2d::NO_SPEED_LIMIT) {
+      // Restore default value
+      kinematics.max_speed_xy_ = kinematics.base_max_speed_xy_;
+      kinematics.max_vel_x_ = kinematics.base_max_vel_x_;
+      kinematics.max_vel_y_ = kinematics.base_max_vel_y_;
+      kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_;
     } else {
-      // Speed limit is expressed in absolute value
-      if (speed_limit < kinematics.base_max_speed_xy_) {
-        kinematics.max_speed_xy_ = speed_limit;
-        // Handling components and angular velocity changes:
-        // Max velocities are being changed in the same proportion
-        // as absolute linear speed changed in order to preserve
-        // robot moving trajectories to be the same after speed change.
-        const double ratio = speed_limit / kinematics.base_max_speed_xy_;
-        kinematics.max_vel_x_ = kinematics.base_max_vel_x_ * ratio;
-        kinematics.max_vel_y_ = kinematics.base_max_vel_y_ * ratio;
-        kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_ * ratio;
+      if (percentage) {
+        // Speed limit is expressed in % from maximum speed of robot
+        kinematics.max_speed_xy_ = kinematics.base_max_speed_xy_ * speed_limit / 100.0;
+        kinematics.max_vel_x_ = kinematics.base_max_vel_x_ * speed_limit / 100.0;
+        kinematics.max_vel_y_ = kinematics.base_max_vel_y_ * speed_limit / 100.0;
+        kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_ * speed_limit / 100.0;
+      } else {
+        // Speed limit is expressed in absolute value
+        if (speed_limit < kinematics.base_max_speed_xy_) {
+          kinematics.max_speed_xy_ = speed_limit;
+          // Handling components and angular velocity changes:
+          // Max velocities are being changed in the same proportion
+          // as absolute linear speed changed in order to preserve
+          // robot moving trajectories to be the same after speed change.
+          const double ratio = speed_limit / kinematics.base_max_speed_xy_;
+          kinematics.max_vel_x_ = kinematics.base_max_vel_x_ * ratio;
+          kinematics.max_vel_y_ = kinematics.base_max_vel_y_ * ratio;
+          kinematics.max_vel_theta_ = kinematics.base_max_vel_theta_ * ratio;
+        }
       }
     }
+
+    // Do not forget to update max_speed_xy_sq_ as well
+    kinematics.max_speed_xy_sq_ = kinematics.max_speed_xy_ * kinematics.max_speed_xy_;
+
+    KinematicParameters * new_kinematics = new KinematicParameters(kinematics);
+    old_kinematics = kinematics_.exchange(new_kinematics);
   }
-
-  // Do not forget to update max_speed_xy_sq_ as well
-  kinematics.max_speed_xy_sq_ = kinematics.max_speed_xy_ * kinematics.max_speed_xy_;
-
-  update_kinematics(kinematics);
+  delete old_kinematics;
 }
 
 rcl_interfaces::msg::SetParametersResult KinematicsHandler::validateParameterUpdatesCallback(
@@ -224,67 +232,75 @@ void
 KinematicsHandler::updateParametersCallback(const std::vector<rclcpp::Parameter> & parameters)
 {
   rcl_interfaces::msg::SetParametersResult result;
-  KinematicParameters * ptr = kinematics_.load();
-  if (ptr == nullptr) {
-    return;   // Nothing to update
-  }
-  KinematicParameters kinematics(*ptr);
-
-  for (const auto & parameter : parameters) {
-    const auto & param_type = parameter.get_type();
-    const auto & param_name = parameter.get_name();
-    if (param_name.find(plugin_name_ + ".") != 0) {
-      continue;
+  KinematicParameters * old_kinematics = nullptr;
+  {
+    std::unique_lock<std::shared_mutex> lock(kinematics_mutex_);
+    KinematicParameters * ptr = kinematics_.load();
+    if (ptr == nullptr) {
+      return;   // Nothing to update
     }
+    KinematicParameters kinematics(*ptr);
 
-    if (param_type == ParameterType::PARAMETER_DOUBLE) {
-      if (param_name == plugin_name_ + ".min_vel_x") {
-        kinematics.min_vel_x_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".min_vel_y") {
-        kinematics.min_vel_y_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".max_vel_x") {
-        kinematics.max_vel_x_ = parameter.as_double();
-        kinematics.base_max_vel_x_ = kinematics.max_vel_x_;
-      } else if (param_name == plugin_name_ + ".max_vel_y") {
-        kinematics.max_vel_y_ = parameter.as_double();
-        kinematics.base_max_vel_y_ = kinematics.max_vel_y_;
-      } else if (param_name == plugin_name_ + ".max_vel_theta") {
-        kinematics.max_vel_theta_ = parameter.as_double();
-        kinematics.base_max_vel_theta_ = kinematics.max_vel_theta_;
-      } else if (param_name == plugin_name_ + ".min_speed_xy") {
-        kinematics.min_speed_xy_ = parameter.as_double();
-        kinematics.min_speed_xy_sq_ = kinematics.min_speed_xy_ * kinematics.min_speed_xy_;
-      } else if (param_name == plugin_name_ + ".max_speed_xy") {
-        kinematics.max_speed_xy_ = parameter.as_double();
-        kinematics.base_max_speed_xy_ = kinematics.max_speed_xy_;
-        kinematics.max_speed_xy_sq_ = kinematics.max_speed_xy_ * kinematics.max_speed_xy_;
-      } else if (param_name == plugin_name_ + ".min_speed_theta") {
-        kinematics.min_speed_theta_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".acc_lim_x") {
-        kinematics.acc_lim_x_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".acc_lim_y") {
-        kinematics.acc_lim_y_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".acc_lim_theta") {
-        kinematics.acc_lim_theta_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".decel_lim_x") {
-        kinematics.decel_lim_x_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".decel_lim_y") {
-        kinematics.decel_lim_y_ = parameter.as_double();
-      } else if (param_name == plugin_name_ + ".decel_lim_theta") {
-        kinematics.decel_lim_theta_ = parameter.as_double();
+    for (const auto & parameter : parameters) {
+      const auto & param_type = parameter.get_type();
+      const auto & param_name = parameter.get_name();
+      if (param_name.find(plugin_name_ + ".") != 0) {
+        continue;
+      }
+
+      if (param_type == ParameterType::PARAMETER_DOUBLE) {
+        if (param_name == plugin_name_ + ".min_vel_x") {
+          kinematics.min_vel_x_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".min_vel_y") {
+          kinematics.min_vel_y_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".max_vel_x") {
+          kinematics.max_vel_x_ = parameter.as_double();
+          kinematics.base_max_vel_x_ = kinematics.max_vel_x_;
+        } else if (param_name == plugin_name_ + ".max_vel_y") {
+          kinematics.max_vel_y_ = parameter.as_double();
+          kinematics.base_max_vel_y_ = kinematics.max_vel_y_;
+        } else if (param_name == plugin_name_ + ".max_vel_theta") {
+          kinematics.max_vel_theta_ = parameter.as_double();
+          kinematics.base_max_vel_theta_ = kinematics.max_vel_theta_;
+        } else if (param_name == plugin_name_ + ".min_speed_xy") {
+          kinematics.min_speed_xy_ = parameter.as_double();
+          kinematics.min_speed_xy_sq_ = kinematics.min_speed_xy_ * kinematics.min_speed_xy_;
+        } else if (param_name == plugin_name_ + ".max_speed_xy") {
+          kinematics.max_speed_xy_ = parameter.as_double();
+          kinematics.base_max_speed_xy_ = kinematics.max_speed_xy_;
+          kinematics.max_speed_xy_sq_ = kinematics.max_speed_xy_ * kinematics.max_speed_xy_;
+        } else if (param_name == plugin_name_ + ".min_speed_theta") {
+          kinematics.min_speed_theta_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".acc_lim_x") {
+          kinematics.acc_lim_x_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".acc_lim_y") {
+          kinematics.acc_lim_y_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".acc_lim_theta") {
+          kinematics.acc_lim_theta_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".decel_lim_x") {
+          kinematics.decel_lim_x_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".decel_lim_y") {
+          kinematics.decel_lim_y_ = parameter.as_double();
+        } else if (param_name == plugin_name_ + ".decel_lim_theta") {
+          kinematics.decel_lim_theta_ = parameter.as_double();
+        }
       }
     }
+    KinematicParameters * new_kinematics = new KinematicParameters(kinematics);
+    old_kinematics = kinematics_.exchange(new_kinematics);
   }
-  update_kinematics(kinematics);
+  delete old_kinematics;
 }
 
 void KinematicsHandler::update_kinematics(KinematicParameters kinematics)
 {
   KinematicParameters * new_kinematics = new KinematicParameters(kinematics);
-  KinematicParameters * old_kinematics = kinematics_.exchange(new_kinematics);
-  if (old_kinematics != nullptr) {
-    delete old_kinematics;
+  KinematicParameters * old_kinematics = nullptr;
+  {
+    std::unique_lock<std::shared_mutex> lock(kinematics_mutex_);
+    old_kinematics = kinematics_.exchange(new_kinematics);
   }
+  delete old_kinematics;
 }
 
 }  // namespace dwb_plugins

@@ -32,8 +32,10 @@
  *  POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <string>
+#include <atomic>
 #include <memory>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -247,6 +249,46 @@ public:
 
   // getKinematics should throw when pointer is null
   EXPECT_THROW(kh.getKinematics(), std::runtime_error);
+}
+
+TEST(KinematicParameters, ConcurrentReadAndUpdate) {
+  std::string nodeName = "test_node_concurrent";
+  auto node = std::make_shared<nav2::LifecycleNode>(nodeName);
+  dwb_plugins::KinematicsHandler kh;
+  kh.initialize(node, nodeName);
+  kh.activate();
+
+  auto rec_param = std::make_shared<rclcpp::AsyncParametersClient>(
+    node->get_node_base_interface(), node->get_node_topics_interface(),
+    node->get_node_graph_interface(),
+    node->get_node_services_interface());
+  auto results = rec_param->set_parameters_atomically(
+  {
+    rclcpp::Parameter(nodeName + ".max_vel_x", 2.0),
+    rclcpp::Parameter(nodeName + ".max_speed_xy", 2.0),
+    rclcpp::Parameter(nodeName + ".max_vel_theta", 1.0),
+  });
+  rclcpp::spin_until_future_complete(
+    node->get_node_base_interface(),
+    results);
+
+  std::atomic<bool> stop{false};
+  std::thread writer([&]() {
+      bool toggle = false;
+      while (!stop.load(std::memory_order_relaxed)) {
+        kh.setSpeedLimit(toggle ? 50.0 : 100.0, true);
+        toggle = !toggle;
+      }
+    });
+
+  for (int i = 0; i < 10000; ++i) {
+    auto kp = kh.getKinematics();
+    EXPECT_DOUBLE_EQ(kp.getMaxSpeedXY_SQ(), kp.getMaxSpeedXY() * kp.getMaxSpeedXY());
+  }
+
+  stop.store(true, std::memory_order_relaxed);
+  writer.join();
+  kh.deactivate();
 }
 
 
