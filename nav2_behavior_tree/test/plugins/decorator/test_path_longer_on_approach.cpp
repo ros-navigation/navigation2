@@ -137,7 +137,7 @@ TEST_F(PathLongerOnApproachTestFixture, test_tick)
 
   // set new path on blackboard
   new_path.poses.resize(11);
-  for (unsigned int i = 0; i <= new_path.poses.size(); i++) {
+  for (unsigned int i = 0; i < new_path.poses.size(); i++) {
     // Assuming distance between waypoints to be 1.5m
     new_path.poses[i].pose.position.x = 1.5 * i;
   }
