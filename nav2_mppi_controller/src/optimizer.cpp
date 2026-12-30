@@ -142,6 +142,28 @@ void Optimizer::getParams()
     };
   parameters_handler_->addPreCallback(name_ + ".time_steps", time_steps_guard);
 
+  // With a wrong sign, the acceleration clamp always speeds up, so the robot cannot brake
+  auto accel_sign_guard = [](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      const std::string & param_name = param.get_name();
+      const bool is_min = param_name.compare(param_name.size() - 4, 4, "_min") == 0;
+      const double value = param.as_double();
+      if (std::isfinite(value) && (is_min ? value <= 0.0 : value >= 0.0)) {
+        return;
+      }
+      result.successful = false;
+      if (!result.reason.empty()) {
+        result.reason += "\n";
+      }
+      result.reason += "Rejected dynamic update to '" + param_name + "': it must be " +
+        (is_min ? "zero or negative" : "zero or positive");
+    };
+  for (const std::string p : {"ax_max", "ax_min", "ay_max", "ay_min", "az_max"}) {
+    parameters_handler_->addPreCallback(name_ + "." + p, accel_sign_guard);
+  }
+
   getParam(s.model_dt, "model_dt", 0.05f);
   getParam(s.model_delay_vx, "model_delay_vx", 0.0f);
   getParam(s.model_delay_vy, "model_delay_vy", 0.0f);
@@ -173,6 +195,8 @@ void Optimizer::getParams()
   }
 
   s.base_constraints.ax_max = fabs(s.base_constraints.ax_max);
+  s.base_constraints.ay_max = fabs(s.base_constraints.ay_max);
+  s.base_constraints.az_max = fabs(s.base_constraints.az_max);
   if (s.base_constraints.ax_min > 0.0) {
     s.base_constraints.ax_min = -1.0 * s.base_constraints.ax_min;
     RCLCPP_WARN(

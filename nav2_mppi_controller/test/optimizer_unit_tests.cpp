@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -1121,6 +1122,60 @@ TEST(OptimizerTests, SpeedLimitDynamicParameterGuard)
   auto result3 = node->set_parameter(rclcpp::Parameter("mppic.vx_max", 1.0));
   EXPECT_TRUE(result3.successful);
   EXPECT_EQ(optimizer_tester.getBaseConstraints().vx_max, 1.0f);
+}
+
+TEST(OptimizerTests, AccelerationSignTests)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter("mppic.ax_max", rclcpp::ParameterValue(-1.0));
+  node->declare_parameter("mppic.ax_min", rclcpp::ParameterValue(2.0));
+  node->declare_parameter("mppic.ay_max", rclcpp::ParameterValue(-3.0));
+  node->declare_parameter("mppic.ay_min", rclcpp::ParameterValue(4.0));
+  node->declare_parameter("mppic.az_max", rclcpp::ParameterValue(-5.0));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "mppic";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+  param_handler.start();
+
+  auto expect_constraints = [&](float ax_max, float ax_min, float ay_max, float ay_min, float az) {
+      const auto & constraints = optimizer_tester.getControlConstraints();
+      EXPECT_FLOAT_EQ(constraints.ax_max, ax_max);
+      EXPECT_FLOAT_EQ(constraints.ax_min, ax_min);
+      EXPECT_FLOAT_EQ(constraints.ay_max, ay_max);
+      EXPECT_FLOAT_EQ(constraints.ay_min, ay_min);
+      EXPECT_FLOAT_EQ(constraints.az_max, az);
+    };
+
+  // Wrong signs are corrected on startup
+  expect_constraints(1.0f, -2.0f, 3.0f, -4.0f, 5.0f);
+
+  // And rejected while running
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (const auto & param : std::vector<rclcpp::Parameter>{
+    {"mppic.ax_max", -0.5}, {"mppic.ax_min", 0.5}, {"mppic.ay_max", -0.5},
+    {"mppic.ay_min", 0.5}, {"mppic.az_max", -0.5}, {"mppic.ax_min", nan}})
+  {
+    EXPECT_FALSE(node->set_parameter(param).successful) << param.get_name();
+  }
+  expect_constraints(1.0f, -2.0f, 3.0f, -4.0f, 5.0f);
+
+  // Correct signs are accepted
+  for (const auto & param : std::vector<rclcpp::Parameter>{
+    {"mppic.ax_max", 0.1}, {"mppic.ax_min", -0.2}, {"mppic.ay_max", 0.3},
+    {"mppic.ay_min", -0.4}, {"mppic.az_max", 0.5}})
+  {
+    EXPECT_TRUE(node->set_parameter(param).successful) << param.get_name();
+  }
+  expect_constraints(0.1f, -0.2f, 0.3f, -0.4f, 0.5f);
 }
 
 TEST(OptimizerTests, InterIterationConstraintsTests)
