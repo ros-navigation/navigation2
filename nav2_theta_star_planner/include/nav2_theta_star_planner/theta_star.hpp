@@ -143,9 +143,6 @@ protected:
     {1, 1},
     {-1, -1}};
 
-  tree_node * exp_node;
-
-
   /** @brief it performs a line of sight (los) check between the current node and the parent node of its parent node;
    *            if an los is found and the new costs calculated are lesser, then the cost and parent node
    *            of the current node is updated
