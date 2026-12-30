@@ -492,8 +492,9 @@ TEST(RouteServerTest, test_set_graph_while_routing)
   EXPECT_TRUE(resp2->success);
   EXPECT_NE(server->graphSize(), original_size);
 
-  server->shutdown();
+  tf_timer->cancel();
   node_thread.reset();
+  server->shutdown();
 }
 
 int main(int argc, char ** argv)
