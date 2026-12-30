@@ -101,6 +101,12 @@ target_link_libraries(static_layer_test
   layers
 )
 
+nav2_add_gtest(enclosure_layer_test enclosure_layer_test.cpp)
+target_link_libraries(enclosure_layer_test
+  nav2_costmap_2d_core
+  layers
+)
+
 nav2_add_gtest(asymmetric_inflation_layer_test asymmetric_inflation_layer_test.cpp)
 target_link_libraries(asymmetric_inflation_layer_test
   nav2_costmap_2d_core
