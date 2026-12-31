@@ -300,12 +300,6 @@ void SmootherServer::smoothPlan()
       }
     }
 
-    if (action_server_->is_cancel_requested()) {
-      result->error_msg = "Smoothing canceled";
-      action_server_->terminate_current(result);
-      return;
-    }
-
     RCLCPP_DEBUG(
       get_logger(), "Smoother succeeded (time: %lf), setting result",
       rclcpp::Duration(result->smoothing_duration).seconds());
