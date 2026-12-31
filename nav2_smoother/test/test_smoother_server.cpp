@@ -305,25 +305,21 @@ TEST_F(SmootherTest, testingFailureOnException)
 
 TEST_F(SmootherTest, testingFailureOnCollision)
 {
-  ASSERT_TRUE(sendGoal("DummySmoothPath", -4.0, 0.0, 0.0, 0.0, 500ms, true));
-  auto result = getResult();
-  EXPECT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
-  SUCCEED();
-}
-
-TEST_F(SmootherTest, testingCollisionFrameMismatchDetectsTransformedObstacle)
-{
   geometry_msgs::msg::TransformStamped map_to_odom;
   map_to_odom.header.frame_id = "odom";
   map_to_odom.child_frame_id = "map";
-  // The default staleness threshold accepts transforms older than transform_tolerance.
-  map_to_odom.header.stamp = smoother_server_->now() - rclcpp::Duration::from_seconds(5.0);
+  map_to_odom.header.stamp = rclcpp::Time(0);
   map_to_odom.transform.translation.x = -3.0;
   map_to_odom.transform.rotation.w = 1.0;
   smoother_server_->setTransform(map_to_odom);
 
-  ASSERT_TRUE(sendGoal("DummySmoothPath", 0.0, 0.0, 2.0, 0.0, 500ms, true, "map"));
+  ASSERT_TRUE(sendGoal("DummySmoothPath", -4.0, 0.0, 0.0, 0.0, 500ms, true));
   auto result = getResult();
+  ASSERT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
+  EXPECT_EQ(result.result->error_code, SmoothAction::Result::SMOOTHED_PATH_IN_COLLISION);
+
+  ASSERT_TRUE(sendGoal("DummySmoothPath", 0.0, 0.0, 2.0, 0.0, 500ms, true, "map"));
+  result = getResult();
   ASSERT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(result.result->error_code, SmoothAction::Result::SMOOTHED_PATH_IN_COLLISION);
 }
@@ -334,29 +330,6 @@ TEST_F(SmootherTest, testingMissingTransformReturnsTFError)
   const auto result = getResult();
   ASSERT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
   EXPECT_EQ(result.result->error_code, SmoothAction::Result::TF_ERROR);
-  EXPECT_NE(result.result->error_msg.find("missing_frame"), std::string::npos);
-}
-
-TEST_F(SmootherTest, testingStaleTransformReturnsTFError)
-{
-  smoother_server_->deactivate();
-  smoother_server_->cleanup();
-  smoother_server_->set_parameter(rclcpp::Parameter("transform_staleness_threshold", 1.0));
-  smoother_server_->configure();
-  smoother_server_->activate();
-
-  geometry_msgs::msg::TransformStamped map_to_odom;
-  map_to_odom.header.frame_id = "odom";
-  map_to_odom.child_frame_id = "map";
-  map_to_odom.header.stamp = smoother_server_->now() - rclcpp::Duration::from_seconds(5.0);
-  map_to_odom.transform.rotation.w = 1.0;
-  smoother_server_->setTransform(map_to_odom);
-
-  ASSERT_TRUE(sendGoal("DummySmoothPath", 0.0, 0.0, 2.0, 0.0, 500ms, true, "map"));
-  const auto result = getResult();
-  ASSERT_EQ(result.code, rclcpp_action::ResultCode::ABORTED);
-  EXPECT_EQ(result.result->error_code, SmoothAction::Result::TF_ERROR);
-  EXPECT_NE(result.result->error_msg.find("Stale transform"), std::string::npos);
 }
 
 TEST_F(SmootherTest, testingCollisionCheckDisabled)

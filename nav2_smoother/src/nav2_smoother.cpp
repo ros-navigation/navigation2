@@ -16,7 +16,6 @@
 
 #include <chrono>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -285,26 +284,20 @@ void SmootherServer::smoothPlan()
     if (goal->check_for_collisions) {
       const std::string & costmap_frame = costmap_sub_->getFrameID();
       const std::string & path_frame = result->path.header.frame_id;
-      std::optional<geometry_msgs::msg::TransformStamped> path_to_costmap_transform;
-      if (path_frame != costmap_frame) {
-        std::string transform_error;
-        path_to_costmap_transform = transform_manager_->getLatestTransform(
-          costmap_frame, path_frame, transform_staleness_threshold_, &transform_error);
-        if (!path_to_costmap_transform) {
-          throw nav2_core::SmootherTFError(
-                  "Failed to transform path from '" + path_frame + "' to costmap frame '" +
-                  costmap_frame + "': " + transform_error);
-        }
+      std::string transform_error;
+      const auto path_to_costmap_transform = transform_manager_->getLatestTransform(
+        costmap_frame, path_frame, transform_staleness_threshold_, &transform_error);
+      if (!path_to_costmap_transform) {
+        throw nav2_core::SmootherTFError(
+                "Failed to transform path from '" + path_frame + "' to costmap frame '" +
+                costmap_frame + "': " + transform_error);
       }
 
       bool fetch_data = true;
       for (const auto & p : result->path.poses) {
-        geometry_msgs::msg::Pose pose = p.pose;
-        if (path_to_costmap_transform) {
-          geometry_msgs::msg::PoseStamped transformed_pose;
-          tf2::doTransform(p, transformed_pose, *path_to_costmap_transform);
-          pose = transformed_pose.pose;
-        }
+        geometry_msgs::msg::PoseStamped transformed_pose;
+        tf2::doTransform(p, transformed_pose, *path_to_costmap_transform);
+        const geometry_msgs::msg::Pose & pose = transformed_pose.pose;
 
         if (!collision_checker_->isCollisionFree(pose, fetch_data)) {
           RCLCPP_ERROR(
