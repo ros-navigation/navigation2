@@ -213,8 +213,8 @@ nav_msgs::msg::Path SmacPlanner2D::createPlan(
   nav2_costmap_2d::Costmap2D * costmap = _costmap;
   if (_costmap_downsampler) {
     costmap = _costmap_downsampler->downsample(_downsampling_factor);
-    _collision_checker.setCostmap(costmap);
   }
+  _collision_checker.setCostmap(costmap);
 
   // Set collision checker and costmap information
   _a_star->setCollisionChecker(&_collision_checker);
