@@ -1,0 +1,7 @@
+# Size the costmap to the polygon's bounding box without marking obstacles.
+# Empty polygons are invalid. Success means the request was accepted for processing.
+
+geometry_msgs/PolygonStamped fence
+---
+bool success
+string message
