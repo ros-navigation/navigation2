@@ -17,7 +17,6 @@
 
 #include <string>
 
-#include "nav2_costmap_2d/costmap_2d.hpp"
 #include "nav2_ros_common/lifecycle_node.hpp"
 #include "rclcpp/time.hpp"
 #include "visualization_msgs/msg/marker.hpp"
@@ -48,24 +47,20 @@ public:
 
   /**
    * @brief Adds a checked cell
-   * @param costmap Costmap the cell belongs to
-   * @param mx Costmap cell X
-   * @param my Costmap cell Y
+   * @param x X position of the cell's center in the costmap's frame
+   * @param y Y position of the cell's center in the costmap's frame
    * @param in_collision Whether the cell is in collision
    */
-  void addCell(
-    const nav2_costmap_2d::Costmap2D & costmap,
-    const unsigned int mx, const unsigned int my, const bool in_collision);
+  void addCell(const double x, const double y, const bool in_collision);
 
   /**
    * @brief Publishes the checked cells
-   * @param costmap Costmap the cells belong to
+   * @param resolution Size of the cells (m)
    * @param frame_id Frame of the costmap, which may differ from the route's frame
    * @param stamp Time of the collision check
    */
   void publish(
-    const nav2_costmap_2d::Costmap2D & costmap,
-    const std::string & frame_id, const rclcpp::Time & stamp);
+    const double resolution, const std::string & frame_id, const rclcpp::Time & stamp);
 
 protected:
   /**

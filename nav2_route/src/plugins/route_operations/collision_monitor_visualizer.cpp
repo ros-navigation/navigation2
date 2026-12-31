@@ -38,15 +38,15 @@ void CollisionMonitorVisualizer::reset()
 }
 
 void CollisionMonitorVisualizer::addCell(
-  const nav2_costmap_2d::Costmap2D & costmap,
-  const unsigned int mx, const unsigned int my, const bool in_collision)
+  const double x, const double y, const bool in_collision)
 {
   if (!hasSubscribers()) {
     return;
   }
 
   geometry_msgs::msg::Point point;
-  costmap.mapToWorld(mx, my, point.x, point.y);
+  point.x = x;
+  point.y = y;
   cells_.points.push_back(point);
 
   // Yellow if free, red if in collision
@@ -58,8 +58,7 @@ void CollisionMonitorVisualizer::addCell(
 }
 
 void CollisionMonitorVisualizer::publish(
-  const nav2_costmap_2d::Costmap2D & costmap,
-  const std::string & frame_id, const rclcpp::Time & stamp)
+  const double resolution, const std::string & frame_id, const rclcpp::Time & stamp)
 {
   if (!hasSubscribers()) {
     return;
@@ -70,8 +69,8 @@ void CollisionMonitorVisualizer::publish(
   // Remove the previous cells if none could be checked this time
   cells_.action = cells_.points.empty() ?
     visualization_msgs::msg::Marker::DELETE : visualization_msgs::msg::Marker::ADD;
-  cells_.scale.x = costmap.getResolution();
-  cells_.scale.y = costmap.getResolution();
+  cells_.scale.x = resolution;
+  cells_.scale.y = resolution;
   publisher_->publish(cells_);
 }
 

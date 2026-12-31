@@ -133,7 +133,7 @@ OperationResult CollisionMonitor::perform(
     // Collision check edge on grid within max distance and
     // report blocked edges for rerouting or exit task
     if (isInCollision(line)) {
-      visualizer_->publish(*costmap_, costmap_subscriber_->getFrameID(), now);
+      visualizer_->publish(costmap_->getResolution(), costmap_subscriber_->getFrameID(), now);
       RCLCPP_INFO(
         logger_, "Collision has been detected within %0.2fm of robot pose!", max_collision_dist_);
 
@@ -162,7 +162,7 @@ OperationResult CollisionMonitor::perform(
     }
   }
 
-  visualizer_->publish(*costmap_, costmap_subscriber_->getFrameID(), now);
+  visualizer_->publish(costmap_->getResolution(), costmap_subscriber_->getFrameID(), now);
   return result;
 }
 
@@ -225,7 +225,9 @@ bool CollisionMonitor::isInCollision(const LineSegment & line)
   for (; iter.isValid(); ) {
     float cost = static_cast<float>(costmap_->getCost(iter.getX(), iter.getY()));
     const bool in_collision = cost >= max_cost_ && cost != 255.0 /*unknown*/;
-    visualizer_->addCell(*costmap_, iter.getX(), iter.getY(), in_collision);
+    double x, y;
+    costmap_->mapToWorld(iter.getX(), iter.getY(), x, y);
+    visualizer_->addCell(x, y, in_collision);
     if (in_collision) {
       return true;
     }
