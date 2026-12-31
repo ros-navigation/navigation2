@@ -28,7 +28,6 @@ ThetaStar::ThetaStar(Parameters * params)
   size_y_(0),
   index_generated_(0)
 {
-  exp_node = new tree_node;
   params_ = params;
 }
 
@@ -130,19 +129,17 @@ void ThetaStar::setNeighbors(const tree_node * curr_data)
       index_generated_++;
     }
 
-    exp_node = m_id;
-
     h_cost = getHCost(mx, my);
     cal_cost = g_cost + h_cost;
-    if (exp_node->f > cal_cost) {
-      exp_node->g = g_cost;
-      exp_node->h = h_cost;
-      exp_node->f = cal_cost;
-      exp_node->parent_id = curr_data;
-      if (!exp_node->is_in_queue) {
-        exp_node->x = mx;
-        exp_node->y = my;
-        exp_node->is_in_queue = true;
+    if (m_id->f > cal_cost) {
+      m_id->g = g_cost;
+      m_id->h = h_cost;
+      m_id->f = cal_cost;
+      m_id->parent_id = curr_data;
+      if (!m_id->is_in_queue) {
+        m_id->x = mx;
+        m_id->y = my;
+        m_id->is_in_queue = true;
         queue_.push({m_id});
       }
     }

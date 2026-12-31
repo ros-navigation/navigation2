@@ -74,6 +74,14 @@ ParameterHandler::ParameterHandler(
       logger_, "approach_velocity_scaling_dist is larger than forward costmap extent, "
       "leading to permanent slowdown");
   }
+  params_.approach_linear_decel = node->declare_or_get_parameter(
+    plugin_name_ + ".approach_linear_decel", 0.0);
+  if (params_.approach_linear_decel < 0.0) {
+    RCLCPP_WARN(
+      logger_, "approach_linear_decel must be >= 0. "
+      "Disabling it, approach_velocity_scaling_dist is used instead.");
+    params_.approach_linear_decel = 0.0;
+  }
   params_.max_allowed_time_to_collision_up_to_carrot =
     node->declare_or_get_parameter(
       plugin_name_ + ".max_allowed_time_to_collision_up_to_carrot", 1.0);
@@ -279,6 +287,8 @@ ParameterHandler::updateParametersCallback(
         params_.rotate_to_heading_min_angle = parameter.as_double();
       } else if (param_name == plugin_name_ + ".approach_velocity_scaling_dist") {
         params_.approach_velocity_scaling_dist = parameter.as_double();
+      } else if (param_name == plugin_name_ + ".approach_linear_decel") {
+        params_.approach_linear_decel = parameter.as_double();
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
       if (param_name == plugin_name_ + ".use_velocity_scaled_lookahead_dist") {

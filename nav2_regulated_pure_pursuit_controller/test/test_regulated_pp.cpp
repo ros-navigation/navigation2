@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <limits>
@@ -94,10 +95,11 @@ public:
   bool isCollisionImminentWrapper(
     const geometry_msgs::msg::PoseStamped & robot_pose,
     const double & linear_vel, const double & angular_vel,
-    const double & carrot_dist, const double & dist_to_path_end)
+    const double & carrot_dist, const double & dist_to_path_end,
+    const std::optional<double> & angle_target = std::nullopt)
   {
     return collision_checker_->isCollisionImminent(
-      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end);
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, angle_target);
   }
 };
 
@@ -386,6 +388,52 @@ TEST(RegulatedPurePursuitTest, applyConstraints)
     linear_vel, sign);
   EXPECT_NEAR(linear_vel, 0.05, 0.01);  // min out on min approach velocity
 
+  auto approachVelOnPath = [&](const nav_msgs::msg::Path & path) {
+      double vel = 0.5;
+      double forward = 1.0;
+      ctrl->applyConstraintsWrapper(0.0, curr_speed, pose_cost, path, vel, forward);
+      return vel;
+    };
+  auto straightPath = [](double first_pose_x, double spacing, double length) {
+      geometry_msgs::msg::PoseStamped first_pose;
+      first_pose.pose.position.x = first_pose_x;
+      return path_utils::generate_path(
+        first_pose, spacing, {
+      std::make_unique<path_utils::Straight>(length)
+      });
+    };
+  const auto u_turn_path = path_utils::generate_path(
+    geometry_msgs::msg::PoseStamped(), 0.01, {
+    std::make_unique<path_utils::Straight>(0.05),
+    std::make_unique<path_utils::LeftTurnAround>(0.1),
+    std::make_unique<path_utils::Straight>(0.05)
+  });
+  const double u_turn_length = 0.1 + M_PI * 0.1;
+
+  // U-turn and sparse paths
+  auto checkApproachVel = [&](auto expected_vel) {
+      EXPECT_NEAR(approachVelOnPath(u_turn_path), expected_vel(u_turn_length), 0.01);
+      for (const double first_pose_x : {-0.08, 0.08}) {
+        EXPECT_NEAR(
+          approachVelOnPath(straightPath(first_pose_x, 0.2, 0.4)),
+          expected_vel(first_pose_x + 0.4), 0.01);
+      }
+    };
+
+  // Velocity scaling
+  checkApproachVel([&](double dist) {return 0.5 * dist / approach_velocity_scaling_dist;});
+
+  // Constant deceleration
+  ctrl->activate();
+  node->set_parameter(rclcpp::Parameter(name + ".approach_linear_decel", 0.25));
+  checkApproachVel([](double dist) {return std::sqrt(2.0 * 0.25 * dist);});
+  EXPECT_NEAR(approachVelOnPath(straightPath(0.0, 0.05, 1.0)), 0.5, 1e-6);
+  EXPECT_NEAR(
+    approachVelOnPath(straightPath(0.0, 0.05, 0.4)), std::sqrt(2.0 * 0.25 * 0.4), 0.01);
+  EXPECT_NEAR(
+    approachVelOnPath(straightPath(0.0, 0.05, 0.1)), std::sqrt(2.0 * 0.25 * 0.1), 0.01);
+  EXPECT_NEAR(approachVelOnPath(straightPath(0.0, 0.05, 0.0)), 0.05, 1e-6);
+
   // now try with cost regulation (turn off velocity and only cost)
   // ctrl->setCostRegulationScaling();
   // ctrl->resetVelocityRegulationScaling();
@@ -601,6 +649,82 @@ TEST(RegulatedPurePursuitTest, computeVelocityByDWPP)
   ctrl->cleanup();
 }
 
+TEST(RegulatedPurePursuitTest, restartAfterCollisionByDWPP)
+{
+  auto ctrl = std::make_shared<BasicAPIRPP>();
+  auto node = std::make_shared<nav2::LifecycleNode>("testRPP");
+  std::string name = "PathFollower";
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
+  rclcpp_lifecycle::State state;
+  costmap->on_configure(state);
+
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".use_dynamic_window", rclcpp::ParameterValue(true));
+
+  ctrl->configure(node, name, transform_manager, costmap);
+  ctrl->activate();
+
+  auto * raw_costmap = costmap->getCostmap();
+  auto stamp = node->get_clock()->now();
+
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = costmap->getGlobalFrameID();
+  robot_pose.header.stamp = stamp;
+  robot_pose.pose.position.x = raw_costmap->getOriginX() + raw_costmap->getSizeInMetersX() / 2.0;
+  robot_pose.pose.position.y = raw_costmap->getOriginY() + raw_costmap->getSizeInMetersY() / 2.0;
+  robot_pose.pose.orientation.w = 1.0;
+
+  geometry_msgs::msg::TransformStamped map_to_base;
+  map_to_base.header = robot_pose.header;
+  map_to_base.child_frame_id = costmap->getBaseFrameID();
+  map_to_base.transform.translation.x = robot_pose.pose.position.x;
+  map_to_base.transform.translation.y = robot_pose.pose.position.y;
+  map_to_base.transform.rotation.w = 1.0;
+  transform_manager->getRawBuffer()->setTransform(map_to_base, "dwpp-controller-test");
+
+  auto plan = path_utils::generate_path(
+    robot_pose, 0.1, {std::make_unique<path_utils::Straight>(2.0)});
+
+  nav2_controller::SimpleGoalChecker checker;
+  checker.initialize(node, "checker", costmap);
+
+  geometry_msgs::msg::Twist speed;
+  auto computeLinearVel = [&]() {
+      return ctrl->computeVelocityCommands(
+        robot_pose, speed, &checker, plan, plan.poses.back()).twist.linear.x;
+    };
+
+  // Accelerate to the maximum velocity
+  EXPECT_NEAR(computeLinearVel(), 0.125, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.25, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.375, 1e-6);
+  EXPECT_NEAR(computeLinearVel(), 0.5, 1e-6);
+
+  unsigned int mx, my;
+  ASSERT_TRUE(
+    raw_costmap->worldToMap(
+      robot_pose.pose.position.x + 0.3, robot_pose.pose.position.y, mx, my));
+  auto setObstacleCost = [&](unsigned char cost) {
+      for (unsigned int y = my - 1; y <= my + 1; ++y) {
+        raw_costmap->setCost(mx, y, cost);
+      }
+    };
+
+  // Stop for an obstacle, then accelerate from the measured speed
+  for (const double measured_speed : {0.2, 0.0}) {
+    setObstacleCost(nav2_costmap_2d::LETHAL_OBSTACLE);
+    speed.linear.x = measured_speed;
+    EXPECT_THROW(computeLinearVel(), nav2_core::NoValidControl);
+
+    setObstacleCost(nav2_costmap_2d::FREE_SPACE);
+    EXPECT_NEAR(computeLinearVel(), measured_speed + 0.125, 1e-6);
+  }
+
+  ctrl->deactivate();
+  ctrl->cleanup();
+}
+
 TEST(RegulatedPurePursuitTest, testObstacleBeyondGoal)
 {
   auto ctrl = std::make_shared<BasicAPIRPP>();
@@ -681,6 +805,106 @@ TEST(RegulatedPurePursuitTest, testObstacleBeyondGoal)
   EXPECT_TRUE(
     ctrl->isCollisionImminentWrapper(
       robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end));
+
+  ctrl->deactivate();
+  ctrl->cleanup();
+}
+
+TEST(RegulatedPurePursuitTest, testRotationCollisionCheck)
+{
+  auto ctrl = std::make_shared<BasicAPIRPP>();
+  auto node = std::make_shared<nav2::LifecycleNode>("testRPP");
+  std::string name = "PathFollower";
+  auto transform_manager = nav2::create_transform_manager(node);
+  auto costmap = std::make_shared<nav2_costmap_2d::Costmap2DROS>("fake_costmap");
+  costmap->declare_parameter("resolution", 0.05);
+  costmap->declare_parameter("width", 10);
+  costmap->declare_parameter("height", 10);
+  costmap->declare_parameter(
+    "footprint", std::string("[[0.8, 0.6], [0.8, -0.6], [-0.8, -0.6], [-0.8, 0.6]]"));
+  rclcpp_lifecycle::State state;
+  costmap->on_configure(state);
+
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".use_collision_detection", rclcpp::ParameterValue(true));
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".max_allowed_time_to_collision_up_to_carrot", rclcpp::ParameterValue(1.0));
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".min_approach_linear_velocity", rclcpp::ParameterValue(0.05));
+  nav2::declare_parameter_if_not_declared(
+    node, name + ".min_distance_to_obstacle", rclcpp::ParameterValue(1.5));
+
+  ctrl->configure(node, name, transform_manager, costmap);
+  ctrl->activate();
+
+  auto * raw_costmap = costmap->getCostmap();
+  double robot_x = raw_costmap->getOriginX() + raw_costmap->getSizeInMetersX() / 2.0;
+  double robot_y = raw_costmap->getOriginY() + raw_costmap->getSizeInMetersY() / 2.0;
+
+  // "Place" a lethal wall on each side of the robot, parallel to the x axis
+  for (double x = robot_x - 2.0; x <= robot_x + 2.0; x += 0.025) {
+    for (double side : {-1.0, 1.0}) {
+      unsigned int mx, my;
+      ASSERT_TRUE(raw_costmap->worldToMap(x, robot_y + side * 0.85, mx, my));
+      raw_costmap->setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+    }
+  }
+
+  // Robot between the walls, 0.15 rad off the x axis
+  double angle_target = 0.15;
+  geometry_msgs::msg::PoseStamped robot_pose;
+  robot_pose.header.frame_id = costmap->getGlobalFrameID();
+  robot_pose.header.stamp = node->get_clock()->now();
+  robot_pose.pose.position.x = robot_x;
+  robot_pose.pose.position.y = robot_y;
+  robot_pose.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(-angle_target);
+
+  // Rotation at which the footprint first reaches a wall
+  nav2_costmap_2d::FootprintCollisionChecker<nav2_costmap_2d::Costmap2D *> checker(raw_costmap);
+  double rotation_to_collision = 0.0;
+  while (rotation_to_collision < M_PI &&
+    checker.footprintCostAtPose(
+      robot_x, robot_y, -angle_target + rotation_to_collision, costmap->getRobotFootprint()) <
+    static_cast<double>(nav2_costmap_2d::LETHAL_OBSTACLE))
+  {
+    rotation_to_collision += 0.005;
+  }
+  ASSERT_GT(rotation_to_collision, 2.0 * angle_target);
+  ASSERT_LT(rotation_to_collision, 0.8);
+
+  double linear_vel = 0.0;
+  double carrot_dist = 1.0;
+  double dist_to_path_end = 5.0;
+
+  // Slow rotation to a target heading past the wall:
+  // the wall is not reached within the time checked
+  double angular_vel = 0.2;
+  EXPECT_FALSE(
+    ctrl->isCollisionImminentWrapper(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end,
+      rotation_to_collision + 0.2));
+
+  // Fast rotation without a target heading: not checked, so no collision is reported
+  angular_vel = 1.0;
+  EXPECT_FALSE(
+    ctrl->isCollisionImminentWrapper(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end));
+
+  // Fast rotation to a target heading before the wall: not checked past the target
+  EXPECT_FALSE(
+    ctrl->isCollisionImminentWrapper(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end, angle_target));
+
+  // Fast rotation to a target heading past the wall
+  EXPECT_TRUE(
+    ctrl->isCollisionImminentWrapper(
+      robot_pose, linear_vel, angular_vel, carrot_dist, dist_to_path_end,
+      rotation_to_collision + 0.2));
+
+  // Same in the other direction, away from the x axis
+  EXPECT_FALSE(
+    ctrl->isCollisionImminentWrapper(
+      robot_pose, linear_vel, -angular_vel, carrot_dist, dist_to_path_end, -0.05));
 
   ctrl->deactivate();
   ctrl->cleanup();

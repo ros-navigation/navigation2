@@ -327,19 +327,19 @@ void CollisionDetector::process()
   // Current timestamp for all inner routines prolongation
   rclcpp::Time curr_time = this->now();
 
-  // Points array collected from different data sources in a robot base frame
-  std::unordered_map<std::string, std::vector<Point>> sources_collision_points_map;
+  // Points collected from different data sources in a robot base frame
+  std::vector<SourcePoints> sources_collision_points;
 
   std::unique_ptr<nav2_msgs::msg::CollisionDetectorState> state_msg =
     std::make_unique<nav2_msgs::msg::CollisionDetectorState>();
 
-  // Fill collision_points map from different data sources
+  // Fill collision points from different data sources
   for (std::shared_ptr<Source> source : sources_) {
-    auto iter = sources_collision_points_map.insert(
-      {source->getSourceName(), std::vector<Point>()});
+    std::vector<Point> & points =
+      sources_collision_points.emplace_back(SourcePoints{source->getSourceName(), {}}).points;
 
     if (source->getEnabled()) {
-      if (!source->getData(curr_time, iter.first->second) &&
+      if (!source->getData(curr_time, points) &&
         source->getSourceTimeout().seconds() != 0.0)
       {
         RCLCPP_WARN(
@@ -369,7 +369,7 @@ void CollisionDetector::process()
     marker.lifetime = rclcpp::Duration(0, 0);
     marker.frame_locked = true;
 
-    for (const auto & [_, points] : sources_collision_points_map) {
+    for (const auto & [_, points] : sources_collision_points) {
       for (const auto & point : points) {
         geometry_msgs::msg::Point p;
         p.x = point.x;
@@ -383,16 +383,16 @@ void CollisionDetector::process()
   }
 
   // Per-polygon triggering points; populated only for polygons that detect.
-  std::unordered_map<std::string, std::vector<Point>> all_triggering_points;
+  std::unordered_map<std::string, std::vector<SourcePoints>> all_triggering_points;
 
   for (std::shared_ptr<Polygon> polygon : polygons_) {
     if (!polygon->getEnabled()) {
       continue;
     }
-    std::vector<Point> triggering_points;
+    std::vector<SourcePoints> triggering_points;
     bool detected = true;
     if (polygon->isShapeSet()) {
-      detected = polygon->isTriggered(sources_collision_points_map, triggering_points);
+      detected = polygon->isTriggered(sources_collision_points, triggering_points);
     } else {
       // No shape means no coverage: report a detection so consumers fail safe
       RCLCPP_WARN_THROTTLE(
@@ -420,7 +420,7 @@ void CollisionDetector::process()
 }
 
 void CollisionDetector::publishTriggeringPoints(
-  const std::unordered_map<std::string, std::vector<Point>> & all_triggering_points)
+  const std::unordered_map<std::string, std::vector<SourcePoints>> & all_triggering_points)
 {
   auto marker_array = std::make_unique<visualization_msgs::msg::MarkerArray>();
 
@@ -429,36 +429,32 @@ void CollisionDetector::publishTriggeringPoints(
   clear.action = visualization_msgs::msg::Marker::DELETEALL;
   marker_array->markers.push_back(clear);
 
-  std::unordered_map<std::string, size_t> marker_index;
-  for (const auto & [polygon_name, points] : all_triggering_points) {
-    for (const auto & p : points) {
-      const std::string key = polygon_name + "/" + p.source;
-      auto [it, new_source] = marker_index.try_emplace(key, marker_array->markers.size());
+  for (const auto & [polygon_name, triggering_points] : all_triggering_points) {
+    for (const auto & [source, points] : triggering_points) {
+      visualization_msgs::msg::Marker marker;
+      marker.header.frame_id = base_frame_id_;
+      marker.header.stamp = rclcpp::Time(0, 0);
+      marker.ns = polygon_name + "/" + source;
+      marker.id = 0;
+      marker.type = visualization_msgs::msg::Marker::POINTS;
+      marker.action = visualization_msgs::msg::Marker::ADD;
+      marker.scale.x = 0.05;
+      marker.scale.y = 0.05;
+      marker.color.r = 1.0f;
+      marker.color.g = 0.0f;
+      marker.color.b = 0.0f;
+      marker.color.a = 1.0f;
+      marker.lifetime = rclcpp::Duration(0, 0);
+      marker.frame_locked = true;
 
-      if (new_source) {
-        visualization_msgs::msg::Marker marker;
-        marker.header.frame_id = base_frame_id_;
-        marker.header.stamp = rclcpp::Time(0, 0);
-        marker.ns = key;
-        marker.id = 0;
-        marker.type = visualization_msgs::msg::Marker::POINTS;
-        marker.action = visualization_msgs::msg::Marker::ADD;
-        marker.scale.x = 0.05;
-        marker.scale.y = 0.05;
-        marker.color.r = 1.0f;
-        marker.color.g = 0.0f;
-        marker.color.b = 0.0f;
-        marker.color.a = 1.0f;
-        marker.lifetime = rclcpp::Duration(0, 0);
-        marker.frame_locked = true;
-        marker_array->markers.push_back(std::move(marker));
+      for (const auto & p : points) {
+        geometry_msgs::msg::Point gp;
+        gp.x = p.x;
+        gp.y = p.y;
+        gp.z = p.z;
+        marker.points.push_back(gp);
       }
-
-      geometry_msgs::msg::Point gp;
-      gp.x = p.x;
-      gp.y = p.y;
-      gp.z = p.z;
-      marker_array->markers[it->second].points.push_back(gp);
+      marker_array->markers.push_back(std::move(marker));
     }
   }
 

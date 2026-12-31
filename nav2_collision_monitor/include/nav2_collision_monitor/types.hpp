@@ -56,7 +56,13 @@ struct Point
   double x;  // x-coordinate of point
   double y;  // y-coordinate of point
   double z = 0.0;  // z-coordinate of point (0 for inherently-2D sources)
-  std::string source = "";  // name of the data source
+};
+
+/// @brief Points of one data source
+struct SourcePoints
+{
+  std::string source;  // name of the data source
+  std::vector<Point> points;  // points of the data source
 };
 
 /// @brief 2D Pose
@@ -83,35 +89,28 @@ struct Action
   ActionType action_type;
   Velocity req_vel;
   std::string polygon_name;
-  std::vector<Point> triggering_points;
+  std::vector<SourcePoints> triggering_points;  // grouped by data source
   std::string invalid_source = "";
 };
 
 /**
  * @brief Lists the triggering points' sources, most points first,
  * e.g. "scan (34 points), pointcloud (3 points)"
- * @param points Triggering points of a robot action
+ * @param triggering_points Triggering points of a robot action, grouped by data source
  * @return Sources with their point counts
  */
-inline std::string summariseTriggeringSources(const std::vector<Point> & points)
+inline std::string summariseTriggeringSources(
+  const std::vector<SourcePoints> & triggering_points)
 {
-  if (points.empty()) {
+  std::map<std::string, size_t> counts;
+  for (const auto & [source, points] : triggering_points) {
+    if (!points.empty()) {
+      counts[source.empty() ? "unnamed source" : source] += points.size();
+    }
+  }
+  if (counts.empty()) {
     return "no points";
   }
-
-  // Points arrive grouped by source: count runs rather than a map lookup per point.
-  std::map<std::string, size_t> counts;
-  const std::string * run_source = &points.front().source;
-  size_t run_length = 0;
-  for (const auto & p : points) {
-    if (p.source != *run_source) {
-      counts[run_source->empty() ? "unnamed source" : *run_source] += run_length;
-      run_source = &p.source;
-      run_length = 0;
-    }
-    ++run_length;
-  }
-  counts[run_source->empty() ? "unnamed source" : *run_source] += run_length;
 
   std::vector<std::pair<std::string, size_t>> sorted(counts.begin(), counts.end());
   std::stable_sort(

@@ -444,6 +444,9 @@ void BtActionServer<ActionT, NodeT>::executeCallback()
   // note: if all the ControlNodes are implemented correctly, this is not needed.
   bt_->haltAllActions(tree_);
 
+  // Publish the transitions of the last tick and of the halt, which on_loop does not see
+  topic_logger_->flush();
+
   // Give server an opportunity to populate the result message or simple give
   // an indication that the action is complete.
   auto result = std::make_shared<typename ActionT::Result>();
