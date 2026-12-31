@@ -54,6 +54,22 @@ macro(nav2_package)
     set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} --coverage")
   endif()
 
+  set(NAV2_SANITIZER "" CACHE STRING "Sanitizer to build with: address, thread or empty for none")
+  set_property(CACHE NAV2_SANITIZER PROPERTY STRINGS "" "address" "thread")
+  if(NAV2_SANITIZER)
+    if(NOT NAV2_SANITIZER MATCHES "^(address|thread)$")
+      message(FATAL_ERROR
+        "NAV2_SANITIZER must be 'address' or 'thread', got '${NAV2_SANITIZER}'")
+    endif()
+    add_compile_options(-fsanitize=${NAV2_SANITIZER} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${NAV2_SANITIZER})
+    if(NAV2_SANITIZER STREQUAL "address")
+      # Eigen changes how it allocates memory when this macro is set. That crashes when
+      # memory is passed to or from ROS libraries that are not built with the sanitizer.
+      add_compile_options(-U__SANITIZE_ADDRESS__)
+    endif()
+  endif()
+
   # Keep libraries mapped after dlclose().
   # Allows nodes to clean up after entities that a plugin created, after plugin unload.
   include(CheckLinkerFlag)

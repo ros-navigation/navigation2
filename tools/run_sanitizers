@@ -1,41 +1,127 @@
 #!/bin/bash
 
-# colcon sanitizer plugin instructions at
-# https://github.com/colcon/colcon-sanitizer-reports/blob/master/README.rst
-
-# To use this script, make sure you have the colcon plugins installed according
-# to the instructions above. Then build ros2_ws and navstack_dependencies_ws.
-# Source the navstack_dependencies_ws and then cd to the nav2_ws.
+# Build Nav2 with a sanitizer, run tests and fail if the sanitizer reports anything.
 #
-# Run this script by invoking navigation2/tools/run_sanitizers
-# Afterwards, there should be two files in the root of the workspace:
-#  - sanitizer_report-asan.csv
-#  - sanitizer_report-tsan.csv
+# Usage: run_sanitizers <asan|tsan> [packages...] [-- extra colcon test arguments]
+#
+# asan finds memory errors and leaks, tsan finds data races and lock order problems.
+# Tests nav2_system_tests if no packages are given.
+#
+# Run it from the root of the workspace, with ROS and any underlay sourced, but not
+# your normal Nav2 install. For example:
+#   src/navigation2/tools/run_sanitizers asan
+#   src/navigation2/tools/run_sanitizers tsan nav2_amcl nav2_util
+#   src/navigation2/tools/run_sanitizers asan -- --ctest-args -R test_localization
+#
+# All output goes to folders ending in -asan or -tsan, so your normal build, install
+# and log folders are not touched. The reports are in sanitizer_reports-<asan|tsan>.
+#
+# Don't run two of these at once on one machine unless they are in separate containers.
+# Some system tests use fixed ports.
 
-clean_workspace() {
-  rm -rf build install log
+set -eo pipefail
+
+usage() {
+  echo "Usage: $0 <asan|tsan> [packages...] [-- extra colcon test arguments]"
+  exit 1
 }
 
-build_with_sanitizer() {
-  colcon build --build-base=build-$1 --install-base=install-$1 \
-      --cmake-args -DOSRF_TESTING_TOOLS_CPP_DISABLE_MEMORY_TOOLS=ON \
-                   -DCMAKE_BUILD_TYPE=Debug \
-      --mixin $1 \
-      --symlink-install
+name=$1
+case "$name" in
+  asan) sanitizer=address ;;
+  tsan) sanitizer=thread ;;
+  *) usage ;;
+esac
+shift
+
+packages=()
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  packages+=("$1")
+  shift
+done
+if [ "$1" == "--" ]; then
+  shift
+fi
+if [ ${#packages[@]} -eq 0 ]; then
+  packages=(nav2_system_tests)
+fi
+
+if [ ! -d src ]; then
+  echo "Please run this script from the root of your workspace."
+  exit 1
+fi
+
+tools_dir=$(dirname "$(readlink -f "$0")")
+reports=$PWD/sanitizer_reports-$name
+results=$PWD/test_results-$name
+
+# TSan can't start if the system randomizes memory addresses too much
+if [ "$name" == "tsan" ]; then
+  check_dir=$(mktemp -d)
+  trap 'rm -rf "$check_dir"' EXIT
+  echo "int main() {return 0;}" > "$check_dir/check.cpp"
+  "${CXX:-c++}" -fsanitize=thread "$check_dir/check.cpp" -o "$check_dir/check"
+  if ! "$check_dir/check"; then
+    echo "ThreadSanitizer can't run on this system."
+    echo "In Docker, start the container with --security-opt seccomp=unconfined"
+    echo "Otherwise, run: sudo sysctl vm.mmap_rnd_bits=28"
+    exit 1
+  fi
+fi
+
+build() {
+  colcon --log-base "log-$name" build \
+    --build-base "build-$name" --install-base "install-$name" \
+    --test-result-base "$results" --symlink-install \
+    "$@" \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DNAV2_SANITIZER=$sanitizer \
+      -DNAV2_WARNINGS_AS_ERRORS=OFF \
+      -DUSE_ISOLATED_TESTS=ON
 }
 
-test_with_sanitizer() {
-colcon test --build-base=build-$1 --install-base=install-$1 --retest-until-pass 3 \
-  --event-handlers sanitizer_report+
-}
+# Only build the tests that will run, since building all of them takes much longer
+build --packages-up-to "${packages[@]}" --cmake-args -DBUILD_TESTING=OFF
+build --packages-select "${packages[@]}" --cmake-args -DBUILD_TESTING=ON
 
+rm -rf "$reports" "$results"
+mkdir "$reports"
 
-clean_workspace
+# Without handle_*=2, backward_ros catches crashes first and there is no report
+common="log_path=$reports/report:log_exe_name=1:handle_segv=2:handle_sigbus=2:handle_sigfpe=2"
+export ASAN_OPTIONS="$common:$ASAN_OPTIONS"
+export LSAN_OPTIONS="suppressions=$tools_dir/lsan.supp:print_suppressions=0:$LSAN_OPTIONS"
+export TSAN_OPTIONS="$common:second_deadlock_stack=1:suppressions=$tools_dir/tsan.supp:$TSAN_OPTIONS"
 
-build_with_sanitizer asan-gcc
-build_with_sanitizer tsan
+. "install-$name/setup.bash"
 
-test_with_sanitizer asan-gcc
-mv sanitizer_report.csv sanitizer_report-asan.csv
-test_with_sanitizer tsan
-mv sanitizer_report.csv sanitizer_report-tsan.csv
+failed=0
+colcon --log-base "log-$name" test \
+  --build-base "build-$name" --install-base "install-$name" --test-result-base "$results" \
+  --packages-select "${packages[@]}" "$@" || failed=1
+
+echo
+echo "=== Test results"
+summary=$(colcon --log-base "log-$name" test-result --test-result-base "$results" --verbose) || failed=1
+echo "$summary"
+if ! grep -qE "^Summary: [1-9][0-9]* tests?," <<< "$summary"; then
+  echo "No tests ran."
+  failed=1
+elif [ $failed -ne 0 ]; then
+  echo "Some tests failed. If there are no reports below, check for timeouts first, since the"
+  echo "sanitizer slows Nav2 down."
+fi
+
+echo
+echo "=== Sanitizer reports"
+if [ -n "$(ls -A "$reports")" ]; then
+  cat "$reports"/*
+  echo
+  echo "Reports by process, in $reports:"
+  grep -c "^SUMMARY: " "$reports"/* /dev/null | grep -v "^/dev/null" | sed "s|^$reports/||"
+  failed=1
+else
+  echo "None"
+fi
+
+exit $failed
