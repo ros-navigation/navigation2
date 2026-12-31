@@ -389,6 +389,29 @@
       <output_port name="goals" type="nav_msgs::msg::Goals">Goals comparing the route's `nodes`.</output_port>
     </Action>
 
+    <Action ID="PopNextAlignedRouteEdges">
+      <input_port name="route" type="nav2_msgs::msg::Route">Route to split into edges.</input_port>
+      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose.</input_port>
+      <input_port name="node_tolerance" type="double" default="0.25">Maximum distance from the route's first node at which the robot counts as being on the route (m).</input_port>
+      <input_port name="edge_alignment_threshold" type="double" default="0.26">Edges are output together while the heading change between consecutive edges stays at or below this (rad). 0 outputs one edge at a time.</input_port>
+      <output_port name="next_route_segment" type="nav2_msgs::msg::Route">One edge or consecutive edges that are aligned.</output_port>
+      <output_port name="heading" type="double">Heading of the first edge of next_route_segment (rad).</output_port>
+      <output_port name="route_complete" type="bool">True when all the edges of the route have been completed.</output_port>
+      <output_port name="followed_route" type="nav2_msgs::msg::Route">The route that next_route_segment is computed from.</output_port>
+    </Action>
+
+    <Action ID="RouteToPath">
+      <input_port name="route" type="nav2_msgs::msg::Route">The route that path is computed from.</input_port>
+      <input_port name="path_density" type="double" default="0.05">Distance between poses of the output path (m).</input_port>
+      <output_port name="path" type="nav_msgs::msg::Path">The dense path computed from the route.</output_port>
+    </Action>
+
+    <Action ID="ComputeRelativeHeading">
+      <input_port name="current_pose" type="geometry_msgs::msg::PoseStamped">Current robot pose, in the same frame as target_heading.</input_port>
+      <input_port name="target_heading" type="double">Heading to turn to, in the frame of current_pose (rad).</input_port>
+      <output_port name="spin_dist" type="double">Shortest signed angle from the robot's heading to the target heading (rad).</output_port>
+    </Action>
+
     <Action ID="GetNextFewGoals">
       <input_port name="num_goals" type="int">How many of the goals to take from the input goals.</input_port>
       <input_port name="input_goals" type="nav_msgs::msg::Goals">Input goals list.</input_port>
@@ -444,6 +467,11 @@
     <Condition ID="GlobalUpdatedGoal">
       <input_port name="goal" type="geometry_msgs::msg::PoseStamped">Destination to check. Takes in a blackboard variable, "{goal}" if not specified.</input_port>
       <input_port name="goals" type="nav_msgs::msg::Goals">Vector of goals to check. Takes in a blackboard variable, "{goals}" if not specified.</input_port>
+    </Condition>
+
+    <Condition ID="RouteChanged">
+      <input_port name="route" type="nav2_msgs::msg::Route">Current route, empty when route tracking has ended.</input_port>
+      <input_port name="followed_route" type="nav2_msgs::msg::Route">Route being followed.</input_port>
     </Condition>
 
     <Condition ID="IsBatteryLow">

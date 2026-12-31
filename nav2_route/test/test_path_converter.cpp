@@ -139,38 +139,6 @@ TEST(PathConverterTest, test_prev_info_path)
   EXPECT_EQ(path.poses.size(), 21u);  // 20 for density + 1 for single node point
 }
 
-TEST(PathConverterTest, test_path_converter_interpolation)
-{
-  auto node = std::make_shared<nav2::LifecycleNode>("edge_scorer_test");
-  PathConverter converter;
-  converter.configure(node);
-
-  float x0 = 10.0, y0 = 10.0, x1 = 20.0, y1 = 20.0;
-  std::vector<geometry_msgs::msg::PoseStamped> poses;
-  converter.interpolateEdge(x0, y0, x1, y1, poses);
-
-  EXPECT_EQ(poses.size(), 283u);  // regular density + edges
-  for (unsigned int i = 0; i != poses.size() - 1; i++) {
-    // Check its always closer than the requested density
-    EXPECT_LT(
-      hypotf(
-        poses[i].pose.position.x - poses[i + 1].pose.position.x,
-        poses[i].pose.position.y - poses[i + 1].pose.position.y), 0.05);
-  }
-}
-
-TEST(PathConverterTest, test_path_converter_zero_length_edge)
-{
-  auto node = std::make_shared<nav2::LifecycleNode>("edge_scorer_test");
-  PathConverter converter;
-  converter.configure(node);
-
-  float x0 = 10.0, y0 = 10.0, x1 = 10.0, y1 = 10.0;
-  std::vector<geometry_msgs::msg::PoseStamped> poses;
-  converter.interpolateEdge(x0, y0, x1, y1, poses);
-  ASSERT_TRUE(poses.empty());
-}
-
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

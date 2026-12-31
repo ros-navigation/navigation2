@@ -118,6 +118,21 @@ bool isPathUpdated(
 bool isGoalUpdated(
   nav_msgs::msg::Path & new_path,
   nav_msgs::msg::Path & old_path);
+
+/**
+ * @brief Adds evenly spaced poses along the straight line from start to end to a path.
+ * The poses include start but not end, so consecutive lines can be added without repeating
+ * a pose, and face along the line.
+ * @param start Start of the line
+ * @param end End of the line
+ * @param density Maximum distance between consecutive poses (m)
+ * @param path Path to add the poses to
+ */
+void interpolateLine(
+  const geometry_msgs::msg::Pose & start,
+  const geometry_msgs::msg::Pose & end,
+  const float density,
+  nav_msgs::msg::Path & path);
 }  // namespace nav2_util
 
 #endif  // NAV2_UTIL__PATH_UTILS_HPP_

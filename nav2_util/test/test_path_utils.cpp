@@ -671,3 +671,39 @@ TEST(UtilsTests, IsPathOrGoalUpdatedTest)
   EXPECT_FALSE(nav2_util::isPathUpdated(old_path, new_path));
   EXPECT_TRUE(nav2_util::isGoalUpdated(old_path, new_path));
 }
+
+TEST(UtilsTests, InterpolateLineTest)
+{
+  geometry_msgs::msg::Pose start, end;
+  start.position.x = 10.0;
+  start.position.y = 10.0;
+  end.position.x = 20.0;
+  end.position.y = 20.0;
+  nav_msgs::msg::Path path;
+  nav2_util::interpolateLine(start, end, 0.05, path);
+
+  EXPECT_EQ(path.poses.size(), 283u);  // regular density, start included and end left out
+  for (const auto & pose : path.poses) {
+    // Each pose faces along the line
+    EXPECT_NEAR(tf2::getYaw(pose.pose.orientation), M_PI / 4.0, 1e-6);
+  }
+  for (unsigned int i = 0; i != path.poses.size() - 1; i++) {
+    // Check its always closer than the requested density
+    EXPECT_LT(
+      std::hypot(
+        path.poses[i].pose.position.x - path.poses[i + 1].pose.position.x,
+        path.poses[i].pose.position.y - path.poses[i + 1].pose.position.y), 0.05);
+  }
+}
+
+TEST(UtilsTests, InterpolateZeroLengthLineTest)
+{
+  geometry_msgs::msg::Pose start, end;
+  start.position.x = 10.0;
+  start.position.y = 10.0;
+  end.position.x = 10.0;
+  end.position.y = 10.0;
+  nav_msgs::msg::Path path;
+  nav2_util::interpolateLine(start, end, 0.05, path);
+  EXPECT_TRUE(path.poses.empty());
+}
