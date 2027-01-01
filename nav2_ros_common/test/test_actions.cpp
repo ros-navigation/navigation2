@@ -102,6 +102,18 @@ preempted:
     auto feedback = std::make_shared<Fibonacci::Feedback>();
     auto result = std::make_shared<Fibonacci::Result>();
 
+    // Exercise completion when a cancellation is accepted just before success.
+    if (goal->order == 0) {
+      const auto deadline = std::chrono::steady_clock::now() + 2s;
+      while (!action_server_->is_cancel_requested() &&
+        std::chrono::steady_clock::now() < deadline)
+      {
+        std::this_thread::sleep_for(1ms);
+      }
+      action_server_->succeeded_current(result);
+      return;
+    }
+
     // Fibonacci-specific initialization
     auto & sequence = feedback->sequence;
     sequence.push_back(0);
@@ -297,6 +309,33 @@ TEST_F(ActionTest, test_simple_action)
 
   EXPECT_EQ(sum, 376);
   SUCCEED();
+}
+
+TEST_F(ActionTest, test_success_after_accepted_cancel_returns_canceled)
+{
+  std::this_thread::sleep_for(100ms);
+  node_->activate_server();
+  std::this_thread::sleep_for(100ms);
+
+  Fibonacci::Goal goal;
+  goal.order = 0;
+  auto goal_future = node_->action_client_->async_send_goal(goal);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_, goal_future, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  auto goal_handle = goal_future.get();
+  ASSERT_NE(goal_handle, nullptr);
+
+  auto result_future = node_->action_client_->async_get_result(goal_handle);
+  auto cancel_future = node_->action_client_->async_cancel_goal(goal_handle);
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_, cancel_future, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_FALSE(cancel_future.get()->goals_canceling.empty());
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(node_, result_future, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  EXPECT_EQ(result_future.get().code, rclcpp_action::ResultCode::CANCELED);
 }
 
 TEST_F(ActionTest, test_simple_action_with_feedback)

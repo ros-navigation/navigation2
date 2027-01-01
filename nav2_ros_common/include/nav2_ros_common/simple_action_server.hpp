@@ -528,9 +528,13 @@ public:
     std::lock_guard<std::recursive_mutex> lock(update_mutex_);
 
     if (is_active(current_handle_)) {
-      debug_msg("Setting succeed on current goal.");
-      current_handle_->succeed(result);
-      current_handle_.reset();
+      if (current_handle_->is_canceling()) {
+        terminate(current_handle_, result);
+      } else {
+        debug_msg("Setting succeed on current goal.");
+        current_handle_->succeed(result);
+        current_handle_.reset();
+      }
     }
   }
 
