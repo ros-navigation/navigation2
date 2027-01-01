@@ -261,10 +261,11 @@ DWBLocalPlanner::computeVelocityCommands(
       critic->debrief(cmd_vel.velocity);
     }
 
+    pub_->publishCostGrid(costmap_ros_, critics_);
+
     lock.unlock();
 
     pub_->publishLocalPlan(pose.header, best.traj);
-    pub_->publishCostGrid(costmap_ros_, critics_);
 
     return cmd_vel;
   } catch (const dwb_core::NoLegalTrajectoriesException & e) {
@@ -275,10 +276,11 @@ DWBLocalPlanner::computeVelocityCommands(
       critic->debrief(empty_cmd);
     }
 
+    pub_->publishCostGrid(costmap_ros_, critics_);
+
     lock.unlock();
 
     pub_->publishLocalPlan(pose.header, empty_traj);
-    pub_->publishCostGrid(costmap_ros_, critics_);
 
     throw nav2_core::NoValidControl(
             "Could not find a legal trajectory: " +
