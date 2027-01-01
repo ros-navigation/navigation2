@@ -7,6 +7,9 @@ target_link_libraries(test_transform_manager ${PROJECT_NAME})
 nav2_add_gtest(test_message_filter test_message_filter.cpp)
 target_link_libraries(test_message_filter ${PROJECT_NAME})
 
+nav2_add_gtest(test_node_thread test_node_thread.cpp)
+target_link_libraries(test_node_thread ${PROJECT_NAME})
+
 nav2_add_gtest(test_node_utils test_node_utils.cpp)
 target_include_directories(test_node_utils PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../include
