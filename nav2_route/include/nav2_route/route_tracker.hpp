@@ -19,6 +19,7 @@
 #include "nav2_ros_common/transform_manager.hpp"
 #include "nav2_ros_common/simple_action_server.hpp"
 #include "nav2_msgs/action/compute_and_track_route.hpp"
+#include "nav2_msgs/action/track_precomputed_route.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_core/route_exceptions.hpp"
 #include "nav2_route/operations_manager.hpp"
@@ -37,9 +38,6 @@ namespace nav2_route
 class RouteTracker
 {
 public:
-  using ActionServerTrack = nav2::SimpleActionServer<nav2_msgs::action::ComputeAndTrackRoute>;
-  using Feedback = nav2_msgs::action::ComputeAndTrackRoute::Feedback;
-
   /**
    * @brief A constructor for nav2_route::RouteTracker
    */
@@ -59,7 +57,6 @@ public:
     nav2::LifecycleNode::SharedPtr node,
     nav2::TransformManager::SharedPtr transform_manager,
     std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber,
-    typename ActionServerTrack::SharedPtr action_server,
     const std::string & route_frame,
     const std::string & base_frame);
 
@@ -96,24 +93,30 @@ public:
    * @param last_node_id Id of the last node the route passed
    * @param edge_id Id of the current edge being processed
    * @param operations A set of operations which were performed this iteration
+   * @param action_server Action server to publish the feedback with
    */
+  template<typename ActionT>
   void publishFeedback(
     const bool rereouted,
     const unsigned int next_node_id,
     const unsigned int last_node_id,
     const unsigned int edge_id,
-    const std::vector<std::string> & operations);
+    const std::vector<std::string> & operations,
+    const std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server);
 
   /**
    * @brief Main function to track route, manage state, and trigger operations
    * @param route Route to track progress of
    * @param path Path that comprises this route for publication of feedback messages
    * @param blocked_ids A set of blocked IDs to modify if rerouting is necessary
+   * @param action_server Action server of the request being tracked
    * @return TrackerResult if the route is completed, should be rerouted, or was interrupted
    */
+  template<typename ActionT>
   TrackerResult trackRoute(
     const Route & route, const nav_msgs::msg::Path & path,
-    ReroutingState & rerouting_info);
+    ReroutingState & rerouting_info,
+    const std::shared_ptr<nav2::SimpleActionServer<ActionT>> & action_server);
 
   /**
    * @brief Resets the state kept between routes, to call on a new goal
@@ -130,7 +133,6 @@ protected:
   double transform_staleness_threshold_;
   bool aggregate_blocked_ids_;
   nav2::LifecycleNode::WeakPtr node_;
-  typename ActionServerTrack::SharedPtr action_server_;
   std::unique_ptr<OperationsManager> operations_manager_;
   nav2::TransformManager::SharedPtr transform_manager_;
 };

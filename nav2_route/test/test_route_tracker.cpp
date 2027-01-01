@@ -48,7 +48,7 @@ TEST(RouteTrackerTest, test_lifecycle)
 
   RouteTracker tracker;
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber;
-  tracker.configure(node, nullptr, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, nullptr, costmap_subscriber, "map", "base_link");
 }
 
 TEST(RouteTrackerTest, test_get_robot_pose)
@@ -58,7 +58,7 @@ TEST(RouteTrackerTest, test_get_robot_pose)
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber;
 
   RouteTracker tracker;
-  tracker.configure(node, transform_manager, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, transform_manager, costmap_subscriber, "map", "base_link");
 
   EXPECT_THROW(tracker.getRobotPose(), nav2_core::RouteTFError);
 
@@ -77,7 +77,7 @@ TEST(RouteTrackerTest, test_route_start_end)
 
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber;
   RouteTrackerWrapper tracker;
-  tracker.configure(node, nullptr, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, nullptr, costmap_subscriber, "map", "base_link");
   Route route;
   route.edges.resize(7);
   DirectionalEdge edge;
@@ -110,7 +110,7 @@ TEST(RouteTrackerTest, test_feedback)
   auto node = std::make_shared<nav2::LifecycleNode>("router_test");
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber;
   RouteTrackerWrapper tracker;
-  tracker.configure(node, nullptr, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, nullptr, costmap_subscriber, "map", "base_link");
 
   Route route;
   tracker.setRouteMsgSize(7);
@@ -118,7 +118,8 @@ TEST(RouteTrackerTest, test_feedback)
 
   // This will segfault since there is no action server to publish feedback upon
   ASSERT_EXIT(
-    tracker.publishFeedback(false, 0u, 1u, 2u, ops), ::testing::KilledBySignal(SIGSEGV), ".*");
+    tracker.publishFeedback<nav2_msgs::action::ComputeAndTrackRoute>(
+      false, 0u, 1u, 2u, ops, nullptr), ::testing::KilledBySignal(SIGSEGV), ".*");
 }
 
 TEST(RouteTrackerTest, test_node_achievement_simple)
@@ -128,7 +129,7 @@ TEST(RouteTrackerTest, test_node_achievement_simple)
 
   // Test with straight line to do exact analysis easier. More realistic routes in the next test
   RouteTrackerWrapper tracker;
-  tracker.configure(node, nullptr, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, nullptr, costmap_subscriber, "map", "base_link");
 
   // Create a demo route to test upon
   Node node1, node2, node3;
@@ -208,7 +209,7 @@ TEST(RouteTrackerTest, test_node_achievement)
 
   // Minimum threshold is 2m by default
   RouteTrackerWrapper tracker;
-  tracker.configure(node, nullptr, costmap_subscriber, nullptr, "map", "base_link");
+  tracker.configure(node, nullptr, costmap_subscriber, "map", "base_link");
 
   // Create a demo route to test upon
   Node node1, node2, node3, node4;

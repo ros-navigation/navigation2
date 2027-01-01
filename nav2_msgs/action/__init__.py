@@ -14,6 +14,7 @@ from nav2_msgs.action._navigate_through_poses import NavigateThroughPoses
 from nav2_msgs.action._navigate_to_pose import NavigateToPose
 from nav2_msgs.action._smooth_path import SmoothPath
 from nav2_msgs.action._spin import Spin
+from nav2_msgs.action._track_precomputed_route import TrackPrecomputedRoute
 from nav2_msgs.action._undock_robot import UndockRobot
 from nav2_msgs.action._wait import Wait
 
@@ -34,6 +35,7 @@ __all__ = [
     'NavigateToPose',
     'SmoothPath',
     'Spin',
+    'TrackPrecomputedRoute',
     'UndockRobot',
     'Wait',
 ]

@@ -297,6 +297,7 @@ This route operation will trigger an external service when a graph node or edge 
 |----------------------------------|-----------------------------------------------------------------------|
 | `compute_route`                  | Computes and returns a sparse graph route and dense interpolated path |
 | `compute_and_track_route`        | Computes and tracks a route for route operations and progress, returns route and path via process feedback also containing current state and operations triggered |
+| `track_precomputed_route`        | Tracks a route computed elsewhere, such as by a fleet manager, with the same feedback as `compute_and_track_route`. Extend or change the route by preempting it with one starting at the next node. It is never replanned: if an operation requests a reroute, the action fails with `OPERATION_FAILED` |
 
 ## File Formats
 
