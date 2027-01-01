@@ -359,6 +359,13 @@
       <output_port name="pose" type="geometry_msgs::msg::PoseStamped">Pose from path, with the Path's set header.</output_port>
     </Action>
 
+    <Action ID="SetParameterBool">
+      <input_port name="service_name" type="string">The name of dynamic parameter service to call.</input_port>
+      <input_port name="parameter" type="string">The name of the boolean parameter to set.</input_port>
+      <input_port name="enabled" type="bool">Boolean value to set.</input_port>
+      <input_port name="server_timeout" type="chrono::milliseconds">Service timeout in milliseconds. Defaults to the BT Navigator's `default_server_timeout`.</input_port>
+    </Action>
+
     <Action ID="ToggleCollisionMonitor">
       <input_port name="enable" type="bool" default="true">Whether to enable or disable the collision monitor.</input_port>
       <input_port name="service_name" type="string">Service name.</input_port>

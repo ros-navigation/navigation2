@@ -57,6 +57,7 @@ def generate_launch_description() -> LaunchDescription:
     log_level = LaunchConfiguration('log_level')
     use_keepout_zones = LaunchConfigAsBool('use_keepout_zones')
     use_speed_zones = LaunchConfigAsBool('use_speed_zones')
+    use_route_corridor = LaunchConfigAsBool('use_route_corridor')
 
     # Map fully qualified names to relative ones so the node's namespace can be prepended.
     remappings = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
@@ -67,6 +68,7 @@ def generate_launch_description() -> LaunchDescription:
     yaml_substitutions = {
         'KEEPOUT_ZONE_ENABLED': use_keepout_zones,
         'SPEED_ZONE_ENABLED': use_speed_zones,
+        'ROUTE_CORRIDOR_ENABLED': use_route_corridor,
     }
 
     # RewrittenYaml: Adds namespace to the parameters file as a root key
@@ -155,6 +157,11 @@ def generate_launch_description() -> LaunchDescription:
     declare_use_speed_zones_cmd = DeclareLaunchArgument(
         'use_speed_zones', default_value='True',
         description='Whether to enable speed zones or not'
+    )
+
+    declare_use_route_corridor_cmd = DeclareLaunchArgument(
+        'use_route_corridor', default_value='False',
+        description='Enable the route corridor costmap layers'
     )
 
     load_nodes = GroupAction(
@@ -406,6 +413,7 @@ def generate_launch_description() -> LaunchDescription:
     ld.add_action(declare_log_level_cmd)
     ld.add_action(declare_use_keepout_zones_cmd)
     ld.add_action(declare_use_speed_zones_cmd)
+    ld.add_action(declare_use_route_corridor_cmd)
     # Add the actions to launch all of the navigation nodes
     ld.add_action(load_nodes)
     ld.add_action(load_composable_nodes)

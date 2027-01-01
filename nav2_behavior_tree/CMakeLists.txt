@@ -10,6 +10,7 @@ find_package(nav2_common REQUIRED)
 find_package(nav2_msgs REQUIRED)
 find_package(nav2_util REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -276,6 +277,10 @@ list(APPEND plugin_libs check_pose_occupancy_action_bt_node)
 
 add_library(validate_path_action_bt_node SHARED plugins/action/validate_path_action.cpp)
 list(APPEND plugin_libs validate_path_action_bt_node)
+
+add_library(nav2_set_parameter_bool_bt_node SHARED plugins/action/set_parameter_bool.cpp)
+target_link_libraries(nav2_set_parameter_bool_bt_node PRIVATE rcl_interfaces::rcl_interfaces)
+list(APPEND plugin_libs nav2_set_parameter_bool_bt_node)
 
 foreach(bt_plugin ${plugin_libs})
   target_include_directories(${bt_plugin}

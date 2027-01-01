@@ -79,6 +79,7 @@ add_library(layers SHARED
   src/observation_buffer.cpp
   plugins/voxel_layer.cpp
   plugins/range_sensor_layer.cpp
+  plugins/route_corridor_layer.cpp
   plugins/denoise_layer.cpp
   plugins/plugin_container_layer.cpp
 )
