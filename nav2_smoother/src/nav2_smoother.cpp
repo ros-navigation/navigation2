@@ -24,6 +24,7 @@
 #include "nav2_smoother/nav2_smoother.hpp"
 #include "nav2_ros_common/node_utils.hpp"
 #include "nav2_ros_common/transform_manager.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 using namespace std::chrono_literals;
 
@@ -52,14 +53,15 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
   auto node = shared_from_this();
 
   std::string costmap_topic, footprint_topic, robot_base_frame;
-  double transform_tolerance = 0.1;
   costmap_topic = node->declare_or_get_parameter(
     "costmap_topic", std::string("global_costmap/costmap_raw"));
   footprint_topic = node->declare_or_get_parameter(
     "footprint_topic", std::string("global_costmap/published_footprint"));
   robot_base_frame = node->declare_or_get_parameter(
     "robot_base_frame", std::string("base_link"));
-  transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
+  const double transform_tolerance = node->declare_or_get_parameter("transform_tolerance", 0.1);
+  transform_staleness_threshold_ = node->declare_or_get_parameter(
+    "transform_staleness_threshold", 0.0);
   smoother_ids_ = node->declare_or_get_parameter("smoother_plugins", default_ids_);
 
   if (smoother_ids_ == default_ids_) {
@@ -76,7 +78,7 @@ SmootherServer::on_configure(const rclcpp_lifecycle::State & state)
     shared_from_this(), costmap_topic);
   footprint_sub_ = std::make_shared<nav2_costmap_2d::FootprintSubscriber>(
     shared_from_this(), footprint_topic, *transform_manager_, robot_base_frame,
-      transform_tolerance);
+    transform_tolerance);
 
   collision_checker_ =
     std::make_shared<nav2_costmap_2d::CostmapTopicCollisionChecker>(
@@ -280,10 +282,22 @@ void SmootherServer::smoothPlan()
 
     // Check for collisions
     if (goal->check_for_collisions) {
-      geometry_msgs::msg::Pose pose;
+      const std::string & costmap_frame = costmap_sub_->getFrameID();
+      const std::string & path_frame = result->path.header.frame_id;
+      std::string transform_error;
+      const auto path_to_costmap_transform = transform_manager_->getLatestTransform(
+        costmap_frame, path_frame, transform_staleness_threshold_, &transform_error);
+      if (!path_to_costmap_transform) {
+        throw nav2_core::SmootherTFError(
+                "Failed to transform path from '" + path_frame + "' to costmap frame '" +
+                costmap_frame + "': " + transform_error);
+      }
+
       bool fetch_data = true;
       for (const auto & p : result->path.poses) {
-        pose = p.pose;
+        geometry_msgs::msg::PoseStamped transformed_pose;
+        tf2::doTransform(p, transformed_pose, *path_to_costmap_transform);
+        const geometry_msgs::msg::Pose & pose = transformed_pose.pose;
 
         if (!collision_checker_->isCollisionFree(pose, fetch_data)) {
           RCLCPP_ERROR(
@@ -333,6 +347,12 @@ void SmootherServer::smoothPlan()
     result->error_msg = ex.what();
     RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
     result->error_code = ActionResult::INVALID_PATH;
+    action_server_->terminate_current(result);
+    return;
+  } catch (nav2_core::SmootherTFError & ex) {
+    result->error_msg = ex.what();
+    RCLCPP_ERROR(this->get_logger(), "%s", result->error_msg.c_str());
+    result->error_code = ActionResult::TF_ERROR;
     action_server_->terminate_current(result);
     return;
   } catch (nav2_core::SmootherException & ex) {
