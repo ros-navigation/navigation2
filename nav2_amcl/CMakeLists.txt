@@ -93,6 +93,11 @@ install(DIRECTORY include/
 )
 
 if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_amcl_cleanup test/test_amcl_cleanup.cpp TIMEOUT 60)
+  ament_target_dependencies(test_amcl_cleanup ${dependencies})
+  target_link_libraries(test_amcl_cleanup ${library_name})
+
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   set(ament_cmake_copyright_FOUND TRUE)

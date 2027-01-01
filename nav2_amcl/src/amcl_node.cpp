@@ -233,6 +233,10 @@ AmclNode::on_configure(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Configuring");
 
+  if (!rclcpp_thread_) {
+    rclcpp_thread_ = std::make_unique<nav2_util::NodeThread>(rclcpp_node_);
+  }
+
   initParameters();
   initTransforms();
   initMessageFilters();
@@ -327,6 +331,11 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 {
   RCLCPP_INFO(get_logger(), "Cleaning up");
 
+  // Finish callbacks before releasing their subscriptions and filters.
+  active_ = false;
+  rclcpp_thread_.reset();
+  tf_listener_.reset();
+
   // Get rid of the inputs first (services and message filter input), so we
   // don't continue to process incoming messages
   global_loc_srv_.reset();
@@ -344,7 +353,6 @@ AmclNode::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
 
   // Transforms
   tf_broadcaster_.reset();
-  tf_listener_.reset();
   tf_buffer_.reset();
 
   // PubSub
