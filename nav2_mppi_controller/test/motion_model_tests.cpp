@@ -380,6 +380,72 @@ TEST(MotionModelTests, ClampRawControlsRewritesRawCommand)
   EXPECT_TRUE(state.cwz.col(1).isApproxToConstant(2.0f));
 }
 
+TEST(MotionModelTests, ZeroVelocityAccelClampingTest)
+{
+  models::ControlConstraints asym_constraints{};
+  asym_constraints.vx_max = 10.0f;
+  asym_constraints.vx_min = -10.0f;
+  asym_constraints.vy = 10.0f;
+  asym_constraints.wz = 10.0f;
+  asym_constraints.ax_max = 1.0f;
+  asym_constraints.ax_min = -4.0f;
+  asym_constraints.ay_min = -4.0f;
+  asym_constraints.ay_max = 1.0f;
+  asym_constraints.az_max = 1.0f;
+
+  // Test DiffDrive and Omni across +0.0f, -0.0f, +0.01f, -0.01f
+  auto check_case = [](
+    MotionModel & model, float v_prev, float cmd, float expected, bool check_vy)
+    {
+      models::State state;
+      state.reset(1, 2);
+      state.vx.col(0).setConstant(v_prev);
+      state.vy.col(0).setConstant(v_prev);
+      state.cvx.col(0).setConstant(cmd);
+      state.cvy.col(0).setConstant(cmd);
+      model.predict(state);
+      EXPECT_NEAR(state.vx(0, 1), expected, 1e-6f);
+      if (check_vy) {
+        EXPECT_NEAR(state.vy(0, 1), expected, 1e-6f);
+      } else {
+        EXPECT_NEAR(state.vy(0, 1), 0.0f, 1e-6f);
+      }
+    };
+
+  DiffDriveMotionModel diff_model;
+  diff_model.setConstraints(asym_constraints, 0.05f, 0.0f, 0.0f, 0.0f, false);
+  OmniMotionModel omni_model;
+  omni_model.setConstraints(asym_constraints, 0.05f, 0.0f, 0.0f, 0.0f, false);
+
+  for (bool is_omni : {false, true}) {
+    MotionModel & m = is_omni ?
+      static_cast<MotionModel &>(omni_model) : static_cast<MotionModel &>(diff_model);
+    // Starting from rest (+0.0f and -0.0f): symmetric [-0.05, +0.05]
+    check_case(m, +0.0f, +0.5f, +0.05f, is_omni);
+    check_case(m, +0.0f, -0.5f, -0.05f, is_omni);
+    check_case(m, -0.0f, +0.5f, +0.05f, is_omni);
+    check_case(m, -0.0f, -0.5f, -0.05f, is_omni);
+    // Moving forward (+0.01f): accel +0.05, decel -0.20
+    check_case(m, +0.01f, +0.5f, +0.06f, is_omni);
+    check_case(m, +0.01f, -0.5f, -0.19f, is_omni);
+    // Moving backward (-0.01f): reverse accel -0.05, decel +0.20
+    check_case(m, -0.01f, -0.5f, -0.06f, is_omni);
+    check_case(m, -0.01f, +0.5f, +0.19f, is_omni);
+  }
+
+  // Edge case: zero deceleration limit (ax_min = ay_min = 0.0f) must still allow starting from rest
+  models::ControlConstraints zero_decel_constraints = asym_constraints;
+  zero_decel_constraints.ax_min = 0.0f;
+  zero_decel_constraints.ay_min = 0.0f;
+  diff_model.setConstraints(zero_decel_constraints, 0.05f, 0.0f, 0.0f, 0.0f, false);
+  omni_model.setConstraints(zero_decel_constraints, 0.05f, 0.0f, 0.0f, 0.0f, false);
+
+  check_case(diff_model, 0.0f, +0.5f, +0.05f, false);
+  check_case(diff_model, 0.0f, -0.5f, -0.05f, false);
+  check_case(omni_model, 0.0f, +0.5f, +0.05f, true);
+  check_case(omni_model, 0.0f, -0.5f, -0.05f, true);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

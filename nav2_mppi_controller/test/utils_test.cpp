@@ -601,6 +601,30 @@ TEST(UtilsTests, getLastPathPoseTest)
   EXPECT_NEAR(last_path_pose.orientation.w, 0.0, 1e-3);
 }
 
+TEST(UtilsTests, ClampVelocityByAccelTest)
+{
+  const float min_delta = -0.20f;
+  const float max_delta = 0.05f;
+
+  // Starting from rest (+0.0f and -0.0f): symmetric [-max_delta, +max_delta]
+  EXPECT_NEAR(utils::clampVelocityByAccel(+0.0f, +0.5f, min_delta, max_delta), +0.05f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(+0.0f, -0.5f, min_delta, max_delta), -0.05f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(-0.0f, +0.5f, min_delta, max_delta), +0.05f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(-0.0f, -0.5f, min_delta, max_delta), -0.05f, 1e-6f);
+
+  // Moving forward (+0.01f): accel by max_delta (+0.05), decel by min_delta (-0.20)
+  EXPECT_NEAR(utils::clampVelocityByAccel(+0.01f, +0.5f, min_delta, max_delta), +0.06f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(+0.01f, -0.5f, min_delta, max_delta), -0.19f, 1e-6f);
+
+  // Moving backward (-0.01f): reverse accel by -max_delta (-0.05), decel by -min_delta (+0.20)
+  EXPECT_NEAR(utils::clampVelocityByAccel(-0.01f, -0.5f, min_delta, max_delta), -0.06f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(-0.01f, +0.5f, min_delta, max_delta), +0.19f, 1e-6f);
+
+  // Edge case: min_delta == 0.0f still allows accelerating in either direction from rest
+  EXPECT_NEAR(utils::clampVelocityByAccel(0.0f, +0.5f, 0.0f, max_delta), +0.05f, 1e-6f);
+  EXPECT_NEAR(utils::clampVelocityByAccel(0.0f, -0.5f, 0.0f, max_delta), -0.05f, 1e-6f);
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
