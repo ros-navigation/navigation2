@@ -366,15 +366,18 @@ void pf_update_resample(pf_t * pf, void * random_pose_data)
       }
       m++;
       */
-
-      // Naive discrete event sampler
-      double r;
-      r = drand48();
-      for (i = 0; i < set_a->sample_count; i++) {
-        if ((c[i] <= r) && (r < c[i + 1])) {
-          break;
+      double r = drand48();
+      int low = 0;
+      int high = set_a->sample_count;
+      while (low < high) {
+        int mid = low + (high - low) / 2;
+        if (c[mid + 1] <= r) {
+          low = mid + 1;
+        } else {
+          high = mid;
         }
       }
+      i = low;
       assert(i < set_a->sample_count);
 
       sample_a = set_a->samples + i;
