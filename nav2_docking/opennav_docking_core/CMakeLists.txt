@@ -6,6 +6,7 @@ find_package(backward_ros REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav2_common REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
 find_package(nav2_ros_common REQUIRED)
 
 nav2_package()
@@ -19,6 +20,7 @@ target_include_directories(opennav_docking_core
 target_link_libraries(opennav_docking_core INTERFACE
   geometry_msgs::geometry_msgs
   tf2_ros::tf2_ros
+  nav2_costmap_2d::nav2_costmap_2d_client
   nav2_ros_common::nav2_ros_common
 )
 
@@ -42,6 +44,7 @@ endif()
 
 ament_export_dependencies(
   geometry_msgs
+  nav2_costmap_2d
   nav2_ros_common
   tf2_ros
 )
