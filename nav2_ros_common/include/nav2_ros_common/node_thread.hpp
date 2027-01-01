@@ -15,11 +15,14 @@
 #ifndef NAV2_ROS_COMMON__NODE_THREAD_HPP_
 #define NAV2_ROS_COMMON__NODE_THREAD_HPP_
 
+#include <future>
 #include <memory>
+#include <thread>
 
 #include "rclcpp/executor.hpp"
 #include "rclcpp/executors/single_threaded_executor.hpp"
 #include "rclcpp/node_interfaces/node_base_interface.hpp"
+#include "rclcpp/version.h"
 
 namespace nav2
 {
@@ -43,7 +46,7 @@ public:
       [&]()
       {
         executor_->add_node(node_);
-        executor_->spin();
+        spin();
         executor_->remove_node(node_);
       });
   }
@@ -58,7 +61,7 @@ public:
   {
     thread_ = std::make_unique<std::thread>(
       [&]() {
-        executor_->spin();
+        spin();
       });
   }
 
@@ -76,12 +79,29 @@ public:
    */
   ~NodeThread()
   {
+    // Set the future before cancel(), because cancel() wakes up spin() to check it
+    stop_.set_value();
     executor_->cancel();
     thread_->join();
   }
 
 protected:
+  /**
+   * @brief Spin until the destructor asks to stop
+   */
+  void spin()
+  {
+    // Before rclcpp 33.1.0, a cancel() sent before the executor starts spinning is lost,
+    // see https://github.com/ros2/rclcpp/issues/3172
+#if RCLCPP_VERSION_GTE(33, 1, 0)
+    executor_->spin();
+#else
+    executor_->spin_until_future_complete(stop_.get_future());
+#endif
+  }
+
   rclcpp::node_interfaces::NodeBaseInterface::SharedPtr node_;
+  std::promise<void> stop_;
   std::unique_ptr<std::thread> thread_;
   rclcpp::Executor::SharedPtr executor_;
 };
