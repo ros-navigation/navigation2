@@ -15,22 +15,36 @@
 #ifndef NAV2_CORE__DOCKING_EXCEPTIONS_HPP_
 #define NAV2_CORE__DOCKING_EXCEPTIONS_HPP_
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <memory>
 
+#include "nav2_msgs/action/dock_robot.hpp"
+
 namespace nav2_core
 {
 
+using DockRobotResult = nav2_msgs::action::DockRobot::Result;
+
 /**
  * @class DockingException
- * @brief Abstract docking exception
+ * @brief Base docking exception. It carries the error code that the docking server
+ * reports in the action result. DockRobot and UndockRobot share their error codes.
+ * Throw it directly with any DockRobot error code to abort the goal.
  */
 class DockingException : public std::runtime_error
 {
 public:
-  explicit DockingException(const std::string & description)
-  : std::runtime_error(description) {}
+  explicit DockingException(
+    const std::string & description,
+    uint16_t error_code = DockRobotResult::UNKNOWN)
+  : std::runtime_error(description), error_code_(error_code) {}
+
+  uint16_t errorCode() const {return error_code_;}
+
+private:
+  uint16_t error_code_;
 };
 
 /**
@@ -52,7 +66,7 @@ class DockNotInDB : public DockingException
 {
 public:
   explicit DockNotInDB(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::DOCK_NOT_IN_DB) {}
 };
 
 /**
@@ -63,7 +77,7 @@ class DockNotValid : public DockingException
 {
 public:
   explicit DockNotValid(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::DOCK_NOT_VALID) {}
 };
 
 /**
@@ -74,7 +88,7 @@ class FailedToStage : public DockingException
 {
 public:
   explicit FailedToStage(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::FAILED_TO_STAGE) {}
 };
 
 /**
@@ -85,7 +99,7 @@ class FailedToDetectDock : public DockingException
 {
 public:
   explicit FailedToDetectDock(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::FAILED_TO_DETECT_DOCK) {}
 };
 
 /**
@@ -96,7 +110,7 @@ class FailedToControl : public DockingException
 {
 public:
   explicit FailedToControl(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::FAILED_TO_CONTROL) {}
 };
 
 /**
@@ -107,7 +121,7 @@ class FailedToCharge : public DockingException
 {
 public:
   explicit FailedToCharge(const std::string & description)
-  : DockingException(description) {}
+  : DockingException(description, DockRobotResult::FAILED_TO_CHARGE) {}
 };
 
 }  // namespace nav2_core
