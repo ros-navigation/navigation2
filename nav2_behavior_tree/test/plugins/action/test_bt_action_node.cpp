@@ -37,6 +37,7 @@
 #include "nav2_behavior_tree/bt_action_node.hpp"
 #include "nav2_behavior_tree/utils/loop_rate.hpp"
 
+#include "nav2_msgs/action/wait.hpp"
 #include "test_msgs/action/fibonacci.hpp"
 
 using namespace std::chrono_literals; // NOLINT
@@ -249,6 +250,22 @@ public:
   }
 };
 
+// Action whose result has error codes, unlike Fibonacci
+class WaitAction : public nav2_behavior_tree::BtActionNode<nav2_msgs::action::Wait>
+{
+public:
+  WaitAction(
+    const std::string & xml_tag_name,
+    const BT::NodeConfiguration & conf)
+  : nav2_behavior_tree::BtActionNode<nav2_msgs::action::Wait>(xml_tag_name, "wait", conf)
+  {}
+
+  static BT::PortsList providedPorts()
+  {
+    return providedBasicPorts({});
+  }
+};
+
 class BTActionNodeTestFixture : public ::testing::Test
 {
 public:
@@ -280,6 +297,14 @@ public:
       };
 
     factory_->registerBuilder<FibonacciAction>("Fibonacci", builder);
+
+    BT::NodeBuilder wait_builder =
+      [](const std::string & name, const BT::NodeConfiguration & config)
+      {
+        return std::make_unique<WaitAction>(name, config);
+      };
+
+    factory_->registerBuilder<WaitAction>("Wait", wait_builder);
   }
 
   static void TearDownTestCase()
@@ -621,6 +646,44 @@ TEST_F(BTActionNodeTestFixture, test_goal_rejected)
   EXPECT_TRUE(config_->blackboard->get<bool>("on_goal_rejected_triggered"));
   EXPECT_EQ(config_->blackboard->get<uint16_t>("fibonacci_error_code"),
     FibonacciAction::GOAL_REJECTED_ERROR_CODE);
+}
+
+TEST_F(BTActionNodeTestFixture, test_error_cleared_on_new_execution)
+{
+  using Wait = nav2_msgs::action::Wait;
+
+  // The server is never spun, so the goal stays pending and the node keeps running
+  auto server_node = std::make_shared<rclcpp::Node>("wait_node");
+  auto server = rclcpp_action::create_server<Wait>(
+    server_node, "wait",
+    [](const rclcpp_action::GoalUUID &, std::shared_ptr<const Wait::Goal>) {
+      return rclcpp_action::GoalResponse::REJECT;
+    },
+    [](const std::shared_ptr<rclcpp_action::ServerGoalHandle<Wait>>) {
+      return rclcpp_action::CancelResponse::REJECT;
+    },
+    [](const std::shared_ptr<rclcpp_action::ServerGoalHandle<Wait>>) {});
+
+  std::string xml_txt =
+    R"(
+      <root BTCPP_format="4">
+        <BehaviorTree ID="MainTree">
+            <Wait error_code_id="{wait_error_code}" error_msg="{wait_error_msg}" />
+        </BehaviorTree>
+      </root>)";
+
+  config_->blackboard->set<std::chrono::milliseconds>("server_timeout", 100ms);
+  // Error left over from a previous execution
+  config_->blackboard->set<uint16_t>("wait_error_code", Wait::Result::TIMEOUT);
+  config_->blackboard->set<std::string>("wait_error_msg", "Timed out");
+
+  tree_ = std::make_shared<BT::Tree>(factory_->createTreeFromText(xml_txt, config_->blackboard));
+
+  EXPECT_EQ(tree_->tickOnce(), BT::NodeStatus::RUNNING);
+  EXPECT_EQ(config_->blackboard->get<uint16_t>("wait_error_code"), Wait::Result::NONE);
+  EXPECT_EQ(config_->blackboard->get<std::string>("wait_error_msg"), "");
+
+  tree_->haltTree();
 }
 
 TEST_F(BTActionNodeTestFixture, test_server_cancel)
