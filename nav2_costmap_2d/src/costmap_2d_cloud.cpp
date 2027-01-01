@@ -137,23 +137,36 @@ void pointCloud2Helper(
   }
 }
 
-void voxelCallback(const nav2_msgs::msg::VoxelGrid::ConstSharedPtr grid)
+/**
+ * @brief Validate that a VoxelGrid message has in-bounds dimensions and sufficient data
+ * @param grid VoxelGrid message to validate
+ * @return true if the voxel grid is valid, false otherwise
+ */
+bool validateVoxelGrid(const nav2_msgs::msg::VoxelGrid & grid)
 {
-  if (grid->data.empty()) {
-    RCLCPP_ERROR(g_node->get_logger(), "Received empty voxel grid");
-    return;
+  if (grid.data.empty()) {
+    return false;
   }
 
-  const size_t x_size_t = grid->size_x;
-  const size_t y_size_t = grid->size_y;
+  const size_t x_size = grid.size_x;
+  const size_t y_size = grid.size_y;
   if (
-    grid->size_z > 16 ||
-    (x_size_t != 0 && y_size_t > std::numeric_limits<uint32_t>::max() / x_size_t) ||
-    grid->data.size() < x_size_t * y_size_t)
+    grid.size_z > 16 ||
+    (x_size != 0 && y_size > std::numeric_limits<uint32_t>::max() / x_size) ||
+    grid.data.size() < x_size * y_size)
   {
+    return false;
+  }
+
+  return true;
+}
+
+void voxelCallback(const nav2_msgs::msg::VoxelGrid::ConstSharedPtr grid)
+{
+  if (!validateVoxelGrid(*grid)) {
     RCLCPP_ERROR(
       g_node->get_logger(),
-      "Received malformed voxel grid (%u x %u x %u, data size %zu); rejecting.",
+      "Received invalid voxel grid (%u x %u x %u, data size %zu); rejecting.",
       grid->size_x, grid->size_y, grid->size_z, grid->data.size());
     return;
   }
