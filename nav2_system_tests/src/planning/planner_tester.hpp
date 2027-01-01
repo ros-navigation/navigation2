@@ -69,22 +69,18 @@ public:
     std::cout << "" << std::endl;
   }
 
-  void setCostmap(nav2_util::Costmap * costmap)
+  void setCostmap(nav2_util::Costmap * test_map)
   {
-    std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(
-      *(costmap_ros_->getCostmap()->getMutex()));
+    auto * costmap = costmap_ros_->getCostmap();
+    std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(costmap->getMutex()));
 
-    nav2_msgs::msg::CostmapMetaData prop;
-    nav2_msgs::msg::Costmap cm = costmap->get_costmap(prop);
-    prop = cm.metadata;
-    costmap_ros_->getCostmap()->resizeMap(
-      prop.size_x, prop.size_y,
-      prop.resolution, prop.origin.position.x, prop.origin.position.x);
-    // Volatile prevents compiler from treating costmap_ptr as unused or changing its address
-    volatile unsigned char * costmap_ptr = costmap_ros_->getCostmap()->getCharMap();
-    delete[] costmap_ptr;
-    costmap_ptr = new unsigned char[prop.size_x * prop.size_y];
-    std::copy(cm.data.begin(), cm.data.end(), costmap_ptr);
+    const auto msg = test_map->get_costmap(nav2_msgs::msg::CostmapMetaData());
+    const auto & info = msg.metadata;
+
+    costmap->resizeMap(
+      info.size_x, info.size_y, info.resolution,
+      info.origin.position.x, info.origin.position.y);
+    std::copy(msg.data.begin(), msg.data.end(), costmap->getCharMap());
   }
 
   bool createPath(
@@ -122,6 +118,8 @@ public:
   void onActivate(const rclcpp_lifecycle::State & state)
   {
     on_activate(state);
+    // Stop the costmap updates, since the tests resize the costmap and set its data
+    costmap_ros_->deactivate();
   }
 
   void onDeactivate(const rclcpp_lifecycle::State & state)
