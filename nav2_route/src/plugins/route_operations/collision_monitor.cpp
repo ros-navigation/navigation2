@@ -68,6 +68,9 @@ void CollisionMonitor::configure(
       logger_, "Max collision distance to evaluate is zero or negative, checking the full route.");
     max_collision_dist_ = std::numeric_limits<float>::max();
   }
+
+  visualizer_ = std::make_unique<CollisionMonitorVisualizer>(
+    node, "~/" + getName() + "/checked_cells");
 }
 
 void CollisionMonitor::getCostmap()
@@ -99,6 +102,7 @@ OperationResult CollisionMonitor::perform(
   getCostmap();
 
   std::lock_guard<nav2_costmap_2d::Costmap2D::mutex_t> lock(*costmap_->getMutex());
+  visualizer_->reset();
 
   float dist_checked = 0.0;
   Coordinates end = curr_edge->end->coords;
@@ -129,6 +133,7 @@ OperationResult CollisionMonitor::perform(
     // Collision check edge on grid within max distance and
     // report blocked edges for rerouting or exit task
     if (isInCollision(line)) {
+      visualizer_->publish(costmap_->getResolution(), costmap_subscriber_->getFrameID(), now);
       RCLCPP_INFO(
         logger_, "Collision has been detected within %0.2fm of robot pose!", max_collision_dist_);
 
@@ -157,6 +162,7 @@ OperationResult CollisionMonitor::perform(
     }
   }
 
+  visualizer_->publish(costmap_->getResolution(), costmap_subscriber_->getFrameID(), now);
   return result;
 }
 
@@ -218,7 +224,11 @@ bool CollisionMonitor::isInCollision(const LineSegment & line)
   nav2_util::LineIterator iter(line.x0, line.y0, line.x1, line.y1);
   for (; iter.isValid(); ) {
     float cost = static_cast<float>(costmap_->getCost(iter.getX(), iter.getY()));
-    if (cost >= max_cost_ && cost != 255.0 /*unknown*/) {
+    const bool in_collision = cost >= max_cost_ && cost != 255.0 /*unknown*/;
+    double x, y;
+    costmap_->mapToWorld(iter.getX(), iter.getY(), x, y);
+    visualizer_->addCell(x, y, in_collision);
+    if (in_collision) {
       return true;
     }
 

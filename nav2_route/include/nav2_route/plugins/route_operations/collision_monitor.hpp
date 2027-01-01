@@ -25,6 +25,7 @@
 #include "rclcpp/time.hpp"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
 #include "nav2_route/interfaces/route_operation.hpp"
+#include "nav2_route/plugins/route_operations/collision_monitor_visualizer.hpp"
 #include "nav2_route/utils.hpp"
 #include "nav2_costmap_2d/costmap_subscriber.hpp"
 #include "nav2_util/line_iterator.hpp"
@@ -153,6 +154,7 @@ protected:
   unsigned int check_resolution_{1u};
   std::shared_ptr<nav2_costmap_2d::CostmapSubscriber> costmap_subscriber_;
   std::shared_ptr<nav2_costmap_2d::Costmap2D> costmap_{nullptr};
+  std::unique_ptr<CollisionMonitorVisualizer> visualizer_;
 };
 
 }  // namespace nav2_route
