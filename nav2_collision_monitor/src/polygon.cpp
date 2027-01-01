@@ -284,6 +284,7 @@ void Polygon::updatePolygon(const Velocity & /*cmd_vel_in*/)
     if (!transform) {
       RCLCPP_ERROR(logger_, "Failed to transform collision monitor polygon into base frame: %s",
         transform_error.c_str());
+      poly_.clear();
       return;
     }
     tf2::fromMsg(*transform, tf_transform);
