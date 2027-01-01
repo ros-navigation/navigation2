@@ -402,6 +402,61 @@ TEST(AStarTest, analytic_expansion_wraps_heading_bin)
   }
 }
 
+TEST(AStarTest, analytic_expansion_empty_refinement_keeps_single_node_path)
+{
+  // The goal is the end of a 45 degree left arc of radius 2 cells, so the minimum radius
+  // expansion is pi/2 ~= 1.571 cells long. Every larger refinement radius needs at least
+  // r * pi/4 >= 1.96 cells, beyond the 1.8 cell limit, so refinements comes back empty.
+  using Node = nav2_smac_planner::NodeHybrid;
+  const unsigned int size_theta = 72;
+  auto node = std::make_shared<nav2::LifecycleNode>("empty_refinement_test");
+  nav2_smac_planner::SearchInfo info;
+  info.minimum_turning_radius = 2.0;
+  info.analytic_expansion_max_length = 1.8;
+  info.cost_penalty = 1.7;
+  nav2_smac_planner::AStarAlgorithm<Node> a_star(
+    nav2_smac_planner::MotionModel::REEDS_SHEPP, info);
+  int max_iterations = 10000;
+  a_star.initialize(false, max_iterations, 1000, 5000, 5.0, 21, size_theta);
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>();
+  costmap_ros->on_configure(rclcpp_lifecycle::State());
+  *costmap_ros->getCostmap() = nav2_costmap_2d::Costmap2D(100, 100, 0.05, 0, 0, 0);
+  nav2_smac_planner::GridCollisionChecker checker(costmap_ros, size_theta, node);
+  checker.setFootprint(nav2_costmap_2d::Footprint(), true, 0.0);
+  a_star.setCollisionChecker(&checker);
+  auto * ctx = a_star.getContext();
+  const float sqrt_2 = sqrtf(2.0f);
+  Node start(Node::getIndex(10, 10, 0, 100, size_theta), ctx);
+  Node goal(Node::getIndex(11, 10, 9, 100, size_theta), ctx);
+  start.pose = {10.0f, 10.0f, 0.0f};
+  goal.pose = {10.0f + sqrt_2, 12.0f - sqrt_2, 9.0f};
+  std::unordered_map<uint64_t, std::unique_ptr<Node>> nodes;
+  Node::NodePtr start_ptr = &start, goal_ptr = &goal;
+  auto getter = [&](const uint64_t & index, Node::NodePtr & result) {
+      if (index == goal.getIndex()) {
+        result = goal_ptr;
+      } else if (index == start.getIndex()) {
+        result = start_ptr;
+      } else {
+        auto & stored = nodes[index];
+        if (!stored) {stored = std::make_unique<Node>(index, ctx);}
+        result = stored.get();
+      }
+      return true;
+    };
+  nav2_smac_planner::AnalyticExpansion<Node> expansion(
+    nav2_smac_planner::MotionModel::REEDS_SHEPP, info, false, size_theta);
+  expansion.setContext(ctx);
+  expansion.setCollisionChecker(&checker);
+
+  auto candidate = expansion.getAnalyticPath(
+    start_ptr, goal_ptr, getter, ctx->motion_table.state_space);
+  ASSERT_EQ(candidate.nodes.size(), 1u);
+  const float score = expansion.refineAnalyticPath(start_ptr, goal_ptr, getter, candidate);
+  EXPECT_EQ(candidate.nodes.size(), 1u);
+  EXPECT_NEAR(score, 1.5307f, 1e-3f);   // 4 * sin(22.5 deg)
+}
+
 TEST(AStarTest, test_a_star_lattice)
 {
   auto lnode = std::make_shared<nav2::LifecycleNode>("test");
@@ -529,14 +584,15 @@ TEST(AStarTest, test_se2_single_pose_path)
       dummy_cancel_checker), std::runtime_error);
 
   a_star.setStart(10u, 10u, 0u);
-  // Goal is one costmap cell away
+  // Goal is two costmap cells away
   a_star.setGoal(12u, 10u, 0u);
   EXPECT_TRUE(a_star.createPath(path, num_it, tolerance, dummy_cancel_checker));
 
-  // Check that the path is length one
-  // With the current implementation, this produces a longer path
-  // EXPECT_EQ(path.size(), 1u);
-  EXPECT_GE(path.size(), 1u);
+  // Check that the path ends exactly at the goal. Standard primitive expansion
+  // would reach the goal cell at x = 12.088 (one 2.088 cell forward primitive).
+  ASSERT_GE(path.size(), 1u);
+  EXPECT_FLOAT_EQ(path.front().x, 12.0f);
+  EXPECT_FLOAT_EQ(path.front().y, 10.0f);
 
   delete costmapA;
 }
