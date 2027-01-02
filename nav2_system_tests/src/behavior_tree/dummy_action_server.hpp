@@ -16,6 +16,7 @@
 #define BEHAVIOR_TREE__DUMMY_ACTION_SERVER_HPP_
 
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -41,7 +42,8 @@ public:
   explicit DummyActionServer(
     const rclcpp::Node::SharedPtr & node,
     std::string action_name)
-  : action_name_(action_name),
+  : node_(node),
+    action_name_(action_name),
     goal_count_(0),
     result_(std::make_shared<typename ActionT::Result>())
   {
@@ -59,16 +61,19 @@ public:
   virtual ~DummyActionServer() = default;
   void setFailureRanges(const Ranges & failureRanges)
   {
+    std::lock_guard<std::mutex> lock(mutex_);
     failure_ranges_ = failureRanges;
   }
 
   void setRunningRanges(const Ranges & runningRanges)
   {
+    std::lock_guard<std::mutex> lock(mutex_);
     running_ranges_ = runningRanges;
   }
 
   void reset()
   {
+    std::lock_guard<std::mutex> lock(mutex_);
     failure_ranges_.clear();
     running_ranges_.clear();
     goal_count_ = 0;
@@ -77,12 +82,14 @@ public:
 
   int getGoalCount() const
   {
+    std::lock_guard<std::mutex> lock(mutex_);
     return goal_count_;
   }
 
   std::shared_ptr<typename ActionT::Result> getResult(void)
   {
-    return result_;
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::make_shared<typename ActionT::Result>(*result_);
   }
 
 protected:
@@ -111,43 +118,52 @@ protected:
     return rclcpp_action::CancelResponse::ACCEPT;
   }
 
-  void execute(
-    const typename std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
-  {
-    goal_count_++;
-
-    // if current goal index exists in running range, the thread sleeps for 1 second
-    // to simulate a long running action
-    for (auto & index : running_ranges_) {
-      if (goal_count_ >= index.first && goal_count_ <= index.second) {
-        std::this_thread::sleep_for(1s);
-        break;
-      }
-    }
-
-    // if current goal index exists in failure range, the goal will be aborted
-    for (auto & index : failure_ranges_) {
-      if (goal_count_ >= index.first && goal_count_ <= index.second) {
-        updateResultForFailure(result_);
-        goal_handle->abort(result_);
-        return;
-      }
-    }
-
-    // goal succeeds for all other indices
-    updateResultForSuccess(result_);
-    goal_handle->succeed(result_);
-  }
-
   void handle_accepted(
     const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> goal_handle)
   {
-    using namespace std::placeholders;  // NOLINT
-    // this needs to return quickly to avoid blocking the executor, so spin up a new thread
-    std::thread{std::bind(&DummyActionServer::execute, this, _1), goal_handle}.detach();
+    std::lock_guard<std::mutex> lock(mutex_);
+    goal_count_++;
+    const bool fail = isInRanges(goal_count_, failure_ranges_);
+
+    // if current goal index exists in running range, the goal finishes after 1 second
+    // to simulate a long running action
+    if (isInRanges(goal_count_, running_ranges_)) {
+      running_timer_ = node_->create_wall_timer(
+        1s, [this, goal_handle, fail](rclcpp::TimerBase & timer) {
+          timer.cancel();
+          std::lock_guard<std::mutex> timer_lock(mutex_);
+          finishGoal(goal_handle, fail);
+        });
+      return;
+    }
+
+    finishGoal(goal_handle, fail);
+  }
+
+  void finishGoal(
+    const std::shared_ptr<rclcpp_action::ServerGoalHandle<ActionT>> & goal_handle, bool fail)
+  {
+    if (fail) {
+      updateResultForFailure(result_);
+      goal_handle->abort(result_);
+    } else {
+      updateResultForSuccess(result_);
+      goal_handle->succeed(result_);
+    }
+  }
+
+  static bool isInRanges(unsigned int index, const Ranges & ranges)
+  {
+    for (const auto & range : ranges) {
+      if (index >= range.first && index <= range.second) {
+        return true;
+      }
+    }
+    return false;
   }
 
 protected:
+  rclcpp::Node::SharedPtr node_;
   typename rclcpp_action::Server<ActionT>::SharedPtr action_server_;
   std::string action_name_;
 
@@ -156,7 +172,10 @@ protected:
   // for all other indices, the action server will return success
   Ranges failure_ranges_;
   Ranges running_ranges_;
+  rclcpp::TimerBase::SharedPtr running_timer_;
 
+  // The tests read and set these while the server thread is running
+  mutable std::mutex mutex_;
   unsigned int goal_count_;
   std::shared_ptr<typename ActionT::Result> result_;
 };
