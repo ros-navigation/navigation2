@@ -142,6 +142,38 @@ void Optimizer::getParams()
     };
   parameters_handler_->addPreCallback(name_ + ".time_steps", time_steps_guard);
 
+  auto reject_wrong_sign = [](
+    const rclcpp::Parameter & param, bool is_valid, const std::string & expected,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      if (is_valid) {
+        return;
+      }
+      result.successful = false;
+      if (!result.reason.empty()) {
+        result.reason += "\n";
+      }
+      result.reason += "Rejected dynamic update to '" + param.get_name() + "': it must be " +
+        expected;
+    };
+  auto max_accel_guard = [reject_wrong_sign](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      reject_wrong_sign(param, param.as_double() >= 0.0, "zero or positive", result);
+    };
+  auto min_accel_guard = [reject_wrong_sign](
+    const rclcpp::Parameter & param,
+    rcl_interfaces::msg::SetParametersResult & result)
+    {
+      reject_wrong_sign(param, param.as_double() <= 0.0, "zero or negative", result);
+    };
+  parameters_handler_->addPreCallback(name_ + ".ax_max", max_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ax_min", min_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ay_max", max_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".ay_min", min_accel_guard);
+  parameters_handler_->addPreCallback(name_ + ".az_max", max_accel_guard);
+
   getParam(s.model_dt, "model_dt", 0.05f);
   getParam(s.model_delay_vx, "model_delay_vx", 0.0f);
   getParam(s.model_delay_vy, "model_delay_vy", 0.0f);
@@ -173,6 +205,8 @@ void Optimizer::getParams()
   }
 
   s.base_constraints.ax_max = fabs(s.base_constraints.ax_max);
+  s.base_constraints.ay_max = fabs(s.base_constraints.ay_max);
+  s.base_constraints.az_max = fabs(s.base_constraints.az_max);
   if (s.base_constraints.ax_min > 0.0) {
     s.base_constraints.ax_min = -1.0 * s.base_constraints.ax_min;
     RCLCPP_WARN(
