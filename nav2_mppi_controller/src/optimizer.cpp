@@ -166,6 +166,7 @@ void Optimizer::getParams()
   getParam(s.sampling_std.wz, "wz_std", 0.4f);
   getParam(s.retry_attempt_limit, "retry_attempt_limit", 1);
   getParam(s.open_loop, "open_loop", false);
+  getParam(s.feedback_delay, "feedback_delay", 0.0f);
   getParam(s.sgf_order, "sgf_order", 2);
   if (s.sgf_order < 1 || s.sgf_order > 2) {
     RCLCPP_WARN(logger_, "sgf_order must be 1 or 2, defaulting to 2");
@@ -243,6 +244,7 @@ void Optimizer::reset(bool reset_dynamic_speed_limits)
   control_history_[3] = {0.0f, 0.0f, 0.0f};
 
   last_command_vel_ = geometry_msgs::msg::Twist();
+  has_last_command_ = false;
 
   if (reset_dynamic_speed_limits) {
     settings_.constraints = settings_.base_constraints;
@@ -315,6 +317,7 @@ std::tuple<geometry_msgs::msg::TwistStamped, Eigen::ArrayXXf> Optimizer::evalCon
   auto control = getControlFromSequenceAsTwist(plan.header.stamp);
 
   last_command_vel_ = control.twist;
+  has_last_command_ = true;
 
   if (settings_.shift_control_sequence) {
     shiftControlSequence();
@@ -362,22 +365,28 @@ void Optimizer::prepare(
   if (settings_.open_loop) {
     state_.speed = last_command_vel_;
   } else {
+    if (!has_last_command_) {
+      // The robot may already be driving, for example when taking over from another controller
+      last_command_vel_ = robot_speed;
+    }
     // Predict state one controller_period forward toward the last command to compensate
     // for the latency between measurement and when this command will take effect.
     // Clamp to physically achievable range so prediction never exceeds dynamics.
+    // The measured speed is feedback_delay old, so the robot had that much longer to follow.
     const auto & c = settings_.constraints;
     const double dt = settings_.controller_period;
-    float max_delta_vx = dt * c.ax_max;
-    float min_delta_vx = dt * c.ax_min;
-    float max_delta_wz = dt * c.az_max;
+    const float follow_time = static_cast<float>(dt) + settings_.feedback_delay;
+    float max_delta_vx = follow_time * c.ax_max;
+    float min_delta_vx = follow_time * c.ax_min;
+    float max_delta_wz = follow_time * c.az_max;
     state_.speed = robot_speed;
     state_.speed.linear.x = utils::clampVelocityByAccel(
       robot_speed.linear.x, last_command_vel_.linear.x, min_delta_vx, max_delta_vx);
     state_.speed.angular.z = utils::clampVelocityByAccel(
       robot_speed.angular.z, last_command_vel_.angular.z, -max_delta_wz, max_delta_wz);
     if (isHolonomic()) {
-      float max_delta_vy = dt * c.ay_max;
-      float min_delta_vy = dt * c.ay_min;
+      float max_delta_vy = follow_time * c.ay_max;
+      float min_delta_vy = follow_time * c.ay_min;
       state_.speed.linear.y = utils::clampVelocityByAccel(
       robot_speed.linear.y, last_command_vel_.linear.y, min_delta_vy, max_delta_vy);
     }

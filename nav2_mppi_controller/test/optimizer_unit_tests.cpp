@@ -258,6 +258,23 @@ public:
     return getControlFromSequenceAsTwist(stamp);
   }
 
+  // The speed at the start of the plan, for a measured speed and the last command
+  float startSpeed(
+    double measured, double last_command, float feedback_delay, bool has_last_command = true)
+  {
+    settings_.controller_period = 0.1f;
+    settings_.constraints.ax_max = 0.25f;
+    settings_.constraints.ax_min = -0.5f;
+    settings_.feedback_delay = feedback_delay;
+    last_command_vel_.linear.x = last_command;
+    has_last_command_ = has_last_command;
+    geometry_msgs::msg::Twist speed;
+    speed.linear.x = measured;
+    geometry_msgs::msg::PoseStamped pose;
+    prepare(pose, speed, nav_msgs::msg::Path(), pose.pose, nullptr);
+    return state_.speed.linear.x;
+  }
+
   void integrateStateVelocitiesWrapper(
     models::Trajectories & traj,
     const models::State & state)
@@ -500,6 +517,14 @@ TEST(OptimizerTests, PrepareTests)
   path.poses.resize(17);
 
   optimizer_tester.testPrepare(pose, speed, path, goal, nullptr);
+
+  // The measured speed moves to the last command, as far as the robot can since it was measured
+  EXPECT_NEAR(optimizer_tester.startSpeed(0.2, 0.275, 0.0f), 0.225, 1e-5);  // 0.1 s at 0.25 m/s^2
+  EXPECT_NEAR(optimizer_tester.startSpeed(0.2, 0.275, 0.3f), 0.275, 1e-5);  // 0.4 s is enough
+  // Something else stops the robot: do not plan from the command that it does not follow
+  EXPECT_NEAR(optimizer_tester.startSpeed(0.0, 0.5, 0.3f), 0.1, 1e-5);
+  // After a reset while driving, there is no last command
+  EXPECT_NEAR(optimizer_tester.startSpeed(0.5, 0.0, 0.3f, false), 0.5, 1e-5);
 }
 
 class OptimizerIterationTests : public ::testing::TestWithParam<int> {};

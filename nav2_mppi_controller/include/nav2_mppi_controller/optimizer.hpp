@@ -331,6 +331,7 @@ protected:
   rclcpp::Logger logger_{rclcpp::get_logger("MPPIController")};
 
   geometry_msgs::msg::Twist last_command_vel_;
+  bool has_last_command_{false};  // since the last reset
 };
 
 }  // namespace mppi
