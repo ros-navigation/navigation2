@@ -1263,6 +1263,100 @@ TEST(CriticTests, PathAlignCritic)
   state.local_path_length = std::abs(state.pose.pose.position.x - goal.position.x);
   critic.score(data);
   EXPECT_NEAR(costs.sum(), 0.0, 1e-6);
+
+  // Zero-length stationary path (!use_lut fallback)
+  std::fill_n(
+    costmap->getCharMap(),
+    costmap->getSizeInCellsX() * costmap->getSizeInCellsY(), 0);
+  data.path_pts_valid.reset();
+  path.reset(22);
+  *data.furthest_reached_path_point = 21;
+  state.local_path_length = 1.0f;
+  generated_trajectories.reset(1000, 30);
+  generated_trajectories.x.setConstant(0.5f);
+  costs.setZero();
+  critic.score(data);
+  EXPECT_NEAR(costs.sum(), 5000.0, 1e-1);
+
+  // Dense clustered path (max_bucket_span > 2) with trajectories inside and beyond path length
+  data.path_pts_valid.reset();
+  path.reset(25);
+  path.x(0) = 0.0f;
+  path.x(1) = 0.0f;
+  for (int i = 2; i < 16; ++i) {
+    path.x(i) = 0.0001f * static_cast<float>(i);
+  }
+  for (int i = 16; i < 25; ++i) {
+    path.x(i) = 0.1f * static_cast<float>(i - 15) + 0.1f;
+  }
+  *data.furthest_reached_path_point = 24;
+  for (int r = 0; r < 500; ++r) {
+    generated_trajectories.x.row(r).setLinSpaced(30, 0.0f, 1.5f);
+  }
+  for (int r = 500; r < 1000; ++r) {
+    generated_trajectories.x.row(r).setLinSpaced(30, 0.0f, 0.4f);
+  }
+  costs.setZero();
+  critic.score(data);
+  EXPECT_GT(costs.sum(), 0.0f);
+
+  // Orientation alignment across +/-pi wrap with cost_power = 2
+  node->set_parameter(rclcpp::Parameter("critic.use_path_orientations", true));
+  node->set_parameter(rclcpp::Parameter("critic.cost_power", 2));
+  critic = PathAlignCritic();
+  critic.on_configure(node, "mppi", "critic", costmap_ros, &param_handler);
+  path.yaws.setConstant(3.10f);
+  generated_trajectories.yaws.setConstant(-3.10f);
+  costs.setZero();
+  critic.score(data);
+  EXPECT_GT(costs.sum(), 0.0f);
+
+  // Partial invalid path (1 lethal point <= 2) with orient=true/power=2 and orient=false/power=1
+  path.reset(25);
+  for (int i = 0; i < 25; ++i) {
+    path.x(i) = 0.1f * static_cast<float>(i + 1);
+    path.y(i) = 1.0f;
+    path.yaws(i) = 0.0f;
+  }
+  *data.furthest_reached_path_point = 24;
+  unsigned int mx = 0;
+  unsigned int my = 0;
+  ASSERT_TRUE(costmap->worldToMap(path.x(10), path.y(10), mx, my));
+  costmap->setCost(mx, my, 254);
+  data.path_pts_valid.reset();
+  generated_trajectories.reset(1000, 30);
+  generated_trajectories.x.setConstant(0.2f);
+  generated_trajectories.y.setConstant(1.0f);
+  generated_trajectories.yaws.setConstant(0.2f);
+  generated_trajectories.x(0, 0) = 0.1f;
+  for (int c = 1; c < 30; ++c) {
+    generated_trajectories.x(0, c) = 1.1f;
+  }
+  costs.setZero();
+  critic.score(data);
+  EXPECT_NEAR(costs(0), 0.0f, 1e-6f);
+  EXPECT_GT(costs.sum(), 0.0f);
+
+  node->set_parameter(rclcpp::Parameter("critic.use_path_orientations", false));
+  node->set_parameter(rclcpp::Parameter("critic.cost_power", 1));
+  critic = PathAlignCritic();
+  critic.on_configure(node, "mppi", "critic", costmap_ros, &param_handler);
+  costs.setZero();
+  critic.score(data);
+  EXPECT_NEAR(costs(0), 0.0f, 1e-6f);
+  EXPECT_GT(costs.sum(), 0.0f);
+
+  // Short sampled trajectory and empty batch early-return guards
+  node->set_parameter(rclcpp::Parameter("critic.trajectory_point_step", 40));
+  critic = PathAlignCritic();
+  critic.on_configure(node, "mppi", "critic", costmap_ros, &param_handler);
+  costs.setZero();
+  critic.score(data);
+  EXPECT_NEAR(costs.sum(), 0.0f, 1e-6f);
+
+  generated_trajectories.reset(0, 30);
+  critic.score(data);
+  EXPECT_NEAR(costs.sum(), 0.0f, 1e-6f);
 }
 
 TEST(CriticTests, VelocityDeadbandCritic)
