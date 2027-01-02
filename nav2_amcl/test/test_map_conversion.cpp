@@ -26,13 +26,15 @@ class AmclMapConversionTester : public nav2_amcl::AmclNode
 public:
   using nav2_amcl::AmclNode::AmclNode;
   using nav2_amcl::AmclNode::convertMap;
+  using nav2_amcl::AmclNode::initParameters;
 };
 
-// The OccupancyGrid origin is the corner of cell (0, 0), so the center of cell i
-// is at origin + (i + 0.5) * resolution, matching Costmap2D::mapToWorld.
-TEST(AmclMapConversion, origin_is_cell_corner)
+// Check the map conversion, where offset is the distance in cells from the
+// message origin to the center of cell (0, 0)
+void checkConversion(const rclcpp::NodeOptions & options, double offset)
 {
-  auto amcl = std::make_shared<AmclMapConversionTester>(rclcpp::NodeOptions());
+  auto amcl = std::make_shared<AmclMapConversionTester>(options);
+  amcl->initParameters();
 
   for (const unsigned int size : {10u, 11u}) {
     nav_msgs::msg::OccupancyGrid msg;
@@ -50,18 +52,50 @@ TEST(AmclMapConversion, origin_is_cell_corner)
     const double oy = msg.info.origin.position.y;
 
     for (int i = 0; i < static_cast<int>(size); ++i) {
-      EXPECT_NEAR(MAP_WXGX(map, i), ox + (i + 0.5) * res, 1e-9);
-      EXPECT_NEAR(MAP_WYGY(map, i), oy + (i + 0.5) * res, 1e-9);
+      const double x = ox + (i + offset) * res;
+      const double y = oy + (i + offset) * res;
+      EXPECT_NEAR(MAP_WXGX(map, i), x, 1e-9);
+      EXPECT_NEAR(MAP_WYGY(map, i), y, 1e-9);
 
-      // Points anywhere inside the cell look up that cell.
-      EXPECT_EQ(MAP_GXWX(map, ox + (i + 0.1) * res), i);
-      EXPECT_EQ(MAP_GXWX(map, ox + (i + 0.9) * res), i);
-      EXPECT_EQ(MAP_GYWY(map, oy + (i + 0.1) * res), i);
-      EXPECT_EQ(MAP_GYWY(map, oy + (i + 0.9) * res), i);
+      // Points anywhere inside the cell look up that cell
+      EXPECT_EQ(MAP_GXWX(map, x - 0.4 * res), i);
+      EXPECT_EQ(MAP_GXWX(map, x + 0.4 * res), i);
+      EXPECT_EQ(MAP_GYWY(map, y - 0.4 * res), i);
+      EXPECT_EQ(MAP_GYWY(map, y + 0.4 * res), i);
+    }
+
+    if (offset == 0.0) {
+      // Exactly the historical values
+      EXPECT_EQ(map->origin_x, ox + (map->size_x / 2) * map->scale);
+      EXPECT_EQ(map->origin_y, oy + (map->size_y / 2) * map->scale);
     }
 
     map_free(map);
   }
+}
+
+TEST(AmclMapConversion, legacy_origin_is_default)
+{
+  checkConversion(rclcpp::NodeOptions(), 0.0);
+}
+
+TEST(AmclMapConversion, legacy_origin_is_cell_center)
+{
+  checkConversion(
+    rclcpp::NodeOptions().parameter_overrides({{"map_origin_convention", "legacy"}}), 0.0);
+}
+
+// Matches nav_msgs/MapMetaData and Costmap2D::mapToWorld
+TEST(AmclMapConversion, cell_corner_origin_is_cell_corner)
+{
+  checkConversion(
+    rclcpp::NodeOptions().parameter_overrides({{"map_origin_convention", "cell_corner"}}), 0.5);
+}
+
+TEST(AmclMapConversion, unknown_convention_falls_back_to_legacy)
+{
+  checkConversion(
+    rclcpp::NodeOptions().parameter_overrides({{"map_origin_convention", "unknown"}}), 0.0);
 }
 
 int main(int argc, char ** argv)

@@ -999,6 +999,8 @@ AmclNode::initParameters()
   always_reset_initial_pose_ = this->declare_or_get_parameter("always_reset_initial_pose", false);
   scan_topic_ = this->declare_or_get_parameter("scan_topic", std::string{"scan"});
   map_topic_ = this->declare_or_get_parameter("map_topic", std::string{"map"});
+  map_origin_convention_ = this->declare_or_get_parameter(
+    "map_origin_convention", std::string{"legacy"});
   freespace_downsampling_ = this->declare_or_get_parameter("freespace_downsampling", false);
   allow_parameter_qos_overrides_ = this->declare_or_get_parameter(
     "allow_parameter_qos_overrides", true);
@@ -1008,6 +1010,13 @@ AmclNode::initParameters()
   last_time_printed_msg_ = now();
 
   // Semantic checks
+  if (map_origin_convention_ != "legacy" && map_origin_convention_ != "cell_corner") {
+    RCLCPP_WARN(
+      get_logger(), "You've set map_origin_convention to \"%s\", which is not \"legacy\" or"
+      " \"cell_corner\", so it will be set to default value \"legacy\".",
+      map_origin_convention_.c_str());
+    map_origin_convention_ = "legacy";
+  }
   if (laser_likelihood_max_dist_ < 0) {
     RCLCPP_WARN(
       get_logger(), "You've set laser_likelihood_max_dist to be negative,"
@@ -1363,10 +1372,13 @@ AmclNode::convertMap(const nav_msgs::msg::OccupancyGrid & map_msg)
   map->size_x = map_msg.info.width;
   map->size_y = map_msg.info.height;
   map->scale = map_msg.info.resolution;
-  // The message origin is the corner of cell (0, 0), while the map macros treat
-  // origin_x/y as the center of cell (size_x / 2, size_y / 2), so add half a cell.
-  map->origin_x = map_msg.info.origin.position.x + (map->size_x / 2 + 0.5) * map->scale;
-  map->origin_y = map_msg.info.origin.position.y + (map->size_y / 2 + 0.5) * map->scale;
+  // The map macros treat origin_x/y as the center of cell (size_x / 2, size_y / 2), so add
+  // half a cell if the message origin is the corner of cell (0, 0) rather than its center.
+  const double origin_offset = map_origin_convention_ == "cell_corner" ? 0.5 : 0.0;
+  map->origin_x =
+    map_msg.info.origin.position.x + (map->size_x / 2 + origin_offset) * map->scale;
+  map->origin_y =
+    map_msg.info.origin.position.y + (map->size_y / 2 + origin_offset) * map->scale;
 
   map->cells =
     reinterpret_cast<map_cell_t *>(malloc(sizeof(map_cell_t) * map->size_x * map->size_y));
