@@ -28,9 +28,7 @@ void NoiseGenerator::initialize(
   is_holonomic_ = is_holonomic;
   active_ = true;
 
-  ndistribution_vx_ = std::normal_distribution(0.0f, settings_.sampling_std.vx);
-  ndistribution_vy_ = std::normal_distribution(0.0f, settings_.sampling_std.vy);
-  ndistribution_wz_ = std::normal_distribution(0.0f, settings_.sampling_std.wz);
+  setDistributions();
 
   auto getParam = param_handler->getParamGetter(name);
   getParam(regenerate_noises_, "regenerate_noises", false, ParameterType::Static);
@@ -85,9 +83,7 @@ void NoiseGenerator::reset(mppi::models::OptimizerSettings & settings, bool is_h
     settings_ = settings;
     is_holonomic_ = is_holonomic;
 
-    ndistribution_vx_ = std::normal_distribution(0.0f, settings_.sampling_std.vx);
-    ndistribution_vy_ = std::normal_distribution(0.0f, settings_.sampling_std.vy);
-    ndistribution_wz_ = std::normal_distribution(0.0f, settings_.sampling_std.wz);
+    setDistributions();
     noises_vx_.setZero(settings_.batch_size, settings_.time_steps);
     noises_vy_.setZero(settings_.batch_size, settings_.time_steps);
     noises_wz_.setZero(settings_.batch_size, settings_.time_steps);
@@ -111,16 +107,38 @@ void NoiseGenerator::noiseThread()
   } while (active_);
 }
 
+void NoiseGenerator::setDistributions()
+{
+  // Acceleration noise is drawn as the velocity change that it causes in one time step
+  auto step_std = [this](float velocity_std, float accel_std) {
+      return accel_std > 0.0f ? accel_std * settings_.model_dt : velocity_std;
+    };
+  const auto & vel = settings_.sampling_std;
+  const auto & accel = settings_.accel_sampling_std;
+  ndistribution_vx_ = std::normal_distribution(0.0f, step_std(vel.vx, accel.vx));
+  ndistribution_vy_ = std::normal_distribution(0.0f, step_std(vel.vy, accel.vy));
+  ndistribution_wz_ = std::normal_distribution(0.0f, step_std(vel.wz, accel.wz));
+}
+
 void NoiseGenerator::generateNoisedControls()
 {
   auto & s = settings_;
-  noises_vx_ = Eigen::ArrayXXf::NullaryExpr(
-    s.batch_size, s.time_steps, [&]() {return ndistribution_vx_(generator_);});
-  noises_wz_ = Eigen::ArrayXXf::NullaryExpr(
-    s.batch_size, s.time_steps, [&]() {return ndistribution_wz_(generator_);});
+  auto generate = [&](
+    Eigen::ArrayXXf & noises, std::normal_distribution<float> & distribution, float accel_std) {
+      noises = Eigen::ArrayXXf::NullaryExpr(
+        s.batch_size, s.time_steps, [&]() {return distribution(generator_);});
+      if (accel_std > 0.0f) {
+        // Integrate the noise on the acceleration into noise on the velocity
+        for (Eigen::Index i = 1; i < noises.cols(); ++i) {
+          noises.col(i) += noises.col(i - 1);
+        }
+      }
+    };
+
+  generate(noises_vx_, ndistribution_vx_, s.accel_sampling_std.vx);
+  generate(noises_wz_, ndistribution_wz_, s.accel_sampling_std.wz);
   if (is_holonomic_) {
-    noises_vy_ = Eigen::ArrayXXf::NullaryExpr(
-      s.batch_size, s.time_steps, [&]() {return ndistribution_vy_(generator_);});
+    generate(noises_vy_, ndistribution_vy_, s.accel_sampling_std.vy);
   }
 }
 

@@ -258,6 +258,37 @@ public:
     return getControlFromSequenceAsTwist(stamp);
   }
 
+  // Without critics, the control cost moves the plan by a known amount
+  void testControlCost()
+  {
+    settings_.batch_size = 50000;
+    settings_.time_steps = 10;
+    settings_.model_dt = 0.1f;
+    settings_.shift_control_sequence = false;
+    settings_.temperature = 0.4f;
+    settings_.gamma = 0.2f;
+    settings_.sampling_std = {0.2f, 0.2f, 0.2f};
+    settings_.accel_sampling_std = {1.0f, 0.0f, 0.0f};
+    settings_.constraints = {10.0f, -10.0f, 10.0f, 10.0f, 1e3f, -1e3f, 1e3f, -1e3f, 1e3f};
+    settings_.base_constraints = settings_.constraints;
+    reset();
+    constexpr float speed = 0.3f;
+    state_.speed.linear.x = speed;
+    control_sequence_.vx = Eigen::ArrayXf::LinSpaced(10, speed + 0.05f, speed + 0.5f);
+    control_sequence_.wz.setConstant(0.1f);
+    const Eigen::ArrayXf planned_vx = control_sequence_.vx;
+    noise_generator_.setNoisedControls(state_, control_sequence_);
+    costs_.setZero(settings_.batch_size);
+    updateControlSequence();
+
+    // Gaussian noise weighted by exp(-gamma / temperature * u^T * Sigma^-1 * noise) has mean
+    // -gamma / temperature * u, where u counts from the current speed for acceleration noise.
+    for (int i = 0; i != 10; i++) {
+      EXPECT_NEAR(control_sequence_.vx(i), speed + 0.5f * (planned_vx(i) - speed), 0.02f);
+      EXPECT_NEAR(control_sequence_.wz(i), 0.5f * 0.1f, 0.02f);
+    }
+  }
+
   void integrateStateVelocitiesWrapper(
     models::Trajectories & traj,
     const models::State & state)
@@ -343,6 +374,29 @@ TEST(OptimizerTests, BasicInitializedFunctions)
   EXPECT_EQ(traj.cols(), 3);
 
   optimizer_tester.reset();
+  optimizer_tester.shutdown();
+}
+
+TEST(OptimizerTests, ControlCostTests)
+{
+  auto node = std::make_shared<nav2::LifecycleNode>("my_node");
+  OptimizerTester optimizer_tester;
+  node->declare_parameter("controller_frequency", rclcpp::ParameterValue(30.0));
+  node->declare_parameter("mppic.ax_std", rclcpp::ParameterValue(0.5));
+  node->declare_parameter(
+    "mppic.diff_drive.plugin", rclcpp::ParameterValue("mppi::DiffDriveMotionModel"));
+  auto costmap_ros = std::make_shared<nav2_costmap_2d::Costmap2DROS>(
+    "dummy_costmap", "", true);
+  std::string name = "mppic";
+  ParametersHandler param_handler(node, name);
+  rclcpp_lifecycle::State lstate;
+  costmap_ros->on_configure(lstate);
+  auto transform_manager = nav2::create_transform_manager(node);
+  optimizer_tester.initialize(node, "mppic", costmap_ros, transform_manager, &param_handler);
+  EXPECT_FLOAT_EQ(optimizer_tester.grabSettings().accel_sampling_std.vx, 0.5f);
+  EXPECT_FLOAT_EQ(optimizer_tester.grabSettings().accel_sampling_std.wz, 0.0f);
+
+  optimizer_tester.testControlCost();
   optimizer_tester.shutdown();
 }
 
