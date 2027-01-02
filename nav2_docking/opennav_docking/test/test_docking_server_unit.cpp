@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <chrono>
+#include <thread>
 #include "gtest/gtest.h"
 #include "rclcpp/executors.hpp"
 #include "rclcpp/future_return_code.hpp"
@@ -725,6 +726,81 @@ TEST(DockingServerTests, UndockWhenNotDockedSucceeds)
   auto result = future_result.get();
   EXPECT_EQ(result.code, rclcpp_action::ResultCode::SUCCEEDED);
   EXPECT_TRUE(result.result->success);
+
+  node->on_deactivate(rclcpp_lifecycle::State());
+  node->on_cleanup(rclcpp_lifecycle::State());
+  node->shutdown();
+}
+
+TEST(DockingServerTests, UndockAfterDriftingFromDock)
+{
+  auto node = std::make_shared<DockingServerShim>();
+  auto node_thread = nav2::NodeThread(node);
+  auto client_node = std::make_shared<rclcpp::Node>("test_client_undock_after_drift");
+
+  node->declare_parameter("docks", std::vector<std::string>{"test_dock"});
+  node->declare_parameter("test_dock.type", "test_plugin");
+  node->declare_parameter("test_dock.pose", std::vector<double>{0.0, 0.0, 0.0});
+  node->declare_parameter("dock_plugins", std::vector<std::string>{"test_plugin"});
+  node->declare_parameter("test_plugin.plugin", "opennav_docking::TestFailureDock");
+  node->declare_parameter("exception_to_throw", "");
+  node->declare_parameter("dock_action_called", true);
+  node->declare_parameter("wait_charge_timeout", rclcpp::ParameterValue(0.1));
+
+  node->on_configure(rclcpp_lifecycle::State());
+  node->on_activate(rclcpp_lifecycle::State());
+
+  auto dock_client = rclcpp_action::create_client<DockRobot>(client_node, "dock_robot");
+  ASSERT_TRUE(dock_client->wait_for_action_server(2s));
+
+  DockRobot::Goal dock_goal;
+  dock_goal.dock_id = "test_dock";
+  dock_goal.navigate_to_staging_pose = false;
+
+  auto future_dock_goal = dock_client->async_send_goal(dock_goal);
+  rclcpp::spin_until_future_complete(client_node, future_dock_goal, 2s);
+  ASSERT_TRUE(future_dock_goal.get());
+  auto future_dock_result = dock_client->async_get_result(future_dock_goal.get());
+  ASSERT_EQ(
+    rclcpp::spin_until_future_complete(client_node, future_dock_result, 5s),
+    rclcpp::FutureReturnCode::SUCCESS);
+  ASSERT_TRUE(future_dock_result.get().result->success);
+
+  // Parameters are rejected until the server has finished the docking action
+  auto set_parameter = [&](const rclcpp::Parameter & parameter) {
+      const auto deadline = std::chrono::steady_clock::now() + 5s;
+      while (!node->set_parameter(parameter).successful) {
+        if (std::chrono::steady_clock::now() > deadline) {
+          return false;
+        }
+        std::this_thread::sleep_for(1ms);
+      }
+      return true;
+    };
+
+  // The robot is reported as already docked, then drifts until the plugin disagrees
+  ASSERT_TRUE(set_parameter(rclcpp::Parameter("dock_action_called", false)));
+  // Fail when requesting the staging pose, to tell undocking apart from skipping it
+  ASSERT_TRUE(set_parameter(rclcpp::Parameter("exception_to_throw", "FailedToControl")));
+
+  auto undock_client = rclcpp_action::create_client<UndockRobot>(client_node, "undock_robot");
+  ASSERT_TRUE(undock_client->wait_for_action_server(2s));
+
+  auto undock = [&](const std::string & dock_type) {
+      UndockRobot::Goal goal;
+      goal.dock_type = dock_type;
+      auto future_goal = undock_client->async_send_goal(goal);
+      rclcpp::spin_until_future_complete(client_node, future_goal, 2s);
+      auto future_result = undock_client->async_get_result(future_goal.get());
+      EXPECT_EQ(
+        rclcpp::spin_until_future_complete(client_node, future_result, 5s),
+        rclcpp::FutureReturnCode::SUCCESS);
+      return future_result.get().result;
+    };
+
+  // Undocking is still attempted, with the dock type given or taken from the docked state
+  EXPECT_EQ(undock("test_plugin")->error_code, UndockRobot::Result::FAILED_TO_CONTROL);
+  EXPECT_EQ(undock("")->error_code, UndockRobot::Result::FAILED_TO_CONTROL);
 
   node->on_deactivate(rclcpp_lifecycle::State());
   node->on_cleanup(rclcpp_lifecycle::State());

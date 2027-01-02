@@ -214,6 +214,7 @@ void DockingServer::dockRobot()
       RCLCPP_INFO(
         get_logger(), "Robot is already docked and/or charging (if applicable), no need to dock");
       result->success = true;
+      stashDockData(goal->use_dock_id, dock, true);
       docking_action_server_->succeeded_current(result);
       return;
     }
@@ -704,8 +705,10 @@ void DockingServer::undockRobot()
       get_logger(),
       "Attempting to undock robot of dock type %s.", dock->getName().c_str());
 
-    // Check if the robot is docked before proceeding
-    if (!dock->isDocked() && (!dock->isCharger() || !dock->isCharging())) {
+    // Check if the robot is docked before proceeding. If this server docked the robot at this
+    // type of dock, still undock, since the robot may have drifted past the docking threshold.
+    const bool docked_by_server = !curr_dock_type_.empty() && curr_dock_type_ == dock_type;
+    if (!docked_by_server && !dock->isDocked() && (!dock->isCharger() || !dock->isCharging())) {
       RCLCPP_INFO(get_logger(), "Robot is not in the dock, no need to undock");
       result->success = true;
       undocking_action_server_->succeeded_current(result);
