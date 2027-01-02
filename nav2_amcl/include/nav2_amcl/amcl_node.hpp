@@ -427,6 +427,7 @@ protected:
   double z_rand_;
   std::string scan_topic_{"scan"};
   std::string map_topic_{"map"};
+  std::string map_origin_convention_{"legacy"};
   bool freespace_downsampling_ = false;
   bool allow_parameter_qos_overrides_ = true;
 };

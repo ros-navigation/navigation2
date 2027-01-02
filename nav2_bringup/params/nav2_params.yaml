@@ -16,6 +16,7 @@ amcl:
     laser_max_range: 100.0
     laser_min_range: -1.0
     laser_model_type: "likelihood_field"
+    map_origin_convention: "legacy"
     max_beams: 60
     max_particles: 2000
     min_particles: 500
